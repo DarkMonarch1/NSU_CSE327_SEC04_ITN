@@ -24,6 +24,7 @@ export interface SectionRepository {
 
 export interface StudentRepository {
   findAcademicRecord(studentId: string): Promise<AcademicRecord | null>;
+  upsertAcademicRecord(record: AcademicRecord): Promise<void>;
 }
 
 /** Append-only record of seat changes; the audit trail for contention. */

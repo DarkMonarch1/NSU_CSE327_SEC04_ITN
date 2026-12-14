@@ -9,9 +9,10 @@ import { Section } from '../domain/types';
  * explicit badge and registration can be disabled later if required.
  */
 
-export const ITN_REFERENCE_INSTRUCTOR = 'Intisar Tahmeed Sir [ITN]';
+export const ITN_REFERENCE_INSTRUCTOR = 'Intisar Tahmid Naheen [ITN]';
+export const ITN_REFERENCE_DEPARTMENT = 'ECE';
 export const ITN_REFERENCE_NOTE =
-  'Archived reference section — not offered in the current RDS4 semester.';
+  'Archived reference section (Dept. of ECE) — not offered in the current RDS4 semester.';
 
 const ITN_REFERENCE_ROWS: readonly Omit<Section, 'termCode' | 'isArchived' | 'archivedNote'>[] = [
   {

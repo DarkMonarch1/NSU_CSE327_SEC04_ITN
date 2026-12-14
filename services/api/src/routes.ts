@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { AppServices } from './container';
+import { AppServices, CURRENT_TERM_CODE } from './container';
 import { NotFoundError, ValidationError, CapacityError } from './ports';
+import { PaginationParams } from './utils/pagination';
+import { AcademicRecord } from './domain/types';
 
 /**
  * HTTP delivery layer.
@@ -27,10 +29,10 @@ function toHttpError(error: unknown, res: Response, next: NextFunction): void {
 
 /** Wraps an async handler so rejected promises reach the error mapper. */
 function asyncHandler(
-  handler: (req: Request, res: Response) => Promise<void>
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>
 ): (req: Request, res: Response, next: NextFunction) => void {
   return (req, res, next) => {
-    handler(req, res).catch((error) => toHttpError(error, res, next));
+    handler(req, res, next).catch((error) => toHttpError(error, res, next));
   };
 }
 
@@ -40,6 +42,25 @@ function bearerToken(req: Request): string | null {
   const match = header.match(/^Bearer\s+(.+)$/i);
   return match ? match[1].trim() : null;
 }
+
+/** RBAC middleware: enforces role-based access control. */
+function requireRole(services: AppServices, role: 'student' | 'faculty' | 'admin') {
+  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const token = bearerToken(req);
+    const session = token ? await services.auth.authenticate(token) : null;
+    if (!session) {
+      res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+      return;
+    }
+    if (session.role !== role) {
+      res.status(403).json({ error: 'forbidden', message: `Role '${role}' required.` });
+      return;
+    }
+    (req as Request & { session?: typeof session }).session = session;
+    next();
+  });
+}
+
 export function buildRouter(services: AppServices): Router {
   const router = Router();
 
@@ -88,8 +109,28 @@ export function buildRouter(services: AppServices): Router {
     '/api/courses',
     asyncHandler(async (req, res) => {
       const termCode = typeof req.query.term === 'string' ? req.query.term : undefined;
-      const courses = await services.catalog.listCourses(termCode);
-      res.json({ courses });
+      const hasPagination =
+        req.query.page !== undefined ||
+        req.query.limit !== undefined ||
+        req.query.department !== undefined ||
+        req.query.search !== undefined;
+
+      if (!hasPagination) {
+        const courses = await services.catalog.listCourses(termCode);
+        res.json({ courses });
+        return;
+      }
+
+      const params: PaginationParams = {
+        page: typeof req.query.page === 'string' ? parseInt(req.query.page, 10) || 1 : 1,
+        limit: typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) || 25 : 25,
+        department: typeof req.query.department === 'string' ? req.query.department : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        includeArchived: req.query.includeArchived !== 'false'
+      };
+
+      const result = await services.catalog.listSectionsPaginated(params, termCode ? { termCode } : undefined);
+      res.json(result);
     })
   );
 
@@ -105,12 +146,26 @@ export function buildRouter(services: AppServices): Router {
   router.get(
     '/api/sections',
     asyncHandler(async (req, res) => {
-      const { term, course } = req.query;
-      const sections = await services.catalog.listSections({
-        ...(typeof term === 'string' ? { termCode: term } : {}),
-        ...(typeof course === 'string' ? { courseCode: course } : {})
-      });
-      res.json({ sections });
+      const hasPagination =
+        req.query.page !== undefined ||
+        req.query.limit !== undefined ||
+        req.query.department !== undefined ||
+        req.query.search !== undefined;
+
+      const params: PaginationParams = {
+        page: typeof req.query.page === 'string' ? parseInt(req.query.page, 10) || 1 : 1,
+        limit: typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) || (hasPagination ? 25 : 500) : hasPagination ? 25 : 500,
+        department: typeof req.query.department === 'string' ? req.query.department : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        includeArchived: req.query.includeArchived !== 'false'
+      };
+
+      const filter: { termCode?: string; courseCode?: string } = {};
+      if (typeof req.query.term === 'string') filter.termCode = req.query.term;
+      if (typeof req.query.course === 'string') filter.courseCode = req.query.course;
+
+      const result = await services.catalog.listSectionsPaginated(params, filter);
+      res.json(result);
     })
   );
 
@@ -130,6 +185,98 @@ export function buildRouter(services: AppServices): Router {
       const plan = Array.isArray(planSectionIds) ? planSectionIds.filter((id): id is string => typeof id === 'string') : [];
       const evaluation = await services.advising.evaluate(studentId, sectionId, plan);
       res.json(evaluation);
+    })
+  );
+
+  // ---- Student Completed Courses (GET/PUT academic record) ----
+  router.get(
+    '/api/student/completed-courses',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      const record = await services.advising.getStudentRecord(session.studentId);
+      res.json({ record });
+    })
+  );
+
+  router.put(
+    '/api/student/completed-courses',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      const { completedCourses } = req.body ?? {};
+      if (!Array.isArray(completedCourses)) {
+        throw new ValidationError('completedCourses must be an array.');
+      }
+      const creditsCompleted = completedCourses.reduce((sum: number, c: any) => {
+        return sum + Number(c?.credits ?? 0);
+      }, 0);
+      const cgpa = 0; // placeholder until real grade-point mapping is added
+      const record: AcademicRecord = {
+        studentId: session.studentId,
+        completedCourses: completedCourses.map((c: any) => ({
+          code: String(c.code).trim().toUpperCase(),
+          grade: String(c.grade ?? 'A')
+        })),
+        creditsCompleted,
+        cgpa
+      };
+      await services.advising.saveStudentRecord(record);
+      res.json({ record });
+    })
+  );
+
+  // ---- Student Completed Courses (GET/PUT academic record) ----
+  router.get(
+    '/api/student/completed-courses',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      const record = await services.advising.getStudentRecord(session.studentId);
+      res.json({ record });
+    })
+  );
+
+  router.put(
+    '/api/student/completed-courses',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      const { completedCourses } = req.body ?? {};
+      if (!Array.isArray(completedCourses)) {
+        throw new ValidationError('completedCourses must be an array.');
+      }
+      const creditsCompleted = completedCourses.reduce((sum: number, c: any) => {
+        return sum + Number(c?.credits ?? 0);
+      }, 0);
+      const cgpa = 0; // placeholder until real grade-point mapping is added
+      const record: AcademicRecord = {
+        studentId: session.studentId,
+        completedCourses: completedCourses.map((c: any) => ({
+          code: String(c.code).trim().toUpperCase(),
+          grade: String(c.grade ?? 'A')
+        })),
+        creditsCompleted,
+        cgpa
+      };
+      await services.advising.saveStudentRecord(record);
+      res.json({ record });
     })
   );
 
@@ -168,6 +315,74 @@ export function buildRouter(services: AppServices): Router {
     })
   );
 
+  // ---- Real-time event stream (SSE) ----
+  router.get(
+    '/api/events',
+    asyncHandler(async (req, res) => {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+      res.write(': connected\n\n');
+
+      const sendEvent = (event: any): void => {
+        try {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        } catch {
+          // Client disconnected
+        }
+      };
+
+      const unsubscribe = services.eventBus.subscribe(
+        'seat-update',
+        (event) => sendEvent({ type: 'update', data: event })
+      );
+
+      req.on('close', () => {
+        unsubscribe();
+      });
+    })
+  );
+
+  // ---- Faculty endpoints (RBAC: faculty only) ----
+  router.use('/api/faculty', requireRole(services, 'faculty'));
+
+  router.get(
+    '/api/faculty/my-sections',
+    asyncHandler(async (req, res) => {
+      const email = String((req as any).session?.email ?? '').toLowerCase();
+      const sections = await services.catalog.listSections({ termCode: CURRENT_TERM_CODE });
+      const facultySections = sections.filter((s) => {
+        const inst = s.instructor.toLowerCase();
+        if (email === 'intisar.naheen@northsouth.edu') {
+          return inst.includes('intisar') || inst.includes('itn') || inst.includes('naheen') || s.isArchived;
+        }
+        if (email === 'faculty.ece@northsouth.edu') {
+          return !s.isArchived && (s.courseCode.startsWith('CSE') || s.courseCode.startsWith('ECE') || s.courseCode.startsWith('EEE'));
+        }
+        const local = email.split('@')[0] ?? '';
+        const tokens = local.split(/[._-]/).filter((t) => t.length >= 3);
+        return tokens.some((t) => inst.includes(t));
+      });
+      res.json({ sections: facultySections.slice(0, 50), total: facultySections.length });
+    })
+  );
+
+  // ---- Admin endpoints (RBAC: admin only) ----
+  router.use('/api/admin', requireRole(services, 'admin'));
+
+  router.get(
+    '/api/admin/health',
+    (_req, res) => {
+      res.json({
+        status: 'healthy',
+        termCode: CURRENT_TERM_CODE,
+        catalogInfo: services.catalogInfo,
+        services: ['api', 'postgres', 'redis']
+      });
+    }
+  );
+
   return router;
 }
 
@@ -186,3 +401,5 @@ export function apiErrorHandler(
   console.error('[SmartAdvisor API] Unhandled error:', error);
   res.status(500).json({ error: 'internal_error', message: 'An unexpected error occurred.' });
 }
+
+

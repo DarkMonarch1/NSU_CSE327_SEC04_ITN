@@ -1,6 +1,7 @@
 import { Course, Section, AcademicRecord, availableSeats } from '../../domain/types';
 import { evaluateSelection, RuleResult, PlacedCourse, isAddable } from '../../domain/advising';
 import { CourseRepository, SectionRepository, StudentRepository, NotFoundError } from '../../ports';
+import { PaginationParams, PaginationResult, paginateSections } from '../../utils/pagination';
 
 /**
  * Catalog read use-cases.
@@ -23,10 +24,28 @@ export function toSectionView(section: Section): SectionView {
   return { ...section, availableSeats: availableSeats(section), isFull: availableSeats(section) === 0 };
 }
 
+export interface EnrichedSectionView extends SectionView {
+  courseTitle: string;
+  credits: number;
+  department: string;
+  prerequisiteCodes: string[];
+  minCreditsRequired?: number;
+}
+
+export interface PaginatedSectionsResponse {
+  items: EnrichedSectionView[];
+  sections: EnrichedSectionView[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export class CatalogService {
   constructor(
     private readonly courses: CourseRepository,
-    private readonly sections: SectionRepository
+    private readonly sections: SectionRepository,
+    private readonly eventBus?: any
   ) {}
 
   async listCourses(termCode?: string): Promise<CourseWithSections[]> {
@@ -62,6 +81,43 @@ export class CatalogService {
   async listSections(filter?: { termCode?: string; courseCode?: string }): Promise<SectionView[]> {
     const sections = await this.sections.listSections(filter);
     return sections.map(toSectionView);
+  }
+
+  async listSectionsPaginated(
+    params: PaginationParams,
+    filter?: { termCode?: string; courseCode?: string }
+  ): Promise<PaginatedSectionsResponse> {
+    const [allCourses, sections] = await Promise.all([
+      this.courses.listCourses(),
+      this.sections.listSections(filter)
+    ]);
+
+    const courseMap = new Map<string, Course>();
+    for (const course of allCourses) {
+      courseMap.set(course.code, course);
+    }
+
+    const enriched: EnrichedSectionView[] = sections.map((section) => {
+      const course = courseMap.get(section.courseCode);
+      return {
+        ...toSectionView(section),
+        courseTitle: course?.title ?? section.courseCode,
+        credits: course?.credits ?? 3,
+        department: course?.department ?? 'ECE / CSE',
+        prerequisiteCodes: course?.prerequisiteCodes ?? [],
+        minCreditsRequired: course?.minCreditsRequired
+      };
+    });
+
+    const paginated: PaginationResult<EnrichedSectionView> = paginateSections(enriched, params);
+    return {
+      items: paginated.data,
+      sections: paginated.data,
+      total: paginated.pagination.total,
+      page: paginated.pagination.page,
+      limit: paginated.pagination.limit,
+      totalPages: paginated.pagination.totalPages
+    };
   }
 }
 
@@ -138,5 +194,15 @@ export class AdvisingService {
     }
 
     return placed;
+  }
+
+  async getStudentRecord(studentId: string): Promise<AcademicRecord> {
+    const record = await this.students.findAcademicRecord(studentId);
+    if (!record) throw new NotFoundError(`Student ${studentId} not found.`);
+    return record;
+  }
+
+  async saveStudentRecord(record: AcademicRecord): Promise<void> {
+    await this.students.upsertAcademicRecord(record);
   }
 }

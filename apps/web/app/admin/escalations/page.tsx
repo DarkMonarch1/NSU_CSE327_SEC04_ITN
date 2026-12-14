@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { AuthGuard } from '@/components/AuthGuard';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import {
   Flame,
@@ -33,6 +34,7 @@ export default function AdminEscalationsPage() {
     escalations.find((e) => e.id === selectedEscalationId) || escalations[0];
 
   return (
+    <AuthGuard allowedRole="admin">
     <div className="flex bg-slate-100 min-h-[calc(100vh-2.75rem)]">
       <AdminSidebar />
 
@@ -264,5 +266,6 @@ export default function AdminEscalationsPage() {
         </div>
       </main>
     </div>
+    </AuthGuard>
   );
 }

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { AuthGuard } from '@/components/AuthGuard';
 import { FacultyHeader } from '@/components/FacultyHeader';
 import { ExceptionCase } from '@/types';
 import {
@@ -47,6 +48,7 @@ export default function FacultyExceptionsPage() {
     exceptions.find((e) => e.id === selectedCaseId) || exceptions[0];
 
   return (
+    <AuthGuard allowedRole="faculty">
     <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex flex-col">
       <FacultyHeader />
 
@@ -308,5 +310,6 @@ export default function FacultyExceptionsPage() {
         </div>
       </main>
     </div>
+    </AuthGuard>
   );
 }

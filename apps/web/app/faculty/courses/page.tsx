@@ -1,24 +1,52 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useAuth } from '@/hooks/useAuth';
+import { AuthGuard } from '@/components/AuthGuard';
 import { FacultyHeader } from '@/components/FacultyHeader';
+import { api, toCourseSection } from '@/lib/api';
+import type { CourseSection } from '@/types';
 import {
   Layers,
   MapPin,
   Clock,
   Users,
-  CheckCircle2,
-  TrendingUp,
-  AlertTriangle,
   History
 } from 'lucide-react';
 
 export default function FacultyCoursesPage() {
-  const { sections, openModal, auditLog } = useSmartAdvisor();
+  const { sections: fallbackSections, openModal, auditLog } = useSmartAdvisor();
+  const { session } = useAuth();
+  const [facultySections, setFacultySections] = useState<CourseSection[]>(fallbackSections);
+  const [loading, setLoading] = useState<boolean>(true);
 
-  // Faculty Dr. Nova's courses + other departmental courses
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (!session?.token) return;
+      setLoading(true);
+      try {
+        const res = await api.getFacultySections(session.token);
+        if (!cancelled && Array.isArray(res.sections)) {
+          setFacultySections(res.sections.map((s) => toCourseSection(s)));
+        }
+      } catch {
+        if (!cancelled) {
+          setFacultySections(fallbackSections);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.token, fallbackSections]);
+
   return (
+    <AuthGuard allowedRole="faculty">
     <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex flex-col">
       <FacultyHeader />
 
@@ -29,7 +57,7 @@ export default function FacultyCoursesPage() {
               Course Capacity Oversight &amp; Roster Management
             </h1>
             <p className="text-xs text-slate-500">
-              Department of Electrical &amp; Computer Engineering &bull; Spring 2025
+              Department of Electrical &amp; Computer Engineering &bull; {loading ? 'Loading sections...' : `${facultySections.length} assigned sections`}
             </p>
           </div>
           <span className="text-xs font-mono px-3 py-1 rounded-full bg-slate-200/80 text-slate-700 font-semibold self-start sm:self-auto">
@@ -39,7 +67,7 @@ export default function FacultyCoursesPage() {
 
         {/* Course Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {sections.map((sec) => {
+          {facultySections.map((sec) => {
             const available = sec.capacity - sec.enrolled;
             const percentage = Math.round((sec.enrolled / sec.capacity) * 100);
             const isFull = available <= 0;
@@ -159,5 +187,6 @@ export default function FacultyCoursesPage() {
         </div>
       </main>
     </div>
+    </AuthGuard>
   );
 }

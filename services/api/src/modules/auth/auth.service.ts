@@ -6,8 +6,10 @@ import {
   OtpChallenge,
   OtpDelivery,
   OtpSender,
+  StudentRepository,
   ValidationError
 } from '../../ports';
+import { AcademicRecord } from '../../domain/types';
 
 /** NSU institutional email rule. Only exact @northsouth.edu addresses pass. */
 const NSU_EMAIL = /^[a-z0-9._%+-]+@northsouth\.edu$/;
@@ -48,18 +50,28 @@ export function assertNsuEmail(raw: string): string {
   return email;
 }
 
-/** Student ID is derived from the local part when it is a 10-digit NSU ID. */
+/** Student ID is derived from the local part when it is a 10-digit NSU ID or known seeded student email. */
 export function studentIdFromEmail(email: string): string | null {
-  const local = email.split('@')[0] ?? '';
+  const normalized = normalizeEmail(email);
+  if (normalized === 'jihanur.ratul.241@northsouth.edu') return '2412159042';
+  const local = normalized.split('@')[0] ?? '';
   return /^\d{10}$/.test(local) ? local : null;
 }
 
 function inferRole(email: string): AuthSession['role'] {
-  const local = email.split('@')[0] ?? '';
-  if (/faculty|prof|sir|madam|dr/i.test(local)) return 'faculty';
-  if (/admin|itn|ops|registry/i.test(local)) return 'admin';
+  const normalized = normalizeEmail(email);
+  if (normalized === 'intisar.naheen@northsouth.edu') return 'faculty';
+  if (normalized === 'faculty.ece@northsouth.edu') return 'faculty';
+  if (normalized === 'admin.registrar@northsouth.edu') return 'admin';
+  if (normalized === 'jihanur.ratul.241@northsouth.edu') return 'student';
+
+  const local = normalized.split('@')[0] ?? '';
+  if (/faculty|prof|sir|madam|dr|itn|intisar/i.test(local)) return 'faculty';
+  if (/admin|ops|registry|registrar/i.test(local)) return 'admin';
   return 'student';
 }
+
+export { inferRole };
 
 function hashOtp(code: string): string {
   return createHash('sha256').update(code).digest('hex');
@@ -90,6 +102,7 @@ export class AuthService {
     private readonly sender: OtpSender,
     private readonly challenges: AuthChallengeRepository,
     private readonly sessions: AuthSessionRepository,
+    private readonly students: StudentRepository,
     private readonly clock: () => Date = () => new Date(),
     private readonly config: AuthConfig = DEFAULT_AUTH_CONFIG,
     /** When true, the generated OTP is returned to the caller for local demos. */
@@ -161,6 +174,22 @@ export class AuthService {
     };
 
     await this.sessions.save(session);
+
+    // Auto-provision student record for any @northsouth.edu student who logs in,
+    // so POST /api/registration never fails with "Student not found".
+    const studentId = studentIdFromEmail(email);
+    if (studentId && session.role === 'student') {
+      const existing = await this.students.findAcademicRecord(studentId);
+      if (!existing) {
+        await this.students.upsertAcademicRecord({
+          studentId,
+          completedCourses: [],
+          creditsCompleted: 0,
+          cgpa: 0
+        });
+      }
+    }
+
     return { session };
   }
 

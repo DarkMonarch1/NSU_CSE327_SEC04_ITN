@@ -11,13 +11,17 @@ import {
 import { parseCatalog, detectFormat } from './catalog/rds4-parser';
 import { buildArchivedReferenceSections } from './seed/archived';
 import { SEED_COURSES, SEED_SECTIONS, SEED_STUDENTS } from './seed/catalog';
-import { Course, Section } from './domain/types';
-import { AuthService } from './modules/auth/auth.service';
+import { Course, Section, AcademicRecord } from './domain/types';
+import { AuthService, inferRole } from './modules/auth/auth.service';
 import { createOtpSender } from './modules/auth/otp-senders';
+import { AuthSession } from './ports';
 import {
   InMemoryAuthChallengeRepository,
   InMemoryAuthSessionRepository
 } from './adapters/auth-in-memory';
+import { InMemoryEventBus } from './adapters/event-bus-in-memory';
+import { RedisEventBus } from './adapters/event-bus-redis';
+import { EventBus } from './ports/event-bus';
 
 /**
  * Composition root.
@@ -35,6 +39,7 @@ export interface AppServices {
   registration: RegistrationService;
   auth: AuthService;
   store: InMemoryStore | AppStore;
+  eventBus: EventBus;
   catalogInfo: {
     termCode: string;
     source: 'rds4-inbox' | 'seed' | 'test' | 'postgres';
@@ -55,32 +60,40 @@ function wireServices(
   store: InMemoryStore | AppStore,
   gateway: EnrollmentGateway | undefined,
   catalogInfo: AppServices['catalogInfo'],
-  exposeDemoCode: boolean
+  exposeDemoCode: boolean,
+  eventBus: any
 ): AppServices {
   const authRepo = isAppStore(store) ? store.auth : {
     challenges: new InMemoryAuthChallengeRepository(),
     sessions: new InMemoryAuthSessionRepository()
   };
 
+  // Seed 4 pre-registered accounts for demo and production use
+  seedAuthSessions(authRepo);
+
   return {
     store,
-    catalog: new CatalogService(store.courses, store.sections),
+    catalog: new CatalogService(store.courses, store.sections, eventBus),
     advising: new AdvisingService(store.courses, store.sections, store.students),
     registration: new RegistrationService(
       store.courses,
       store.sections,
       store.students,
       store.seatEvents,
-      gateway ?? new AcceptingGateway()
+      gateway ?? new AcceptingGateway(),
+      () => new Date(),
+      eventBus
     ),
     auth: new AuthService(
       createOtpSender(),
       authRepo.challenges,
       authRepo.sessions,
+      store.students,
       undefined,
       undefined,
       exposeDemoCode
     ),
+    eventBus,
     catalogInfo
   };
 }
@@ -103,13 +116,16 @@ export function createTestServices(options: AppContainerOptions = {}): AppServic
       records: SEED_STUDENTS
     });
 
+  const eventBus = new InMemoryEventBus();
+  void eventBus.start();
+
   return wireServices(store, options.gateway, {
     termCode: CURRENT_TERM_CODE,
     source: 'test',
     courses: SEED_COURSES.length,
     sections: SEED_SECTIONS.length + buildArchivedReferenceSections(CURRENT_TERM_CODE).length,
     archivedSections: buildArchivedReferenceSections(CURRENT_TERM_CODE).length
-  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test');
+  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test', eventBus);
 }
 
 async function loadRds4Store(termCode: string): Promise<{ store: InMemoryStore; file: string }> {
@@ -145,6 +161,56 @@ function filterArchivedReferenceCourses(sections: readonly Section[]): Course[] 
     }
   }
   return SEED_COURSES.filter((course) => archivedSectionCourses.has(course.code));
+}
+
+function seedAuthSessions(authRepo: any): void {
+  // Seed 4 pre-registered accounts with roles for demo and production use
+  const seedSessions: AuthSession[] = [
+    {
+      token: 'admin-registrar-session',
+      studentId: '',
+      email: 'admin.registrar@northsouth.edu',
+      role: 'admin' as const,
+      issuedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() // 1 year expiry
+    },
+    {
+      token: 'itn-faculty-session',
+      studentId: '',
+      email: 'intisar.naheen@northsouth.edu',
+      role: 'faculty' as const,
+      issuedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    },
+    {
+      token: 'faculty-ece-session',
+      studentId: '',
+      email: 'faculty.ece@northsouth.edu',
+      role: 'faculty' as const,
+      issuedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    },
+    {
+      token: 'student-ratul-session',
+      studentId: '2412159042',
+      email: 'jihanur.ratul.241@northsouth.edu',
+      role: 'student' as const,
+      issuedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    }
+  ];
+
+  for (const session of seedSessions) {
+    void authRepo.sessions.save(session);
+  }
+}
+
+function createEventBus(): EventBus {
+  const redisUrl = process.env.REDIS_URL?.trim();
+  if (redisUrl) {
+    return new RedisEventBus({ redisUrl });
+  }
+  return new InMemoryEventBus();
 }
 
 /** Async production/dev container: real RDS4 inbox data + archived ITN sections. */
@@ -187,8 +253,21 @@ export async function createContainer(options: AppContainerOptions = {}): Promis
   await insertCoursesFirst(store, archivedCourses);
   await insertSectionsFirst(store, archivedSections);
 
+  // Auto-provision student records for pre-registered accounts when using PostgreSQL
+  // so that POST /api/registration never fails with "Student not found".
+  const seedStudents: AcademicRecord[] = [
+    ...SEED_STUDENTS,
+    { studentId: '0000000000', completedCourses: [], creditsCompleted: 0, cgpa: 0 }
+  ];
+  for (const record of seedStudents) {
+    await store.students.upsertAcademicRecord(record);
+  }
+
   const allSections = await store.sections.listSections({ termCode: CURRENT_TERM_CODE });
   const allCourses = await store.courses.listCourses();
+
+  const eventBus = createEventBus();
+  void eventBus.start?.();
 
   return wireServices(store, options.gateway, {
     termCode: CURRENT_TERM_CODE,
@@ -197,5 +276,5 @@ export async function createContainer(options: AppContainerOptions = {}): Promis
     courses: allCourses.length,
     sections: allSections.length,
     archivedSections: allSections.filter((section) => section.isArchived).length
-  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test');
+  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test', eventBus);
 }

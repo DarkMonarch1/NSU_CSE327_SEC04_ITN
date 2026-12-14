@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { AuthGuard } from '@/components/AuthGuard';
 import { FacultyHeader } from '@/components/FacultyHeader';
 import {
   Sliders,
@@ -17,6 +18,7 @@ export default function FacultyRulesPage() {
   const { bypassRules, toggleBypassRule } = useSmartAdvisor();
 
   return (
+    <AuthGuard allowedRole="faculty">
     <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex flex-col">
       <FacultyHeader />
 
@@ -101,5 +103,6 @@ export default function FacultyRulesPage() {
         </div>
       </main>
     </div>
+    </AuthGuard>
   );
 }

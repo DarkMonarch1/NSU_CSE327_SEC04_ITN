@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
 import { CourseSection } from '@/types';
 import {
@@ -22,20 +23,22 @@ import {
 
 export default function StudentSchedulePage() {
   const {
-    student,
     stagedSections,
     totalCredits,
     clashes,
     confirmSchedule,
-    receipt,
-    unstageSection
+    advisingBanner
   } = useSmartAdvisor();
 
-  const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleConfirm = () => {
-    confirmSchedule();
-    setConfirmed(true);
+  const handleConfirm = async () => {
+    setSubmitting(true);
+    try {
+      await confirmSchedule();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   // Days list
@@ -54,29 +57,25 @@ export default function StudentSchedulePage() {
 
   // Helper to match section with day and time slot
   const getSectionForSlot = (day: string, slotId: string): CourseSection | undefined => {
+    const dayCharMap: Record<string, string> = {
+      Sunday: 'S',
+      Monday: 'M',
+      Tuesday: 'T',
+      Wednesday: 'W',
+      Thursday: 'R'
+    };
+    const char = dayCharMap[day] ?? '';
+
     return stagedSections.find((sec) => {
-      // Lab check: Thursday lab e.g. CSE 311L
       if (sec.days === 'Thu' || sec.isLab) {
         if (day === 'Thursday' && (slotId === '09:40 AM - 11:10 AM' || slotId === '11:20 AM - 12:50 PM')) {
           return true;
         }
       }
-
-      // ST courses
-      if (sec.days === 'ST' && (day === 'Sunday' || day === 'Tuesday')) {
+      const d = String(sec.days).toUpperCase();
+      if (char && d.includes(char)) {
         return sec.timeSlot === slotId;
       }
-
-      // MW courses
-      if (sec.days === 'MW' && (day === 'Monday' || day === 'Wednesday')) {
-        return sec.timeSlot === slotId;
-      }
-
-      // RA courses (Thursday / Sunday)
-      if (sec.days === 'RA' && (day === 'Sunday' || day === 'Thursday')) {
-        return sec.timeSlot === slotId;
-      }
-
       return false;
     });
   };
@@ -90,11 +89,25 @@ export default function StudentSchedulePage() {
   };
 
   return (
+    <AuthGuard allowedRole="student">
     <div className="flex bg-slate-50 min-h-[calc(100vh-2.75rem)]">
       <StudentSidebar />
 
       <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
         <div className="max-w-7xl mx-auto space-y-6">
+          {advisingBanner && (
+            <div
+              className={`rounded-xl px-4 py-3 border text-xs font-medium shadow-sm ${
+                advisingBanner.type === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : advisingBanner.type === 'warning'
+                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {advisingBanner.message}
+            </div>
+          )}
           {/* Top Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
             <div className="space-y-1">
@@ -127,11 +140,13 @@ export default function StudentSchedulePage() {
               </div>
 
               <button
+                type="button"
+                disabled={submitting || stagedSections.length === 0 || clashes.length > 0}
                 onClick={handleConfirm}
-                className="py-2.5 px-5 rounded-xl bg-nsu-teal hover:bg-teal-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer"
+                className="py-2.5 px-5 rounded-xl bg-nsu-teal hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Confirm Schedule ({totalCredits.toFixed(1)} Cr)</span>
+                <span>{submitting ? 'Confirming...' : `Confirm Schedule (${totalCredits.toFixed(1)} Cr)`}</span>
               </button>
             </div>
           </div>
@@ -268,5 +283,6 @@ export default function StudentSchedulePage() {
         </div>
       </main>
     </div>
+    </AuthGuard>
   );
 }

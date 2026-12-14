@@ -12,14 +12,16 @@ import {
   ScheduleReceipt,
   UserRole
 } from '@/types';
-import { api, toCourseSection, ApiError } from '@/lib/api';
+import { api, ApiError, CatalogInfoResponse } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { useRealtimeSync, RealtimeSeatEvent } from '@/hooks/useRealtimeSync';
 
 // ================= INITIAL PRE-SEEDED DATA =================
 
 export const INITIAL_STUDENT: StudentProfile = {
   id: '2412159042',
-  name: 'Rahim Ahmed',
-  email: 'rahim.ahmed01@northsouth.edu',
+  name: 'Jihanur Rahman Ratul',
+  email: 'jihanur.ratul.241@northsouth.edu',
   program: 'B.Sc in Computer Science and Engineering',
   standing: 'Senior Standing',
   creditsCompleted: 96,
@@ -28,12 +30,17 @@ export const INITIAL_STUDENT: StudentProfile = {
   cartToken: '#NSU-241215-9042',
   clearedCourses: [
     { code: 'CSE 115', grade: 'A' },
+    { code: 'CSE 173', grade: 'A' },
     { code: 'CSE 215', grade: 'A' },
+    { code: 'CSE 225', grade: 'A-' },
+    { code: 'CSE 231', grade: 'B+' },
     { code: 'CSE 311', grade: 'A-' },
-    { code: 'CSE 231', grade: 'B+' }
+    { code: 'MAT 120', grade: 'A' },
+    { code: 'MAT 130', grade: 'A-' },
+    { code: 'MAT 251', grade: 'B' }
   ],
-  advisingClearedBy: 'Dr. Nova Ahmed',
-  slotClosesAt: new Date(Date.now() + 16094000).toISOString() // ~4h 28m
+  advisingClearedBy: 'Intisar Tahmid Naheen [ITN]',
+  slotClosesAt: new Date(Date.now() + 1800000).toISOString() // 30 minutes = 1800000ms
 };
 
 export const INITIAL_SECTIONS: CourseSection[] = [
@@ -419,9 +426,13 @@ export const INITIAL_ESCALATIONS: EscalationItem[] = [
 
 // ================= CONTEXT & STORE INTERFACE =================
 
+export interface AdvisingBanner {
+  type: 'error' | 'warning' | 'success';
+  message: string;
+}
+
 interface SmartAdvisorContextType {
   role: UserRole;
-  setRole: (role: UserRole) => void;
   student: StudentProfile;
   sections: CourseSection[];
   stagedSectionIds: string[];
@@ -436,9 +447,9 @@ interface SmartAdvisorContextType {
   openModal: (modal: 'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section', payload?: any) => void;
   closeModal: () => void;
   // Actions
-  stageSection: (sectionId: string) => boolean;
+  stageSection: (sectionOrId: string | CourseSection) => boolean;
   unstageSection: (sectionId: string) => void;
-  confirmSchedule: () => ScheduleReceipt;
+  confirmSchedule: () => Promise<ScheduleReceipt | null>;
   approveException: (caseId: string) => void;
   rejectException: (caseId: string) => void;
   flagException: (caseId: string) => void;
@@ -448,42 +459,76 @@ interface SmartAdvisorContextType {
   acknowledgeIncident: () => void;
   allocateEmergencySection: (courseCode: string, sectionData: Partial<CourseSection>) => void;
   addSeatsToAllSections: (courseCode: string, count: number) => void;
-  // Demo Controls
-  simulateSurgeSpike: () => void;
-  simulateSectionFull: (sectionId: string) => void;
-  resetDemoState: () => void;
-  // Helpers
+  // Helpers & Feedback
   stagedSections: CourseSection[];
   totalCredits: number;
   clashes: { sectionA: CourseSection; sectionB: CourseSection; day: string; time: string }[];
-  // Backend integration
+  advisingBanner: AdvisingBanner | null;
+  clearAdvisingBanner: () => void;
+  // Backend integration & Realtime
   dataSource: 'demo' | 'live';
   apiNotice: string | null;
+  catalogInfo: CatalogInfoResponse | null;
+  sseConnected: boolean;
+  catalogRevision: number;
 }
 
 const SmartAdvisorContext = createContext<SmartAdvisorContextType | null>(null);
 
-const STORAGE_KEY = 'smartadvisor_store_v1';
+const STORAGE_KEY = 'smartadvisor_store_v2';
 const SYNC_CHANNEL = 'smartadvisor-sync';
 
+function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
+  const expandDays = (days: string): Set<string> => {
+    const out = new Set<string>();
+    const d = days.toUpperCase();
+    if (d.includes('S') || d.includes('SUN')) out.add('S');
+    if (d.includes('M') || d.includes('MON')) out.add('M');
+    if (d.includes('T') || d.includes('TUE')) out.add('T');
+    if (d.includes('W') || d.includes('WED')) out.add('W');
+    if (d.includes('R') || d.includes('THU')) out.add('R');
+    if (d.includes('A') || d.includes('SAT')) out.add('A');
+    if (d.includes('F') || d.includes('FRI')) out.add('F');
+    return out;
+  };
+
+  const daysA = expandDays(a.days);
+  const daysB = expandDays(b.days);
+  let hasSharedDay = false;
+  daysA.forEach((day) => {
+    if (daysB.has(day)) hasSharedDay = true;
+  });
+  return hasSharedDay && Boolean(a.timeSlot) && a.timeSlot === b.timeSlot;
+}
+
 export function SmartAdvisorProvider({ children }: { children: React.ReactNode }) {
-  const [role, setRole] = useState<UserRole>('student');
+  const { session } = useAuth();
+  const role: UserRole = session?.role ?? 'student';
   const [student, setStudent] = useState<StudentProfile>(INITIAL_STUDENT);
   const [sections, setSections] = useState<CourseSection[]>(INITIAL_SECTIONS);
   const [stagedSectionIds, setStagedSectionIds] = useState<string[]>(INITIAL_STAGED_IDS);
+  const [stagedCache, setStagedCache] = useState<Record<string, CourseSection>>(() => {
+    const initial: Record<string, CourseSection> = {};
+    for (const s of INITIAL_SECTIONS) initial[s.id] = s;
+    return initial;
+  });
   const [exceptions, setExceptions] = useState<ExceptionCase[]>(INITIAL_EXCEPTIONS);
   const [bypassRules, setBypassRules] = useState<BypassRule[]>(INITIAL_BYPASS_RULES);
   const [auditLog, setAuditLog] = useState<AuditLogItem[]>(INITIAL_AUDIT_LOG);
   const [metrics, setMetrics] = useState<AdminMetrics>(INITIAL_METRICS);
   const [escalations, setEscalations] = useState<EscalationItem[]>(INITIAL_ESCALATIONS);
   const [receipt, setReceipt] = useState<ScheduleReceipt | null>(null);
+  const [advisingBanner, setAdvisingBanner] = useState<AdvisingBanner | null>(null);
 
-  // Live-backend status. 'demo' means we are running on seeded local data.
   const [dataSource, setDataSource] = useState<'demo' | 'live'>('demo');
   const [apiNotice, setApiNotice] = useState<string | null>(null);
+  const [catalogInfo, setCatalogInfo] = useState<CatalogInfoResponse | null>(null);
+  const [catalogRevision, setCatalogRevision] = useState<number>(0);
 
   const [activeModal, setActiveModal] = useState<'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section' | null>(null);
   const [modalPayload, setModalPayload] = useState<any>(null);
+
+  const clearAdvisingBanner = useCallback(() => setAdvisingBanner(null), []);
 
   const openModal = useCallback((modal: any, payload: any = null) => {
     setActiveModal(modal);
@@ -495,7 +540,22 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     setModalPayload(null);
   }, []);
 
-  // Broadcast state changes across tabs
+  // Keep student profile synced with active student session
+  useEffect(() => {
+    if (session?.role === 'student') {
+      setStudent((prev) => ({
+        ...prev,
+        id: session.studentId || prev.id,
+        email: session.email || prev.email,
+        name:
+          session.email === 'jihanur.ratul.241@northsouth.edu'
+            ? 'Jihanur Rahman Ratul'
+            : prev.name
+      }));
+    }
+  }, [session]);
+
+  // Broadcast state changes across tabs (never persist 4,270 sections to localStorage)
   const broadcastState = useCallback((stateToBroadcast: any) => {
     try {
       if (typeof window !== 'undefined') {
@@ -511,43 +571,59 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  // Hydrate the catalog from the live API when it is reachable.
-  // Falls back silently to seeded demo data so the UI always works offline.
+  // Check API health & catalog summary without fetching 4,270 sections at once
   useEffect(() => {
     let cancelled = false;
-
     (async () => {
       try {
-        const { courses } = await api.listCourses('271');
-        if (cancelled || !Array.isArray(courses)) return;
-
-        const liveSections: CourseSection[] = [];
-        for (const entry of courses) {
-          for (const section of entry.sections) {
-            liveSections.push(toCourseSection(section, entry.course));
-          }
-        }
-
-        if (liveSections.length > 0) {
-          setSections(liveSections);
-          setDataSource('live');
-          setApiNotice(null);
-        }
+        const info = await api.getCatalogInfo();
+        if (cancelled) return;
+        setCatalogInfo(info);
+        setDataSource('live');
+        setApiNotice(null);
       } catch (error) {
         if (cancelled) return;
         setDataSource('demo');
         setApiNotice(
           error instanceof ApiError && error.status === 0
-            ? 'Backend offline — showing demo data.'
-            : 'Could not load live catalog — showing demo data.'
+            ? 'Backend offline — using local advising workspace.'
+            : 'Could not reach backend catalog — using local workspace.'
         );
       }
     })();
-
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Subscribe to SSE seat-update stream for live updates across tabs & clients
+  const handleSeatEvent = useCallback((event: RealtimeSeatEvent) => {
+    const sectionId = event?.payload?.sectionId;
+    const delta = Number(event?.payload?.delta ?? 0);
+    if (sectionId && delta !== 0) {
+      setSections((prev) =>
+        prev.map((sec) =>
+          sec.id === sectionId
+            ? { ...sec, enrolled: Math.max(0, Math.min(sec.capacity, sec.enrolled + delta)) }
+            : sec
+        )
+      );
+      setStagedCache((prev) => {
+        const existing = prev[sectionId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [sectionId]: {
+            ...existing,
+            enrolled: Math.max(0, Math.min(existing.capacity, existing.enrolled + delta))
+          }
+        };
+      });
+    }
+    setCatalogRevision((rev) => rev + 1);
+  }, []);
+
+  const { connected: sseConnected } = useRealtimeSync(handleSeatEvent);
 
   // Load from localStorage or sync channel
   useEffect(() => {
@@ -557,14 +633,13 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.sections) setSections(parsed.sections);
-        if (parsed.stagedSectionIds) setStagedSectionIds(parsed.stagedSectionIds);
+        if (Array.isArray(parsed.stagedSectionIds)) setStagedSectionIds(parsed.stagedSectionIds);
+        if (parsed.stagedCache) setStagedCache((prev) => ({ ...prev, ...parsed.stagedCache }));
         if (parsed.exceptions) setExceptions(parsed.exceptions);
         if (parsed.bypassRules) setBypassRules(parsed.bypassRules);
         if (parsed.auditLog) setAuditLog(parsed.auditLog);
         if (parsed.metrics) setMetrics(parsed.metrics);
         if (parsed.escalations) setEscalations(parsed.escalations);
-        if (parsed.student) setStudent(parsed.student);
         if (parsed.receipt) setReceipt(parsed.receipt);
       }
     } catch (e) {
@@ -577,14 +652,13 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       channel.onmessage = (event) => {
         if (event.data?.type === 'SYNC_UPDATE' && event.data?.state) {
           const s = event.data.state;
-          if (s.sections) setSections(s.sections);
-          if (s.stagedSectionIds) setStagedSectionIds(s.stagedSectionIds);
+          if (Array.isArray(s.stagedSectionIds)) setStagedSectionIds(s.stagedSectionIds);
+          if (s.stagedCache) setStagedCache((prev) => ({ ...prev, ...s.stagedCache }));
           if (s.exceptions) setExceptions(s.exceptions);
           if (s.bypassRules) setBypassRules(s.bypassRules);
           if (s.auditLog) setAuditLog(s.auditLog);
           if (s.metrics) setMetrics(s.metrics);
           if (s.escalations) setEscalations(s.escalations);
-          if (s.student) setStudent(s.student);
           if (s.receipt) setReceipt(s.receipt);
         }
       };
@@ -594,16 +668,15 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       if (e.key === STORAGE_KEY && e.newValue) {
         try {
           const s = JSON.parse(e.newValue);
-          if (s.sections) setSections(s.sections);
-          if (s.stagedSectionIds) setStagedSectionIds(s.stagedSectionIds);
+          if (Array.isArray(s.stagedSectionIds)) setStagedSectionIds(s.stagedSectionIds);
+          if (s.stagedCache) setStagedCache((prev) => ({ ...prev, ...s.stagedCache }));
           if (s.exceptions) setExceptions(s.exceptions);
           if (s.bypassRules) setBypassRules(s.bypassRules);
           if (s.auditLog) setAuditLog(s.auditLog);
           if (s.metrics) setMetrics(s.metrics);
           if (s.escalations) setEscalations(s.escalations);
-          if (s.student) setStudent(s.student);
           if (s.receipt) setReceipt(s.receipt);
-        } catch (err) {
+        } catch {
           // ignore
         }
       }
@@ -617,54 +690,26 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // Sync state helper
-  const updateAndBroadcast = useCallback((updater: (prev: any) => any) => {
-    setSections((prevSections) => {
-      const newState = updater({
-        sections: prevSections,
-        stagedSectionIds,
-        exceptions,
-        bypassRules,
-        auditLog,
-        metrics,
-        escalations,
-        student,
-        receipt
-      });
-      broadcastState(newState);
-      return newState.sections || prevSections;
-    });
-  }, [stagedSectionIds, exceptions, bypassRules, auditLog, metrics, escalations, student, receipt, broadcastState]);
-
   // Derived: Staged Sections objects
   const stagedSections = useMemo(() => {
     return stagedSectionIds
-      .map((id) => sections.find((s) => s.id === id))
+      .map((id) => stagedCache[id] ?? sections.find((s) => s.id === id))
       .filter((s): s is CourseSection => Boolean(s));
-  }, [stagedSectionIds, sections]);
+  }, [stagedSectionIds, stagedCache, sections]);
 
   // Derived: Total Credits
   const totalCredits = useMemo(() => {
     return stagedSections.reduce((acc, curr) => acc + curr.credits, 0);
   }, [stagedSections]);
 
-  // Derived: Clashes calculation
+  // Derived: Clashes calculation (Sun-Sat)
   const clashes = useMemo(() => {
     const clashList: { sectionA: CourseSection; sectionB: CourseSection; day: string; time: string }[] = [];
     for (let i = 0; i < stagedSections.length; i++) {
       for (let j = i + 1; j < stagedSections.length; j++) {
         const a = stagedSections[i];
         const b = stagedSections[j];
-
-        // Check matching days: ST with ST, MW with MW, RA with RA or Thu
-        const daysOverlap =
-          a.days === b.days ||
-          (a.days === 'ST' && (b.days === 'Sun' || b.days === 'Tue')) ||
-          (b.days === 'ST' && (a.days === 'Sun' || a.days === 'Tue')) ||
-          (a.days === 'MW' && (b.days === 'Mon' || b.days === 'Wed')) ||
-          (b.days === 'MW' && (a.days === 'Mon' || a.days === 'Wed'));
-
-        if (daysOverlap && a.timeSlot === b.timeSlot) {
+        if (sectionsOverlapOnDay(a, b)) {
           clashList.push({
             sectionA: a,
             sectionB: b,
@@ -679,189 +724,267 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
   // ================= ACTION HANDLERS =================
 
-  // Stage section with interactive rule checking
-  const stageSection = useCallback((sectionId: string): boolean => {
-    const targetSection = sections.find((s) => s.id === sectionId);
-    if (!targetSection) return false;
+  // Stage section with interactive advising validation (prereqs, seats, credit cap, clashes)
+  const stageSection = useCallback(
+    (sectionOrId: string | CourseSection): boolean => {
+      const targetSection =
+        typeof sectionOrId === 'string'
+          ? stagedCache[sectionOrId] ?? sections.find((s) => s.id === sectionOrId)
+          : sectionOrId;
 
-    // 1. Check if section is already staged
-    if (stagedSectionIds.includes(sectionId)) return true;
+      if (!targetSection) {
+        setAdvisingBanner({ type: 'error', message: 'Section details could not be loaded.' });
+        return false;
+      }
 
-    // 2. Check 400-level credit floor rule (e.g. CSE 425 requires 100 credits, student has 96)
-    if (targetSection.minCreditsRequired && student.creditsCompleted < targetSection.minCreditsRequired) {
-      openModal('rule_alert', {
-        section: targetSection,
-        studentCredits: student.creditsCompleted,
-        requiredCredits: targetSection.minCreditsRequired,
-        ruleCode: 'RULE-4.2'
-      });
-      return false;
-    }
+      if (stagedSectionIds.includes(targetSection.id)) {
+        setAdvisingBanner({
+          type: 'warning',
+          message: `${targetSection.courseCode} Sec ${targetSection.sectionNumber} is already in your draft plan.`
+        });
+        return true;
+      }
 
-    // 3. Check if section is full (0 seats)
-    if (targetSection.capacity - targetSection.enrolled <= 0) {
-      const alternativeSections = sections.filter(
-        (s) => s.courseCode === targetSection.courseCode && s.id !== targetSection.id && s.capacity - s.enrolled > 0
+      // 1. Check archived reference notice
+      if (targetSection.isArchived) {
+        setAdvisingBanner({
+          type: 'warning',
+          message: `${targetSection.courseCode} Sec ${targetSection.sectionNumber} is an Archived ITN reference section (not open for live Term 271 registration).`
+        });
+        return false;
+      }
+
+      // 2. Check credit floor rule (e.g. 400-level courses)
+      if (targetSection.minCreditsRequired && student.creditsCompleted < targetSection.minCreditsRequired) {
+        openModal('rule_alert', {
+          section: targetSection,
+          studentCredits: student.creditsCompleted,
+          requiredCredits: targetSection.minCreditsRequired,
+          ruleCode: 'RULE-4.2'
+        });
+        return false;
+      }
+
+      // 3. Check prerequisite completion
+      const clearedCodes = new Set(student.clearedCourses.map((c) => c.code.toUpperCase()));
+      const missingPrereqs = (targetSection.prerequisites ?? []).filter(
+        (code) => !clearedCodes.has(code.toUpperCase())
       );
-      openModal('section_full', {
-        fullSection: targetSection,
-        alternatives: alternativeSections
+      if (missingPrereqs.length > 0) {
+        setAdvisingBanner({
+          type: 'error',
+          message: `Prerequisite check failed for ${targetSection.courseCode}: Missing ${missingPrereqs.join(', ')}.`
+        });
+        return false;
+      }
+
+      // 4. Check seat availability
+      if (targetSection.capacity - targetSection.enrolled <= 0) {
+        const alternativeSections = sections.filter(
+          (s) =>
+            s.courseCode === targetSection.courseCode &&
+            s.id !== targetSection.id &&
+            s.capacity - s.enrolled > 0
+        );
+        openModal('section_full', {
+          fullSection: targetSection,
+          alternatives: alternativeSections
+        });
+        return false;
+      }
+
+      // 5. Replace same course if another section was already staged, then check credit cap (15.0 Cr max)
+      const withoutSameCourse = stagedSections.filter((s) => s.courseCode !== targetSection.courseCode);
+      const nextCredits = withoutSameCourse.reduce((sum, s) => sum + s.credits, 0) + targetSection.credits;
+      if (nextCredits > 15.0) {
+        setAdvisingBanner({
+          type: 'error',
+          message: `Credit cap exceeded: Adding ${targetSection.courseCode} (${targetSection.credits.toFixed(1)} Cr) totals ${nextCredits.toFixed(1)} / 15.0 Cr maximum.`
+        });
+        return false;
+      }
+
+      // 6. Check Sun-Sat timetable clashes
+      const clashingSection = withoutSameCourse.find((s) => sectionsOverlapOnDay(s, targetSection));
+      if (clashingSection) {
+        setAdvisingBanner({
+          type: 'error',
+          message: `Timetable clash detected: ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}) overlaps with ${clashingSection.courseCode} Sec ${clashingSection.sectionNumber}.`
+        });
+        return false;
+      }
+
+      const nextStagedIds = [...withoutSameCourse.map((s) => s.id), targetSection.id];
+      const nextCache = { ...stagedCache, [targetSection.id]: targetSection };
+      setStagedSectionIds(nextStagedIds);
+      setStagedCache(nextCache);
+      setAdvisingBanner({
+        type: 'success',
+        message: `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
       });
-      return false;
-    }
 
-    // 4. Check if student already has another section of the same course
-    const filteredStagedIds = stagedSectionIds.filter((id) => {
-      const s = sections.find((sec) => sec.id === id);
-      return s?.courseCode !== targetSection.courseCode;
-    });
+      const logItem: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: student.name,
+        action: 'Section Staged',
+        details: `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.timeSlot})`,
+        badgeType: 'teal'
+      };
 
-    const nextStagedIds = [...filteredStagedIds, sectionId];
-    setStagedSectionIds(nextStagedIds);
+      const nextLog = [logItem, ...auditLog];
+      setAuditLog(nextLog);
 
-    const logItem: AuditLogItem = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: student.name,
-      action: 'Section Staged',
-      details: `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.timeSlot})`,
-      badgeType: 'teal'
-    };
+      broadcastState({
+        stagedSectionIds: nextStagedIds,
+        stagedCache: nextCache,
+        exceptions,
+        bypassRules,
+        auditLog: nextLog,
+        metrics,
+        escalations,
+        receipt
+      });
 
-    setAuditLog((prev) => [logItem, ...prev]);
-
-    broadcastState({
+      return true;
+    },
+    [
+      stagedCache,
       sections,
-      stagedSectionIds: nextStagedIds,
-      exceptions,
-      bypassRules,
-      auditLog: [logItem, ...auditLog],
-      metrics,
-      escalations,
+      stagedSectionIds,
+      stagedSections,
       student,
-      receipt
-    });
-
-    return true;
-  }, [sections, stagedSectionIds, student, openModal, auditLog, bypassRules, escalations, exceptions, metrics, receipt, broadcastState]);
+      openModal,
+      auditLog,
+      bypassRules,
+      escalations,
+      exceptions,
+      metrics,
+      receipt,
+      broadcastState
+    ]
+  );
 
   // Unstage section
-  const unstageSection = useCallback((sectionId: string) => {
-    const nextStagedIds = stagedSectionIds.filter((id) => id !== sectionId);
-    setStagedSectionIds(nextStagedIds);
+  const unstageSection = useCallback(
+    (sectionId: string) => {
+      const nextStagedIds = stagedSectionIds.filter((id) => id !== sectionId);
+      setStagedSectionIds(nextStagedIds);
 
-    const targetSection = sections.find((s) => s.id === sectionId);
-    const logItem: AuditLogItem = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: student.name,
-      action: 'Section Removed',
-      details: `Removed ${targetSection?.courseCode || sectionId} from draft plan.`,
-      badgeType: 'amber'
-    };
+      const targetSection = stagedCache[sectionId] ?? sections.find((s) => s.id === sectionId);
+      setAdvisingBanner({
+        type: 'warning',
+        message: `Removed ${targetSection?.courseCode ?? sectionId} from your draft plan.`
+      });
 
-    setAuditLog((prev) => [logItem, ...prev]);
+      const logItem: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: student.name,
+        action: 'Section Removed',
+        details: `Removed ${targetSection?.courseCode || sectionId} from draft plan.`,
+        badgeType: 'amber'
+      };
 
-    broadcastState({
+      const nextLog = [logItem, ...auditLog];
+      setAuditLog(nextLog);
+
+      broadcastState({
+        stagedSectionIds: nextStagedIds,
+        stagedCache,
+        exceptions,
+        bypassRules,
+        auditLog: nextLog,
+        metrics,
+        escalations,
+        receipt
+      });
+    },
+    [
+      stagedSectionIds,
+      stagedCache,
       sections,
-      stagedSectionIds: nextStagedIds,
-      exceptions,
-      bypassRules,
-      auditLog: [logItem, ...auditLog],
-      metrics,
-      escalations,
       student,
-      receipt
-    });
-  }, [stagedSectionIds, sections, student, auditLog, bypassRules, escalations, exceptions, metrics, receipt, broadcastState]);
+      auditLog,
+      bypassRules,
+      escalations,
+      exceptions,
+      metrics,
+      receipt,
+      broadcastState
+    ]
+  );
 
-  // Confirm schedule & generate official receipt.
-  // When the backend is reachable this posts to /api/registration and uses the
-  // authoritative receipt; otherwise it completes locally in demo mode.
-  const confirmSchedule = useCallback((): ScheduleReceipt => {
-    const updatedSections = sections.map((sec) => {
-      if (stagedSectionIds.includes(sec.id)) {
-        return {
-          ...sec,
-          enrolled: Math.min(sec.capacity, sec.enrolled + 1)
-        };
-      }
-      return sec;
-    });
-
-    const newReceipt: ScheduleReceipt = {
-      transactionId: `#RDS-TXN-2025-${Math.floor(10000 + Math.random() * 90000)}`,
-      studentId: student.id,
-      cartToken: student.cartToken,
-      timestamp: new Date().toLocaleString(),
-      totalCredits,
-      sections: stagedSections,
-      digitalSignature: `SHA256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
-    };
-
-    setSections(updatedSections);
-    setReceipt(newReceipt);
-
-    // Reconcile with the backend when live. The local receipt is shown
-    // immediately so the UI stays responsive; the server response then
-    // supersedes it with authoritative seat counts and a real transaction id.
-    if (stagedSectionIds.length > 0) {
-      api
-        .register(student.id, '271', stagedSectionIds)
-        .then((serverReceipt) => {
-          setSections((prev) =>
-            prev.map((sec) => {
-              const fresh = serverReceipt.sections.find((s) => s.id === sec.id);
-              return fresh ? { ...sec, enrolled: fresh.enrolled } : sec;
-            })
-          );
-
-          const authoritative: ScheduleReceipt = {
-            ...newReceipt,
-            transactionId: serverReceipt.transactionId,
-            totalCredits: serverReceipt.totalCredits
-          };
-
-          setReceipt(authoritative);
-          setDataSource('live');
-          setApiNotice(null);
-          openModal('receipt', authoritative);
-        })
-        .catch((error) => {
-          setDataSource('demo');
-          setApiNotice(
-            error instanceof ApiError ? error.message : 'Registration could not reach the backend.'
-          );
-        });
+  // Confirm schedule & generate official receipt against PostgreSQL backend
+  const confirmSchedule = useCallback(async (): Promise<ScheduleReceipt | null> => {
+    if (stagedSectionIds.length === 0) {
+      setAdvisingBanner({ type: 'error', message: 'Please stage at least one section before confirming.' });
+      return null;
     }
 
-    const logItem: AuditLogItem = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: student.name,
-      action: 'RDS Enrollment Locked',
-      details: `Schedule locked with ${totalCredits} Cr. Generated ${newReceipt.transactionId}`,
-      badgeType: 'emerald'
-    };
+    if (clashes.length > 0) {
+      setAdvisingBanner({
+        type: 'error',
+        message: 'Resolve timetable clashes before confirming registration.'
+      });
+      return null;
+    }
 
-    setAuditLog((prev) => [logItem, ...prev]);
+    try {
+      const serverReceipt = await api.register(
+        student.id,
+        '271',
+        stagedSectionIds,
+        session?.token
+      );
 
-    openModal('receipt', newReceipt);
+      const updatedCache = { ...stagedCache };
+      for (const fresh of serverReceipt.sections) {
+        if (updatedCache[fresh.id]) {
+          updatedCache[fresh.id] = { ...updatedCache[fresh.id], enrolled: fresh.enrolled };
+        }
+      }
+      setStagedCache(updatedCache);
 
-    broadcastState({
-      sections: updatedSections,
-      stagedSectionIds,
-      exceptions,
-      bypassRules,
-      auditLog: [logItem, ...auditLog],
-      metrics,
-      escalations,
-      student,
-      receipt: newReceipt
-    });
+      const authoritative: ScheduleReceipt = {
+        transactionId: serverReceipt.transactionId,
+        studentId: student.id,
+        cartToken: student.cartToken,
+        timestamp: new Date(serverReceipt.issuedAt).toLocaleString(),
+        totalCredits: serverReceipt.totalCredits,
+        sections: stagedSections,
+        digitalSignature: `SHA256:rds-${serverReceipt.transactionId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`
+      };
 
-    return newReceipt;
-  }, [sections, stagedSectionIds, student, totalCredits, stagedSections, auditLog, bypassRules, escalations, exceptions, metrics, openModal, broadcastState]);
+      setReceipt(authoritative);
+      setDataSource('live');
+      setApiNotice(null);
+      setAdvisingBanner({
+        type: 'success',
+        message: `Registration confirmed (${serverReceipt.transactionId}). Seats persisted to RDS PostgreSQL.`
+      });
+      openModal('receipt', authoritative);
+
+      const logItem: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: student.name,
+        action: 'RDS Enrollment Locked',
+        details: `Schedule locked with ${serverReceipt.totalCredits} Cr (${serverReceipt.transactionId})`,
+        badgeType: 'emerald'
+      };
+      setAuditLog((prev) => [logItem, ...prev]);
+
+      return authoritative;
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : 'Registration could not be saved to the backend API.';
+      setAdvisingBanner({ type: 'error', message });
+      return null;
+    }
+  }, [stagedSectionIds, clashes.length, student, session?.token, stagedCache, stagedSections, openModal]);
 
   // Faculty: Approve exception
   const approveException = useCallback((caseId: string) => {
@@ -1247,116 +1370,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     });
   }, [sections, escalations, stagedSectionIds, exceptions, bypassRules, auditLog, metrics, student, receipt, broadcastState]);
 
-  // Demo Control: Simulate Surge Spike
-  const simulateSurgeSpike = useCallback(() => {
-    const updatedMetrics: AdminMetrics = {
-      ...metrics,
-      requestsPerSec: 3450,
-      p95LatencyMs: 275,
-      poolUsed: 194,
-      surgeSpikeActive: true,
-      lastScalingEvent: 'Simulated high-concurrency surge spike triggered.'
-    };
-
-    const logItem: AuditLogItem = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: 'Surge Simulation Generator',
-      action: 'Traffic Spike Injected',
-      details: 'Injected 3,450 req/s load. P95 latency jumped to 275 ms (Breaching SLA Ceiling).',
-      badgeType: 'crimson'
-    };
-
-    setMetrics(updatedMetrics);
-    setAuditLog((prev) => [logItem, ...prev]);
-
-    broadcastState({
-      sections,
-      stagedSectionIds,
-      exceptions,
-      bypassRules,
-      auditLog: [logItem, ...auditLog],
-      metrics: updatedMetrics,
-      escalations,
-      student,
-      receipt
-    });
-  }, [metrics, sections, stagedSectionIds, exceptions, bypassRules, auditLog, escalations, student, receipt, broadcastState]);
-
-  // Demo Control: Simulate Section Filling Up
-  const simulateSectionFull = useCallback((sectionId: string) => {
-    const updatedSections = sections.map((sec) => {
-      if (sec.id === sectionId) {
-        return {
-          ...sec,
-          enrolled: sec.capacity
-        };
-      }
-      return sec;
-    });
-
-    const targetSec = sections.find((s) => s.id === sectionId);
-    const logItem: AuditLogItem = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: 'Seat Contention Daemon',
-      action: 'Section Sold Out (40/40)',
-      details: `${targetSec?.courseCode} Sec ${targetSec?.sectionNumber} reached full capacity (0 available).`,
-      badgeType: 'crimson'
-    };
-
-    setSections(updatedSections);
-    setAuditLog((prev) => [logItem, ...prev]);
-
-    broadcastState({
-      sections: updatedSections,
-      stagedSectionIds,
-      exceptions,
-      bypassRules,
-      auditLog: [logItem, ...auditLog],
-      metrics,
-      escalations,
-      student,
-      receipt
-    });
-  }, [sections, stagedSectionIds, exceptions, bypassRules, auditLog, metrics, escalations, student, receipt, broadcastState]);
-
-  // Demo Control: Reset State
-  const resetDemoState = useCallback(() => {
-    setStudent(INITIAL_STUDENT);
-    setSections(INITIAL_SECTIONS);
-    setStagedSectionIds(INITIAL_STAGED_IDS);
-    setExceptions(INITIAL_EXCEPTIONS);
-    setBypassRules(INITIAL_BYPASS_RULES);
-    setAuditLog(INITIAL_AUDIT_LOG);
-    setMetrics(INITIAL_METRICS);
-    setEscalations(INITIAL_ESCALATIONS);
-    setReceipt(null);
-    closeModal();
-
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(STORAGE_KEY);
-      if ('BroadcastChannel' in window) {
-        const bc = new BroadcastChannel(SYNC_CHANNEL);
-        bc.postMessage({ type: 'SYNC_UPDATE', state: {
-          student: INITIAL_STUDENT,
-          sections: INITIAL_SECTIONS,
-          stagedSectionIds: INITIAL_STAGED_IDS,
-          exceptions: INITIAL_EXCEPTIONS,
-          bypassRules: INITIAL_BYPASS_RULES,
-          auditLog: INITIAL_AUDIT_LOG,
-          metrics: INITIAL_METRICS,
-          escalations: INITIAL_ESCALATIONS,
-          receipt: null
-        }, timestamp: Date.now() });
-        bc.close();
-      }
-    }
-  }, [closeModal]);
-
-  const value = {
+  const value: SmartAdvisorContextType = {
     role,
-    setRole,
     student,
     sections,
     stagedSectionIds,
@@ -1382,14 +1397,16 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     acknowledgeIncident,
     allocateEmergencySection,
     addSeatsToAllSections,
-    simulateSurgeSpike,
-    simulateSectionFull,
-    resetDemoState,
     stagedSections,
     totalCredits,
     clashes,
+    advisingBanner,
+    clearAdvisingBanner,
     dataSource,
-    apiNotice
+    apiNotice,
+    catalogInfo,
+    sseConnected,
+    catalogRevision
   };
 
   return <SmartAdvisorContext.Provider value={value}>{children}</SmartAdvisorContext.Provider>;

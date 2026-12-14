@@ -228,9 +228,13 @@ export const SEED_STUDENTS: readonly AcademicRecord[] = [
     studentId: '2412159042',
     completedCourses: [
       { code: 'CSE 115', grade: 'A' },
+      { code: 'CSE 173', grade: 'A' },
       { code: 'CSE 215', grade: 'A' },
-      { code: 'CSE 311', grade: 'A-' },
+      { code: 'CSE 225', grade: 'A-' },
       { code: 'CSE 231', grade: 'B+' },
+      { code: 'CSE 311', grade: 'A-' },
+      { code: 'MAT 120', grade: 'A' },
+      { code: 'MAT 130', grade: 'A-' },
       { code: 'MAT 251', grade: 'B' }
     ],
     creditsCompleted: 96,

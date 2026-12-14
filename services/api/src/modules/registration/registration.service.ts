@@ -52,7 +52,8 @@ export class RegistrationService {
     private readonly students: StudentRepository,
     private readonly seatEvents: SeatEventRepository,
     private readonly gateway: EnrollmentGateway,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    private readonly eventBus?: any
   ) {}
 
   /**
@@ -104,6 +105,19 @@ export class RegistrationService {
           actor,
           createdAt: this.now().toISOString()
         });
+        // Broadcast seat update for real-time sync
+        if (this.eventBus) {
+          void this.eventBus.publish({
+            type: 'seat-update',
+            payload: {
+              sectionId: section.id,
+              courseCode: section.courseCode,
+              delta: 1,
+              transactionId
+            },
+            timestamp: this.now().toISOString()
+          });
+        }
       }
 
       const gatewayResult = await this.gateway.enroll(request);

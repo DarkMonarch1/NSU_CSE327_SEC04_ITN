@@ -117,12 +117,74 @@ export interface ApiReceipt {
   issuedAt: string;
 }
 
+export interface EnrichedApiSection extends ApiSection {
+  courseTitle: string;
+  credits: number;
+  department: string;
+  prerequisiteCodes: string[];
+  minCreditsRequired?: number;
+}
+
+export interface PaginatedSectionsResponse {
+  items: EnrichedApiSection[];
+  sections: EnrichedApiSection[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface CatalogInfoResponse {
+  termCode: string;
+  source: string;
+  file?: string;
+  courses: number;
+  sections: number;
+  archivedSections: number;
+}
+
+export interface FacultySectionsResponse {
+  sections: ApiSection[];
+  total: number;
+}
+
+export interface AdminHealthResponse {
+  status: string;
+  termCode: string;
+  catalogInfo?: CatalogInfoResponse;
+  services: string[];
+}
+
+export interface SectionListParams {
+  term?: string;
+  department?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+  includeArchived?: boolean;
+}
+
 // ---------- Endpoints ----------
 
 export const api = {
   listCourses(term?: string): Promise<{ courses: ApiCourseWithSections[] }> {
     const query = term ? `?term=${encodeURIComponent(term)}` : '';
     return request(`/api/courses${query}`);
+  },
+
+  listSectionsPaginated(params: SectionListParams = {}): Promise<PaginatedSectionsResponse> {
+    const qs = new URLSearchParams();
+    if (params.term) qs.set('term', params.term);
+    if (params.department && params.department !== 'All') qs.set('department', params.department);
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    qs.set('page', String(params.page ?? 1));
+    qs.set('limit', String(params.limit ?? 25));
+    qs.set('includeArchived', String(params.includeArchived ?? true));
+    return request(`/api/sections?${qs.toString()}`);
+  },
+
+  getCatalogInfo(): Promise<CatalogInfoResponse> {
+    return request('/api/catalog-info');
   },
 
   getCourse(code: string, term?: string): Promise<ApiCourseWithSections> {
@@ -141,10 +203,43 @@ export const api = {
     });
   },
 
-  register(studentId: string, termCode: string, sectionIds: string[]): Promise<ApiReceipt> {
+  register(
+    studentId: string,
+    termCode: string,
+    sectionIds: string[],
+    token?: string
+  ): Promise<ApiReceipt> {
     return request('/api/registration', {
       method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: JSON.stringify({ studentId, termCode, sectionIds })
+    });
+  },
+
+  getFacultySections(token: string): Promise<FacultySectionsResponse> {
+    return request('/api/faculty/my-sections', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  getAdminHealth(token: string): Promise<AdminHealthResponse> {
+    return request('/api/admin/health', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  // ---------- Student Transcript ----------
+  getStudentTranscript(token: string): Promise<{ record: { completedCourses: Array<{ code: string; grade: string; credits: number }> } }> {
+    return request('/api/student/completed-courses', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  saveStudentTranscript(token: string, completedCourses: Array<{ code: string; grade: string; credits: number }>): Promise<{ success: boolean }> {
+    return request('/api/student/completed-courses', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ completedCourses })
     });
   },
 
@@ -196,16 +291,17 @@ export const auth = {
 // ---------- Mapping helpers ----------
 
 /** Converts an API section into the UI's CourseSection shape. */
-export function toCourseSection(section: ApiSection, course?: ApiCourse): CourseSection {
+export function toCourseSection(section: ApiSection | EnrichedApiSection, course?: ApiCourse): CourseSection {
   const meeting = section.meetings[0];
   const dayPattern = meeting ? meeting.days.map((d) => d[0]).join('') : '';
+  const enriched = section as Partial<EnrichedApiSection>;
 
   return {
     id: section.id,
     courseCode: section.courseCode,
-    courseTitle: course?.title ?? section.courseCode,
-    department: (course?.department as CourseSection['department']) ?? 'ECE / CSE',
-    credits: course?.credits ?? 3,
+    courseTitle: course?.title ?? enriched.courseTitle ?? section.courseCode,
+    department: ((course?.department ?? enriched.department) as CourseSection['department']) ?? 'ECE / CSE',
+    credits: course?.credits ?? enriched.credits ?? 3,
     sectionNumber: section.sectionNo,
     faculty: section.instructor,
     days: dayPattern as CourseSection['days'],
@@ -214,8 +310,8 @@ export function toCourseSection(section: ApiSection, course?: ApiCourse): Course
     capacity: section.capacity,
     enrolled: section.enrolled,
     waitlisted: section.waitlisted,
-    minCreditsRequired: course?.minCreditsRequired,
-    prerequisites: course?.prerequisiteCodes ?? [],
+    minCreditsRequired: course?.minCreditsRequired ?? enriched.minCreditsRequired,
+    prerequisites: course?.prerequisiteCodes ?? enriched.prerequisiteCodes ?? [],
     isArchived: section.isArchived,
     archivedNote: section.archivedNote
   };

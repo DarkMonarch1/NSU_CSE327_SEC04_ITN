@@ -131,6 +131,13 @@ export class InMemoryStudentRepository implements StudentRepository {
     const found = this.records.get(studentId);
     return found ? { ...found, completedCourses: [...found.completedCourses] } : null;
   }
+
+  async upsertAcademicRecord(record: AcademicRecord): Promise<void> {
+    this.records.set(record.studentId, {
+      ...record,
+      completedCourses: [...record.completedCourses]
+    });
+  }
 }
 
 export class InMemorySeatEventRepository implements SeatEventRepository {

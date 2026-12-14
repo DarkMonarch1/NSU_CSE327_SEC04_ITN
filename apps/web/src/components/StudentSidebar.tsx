@@ -8,32 +8,27 @@ import {
   LayoutDashboard,
   BookOpen,
   CalendarDays,
-  FileClock,
-  Bell,
-  Settings,
-  GraduationCap,
-  Sparkles,
-  CheckCircle2,
-  ExternalLink,
   ShieldCheck
 } from 'lucide-react';
 
 export function StudentSidebar() {
   const pathname = usePathname();
-  const { student, stagedSectionIds, exceptions } = useSmartAdvisor();
-
-  const pendingExceptionsCount = exceptions.filter(
-    (e) => e.studentId === student.id && e.status === 'pending'
-  ).length;
+  const { student, stagedSectionIds } = useSmartAdvisor();
 
   const navItems = [
     { label: 'Dashboard', href: '/student/dashboard', icon: LayoutDashboard },
     { label: 'Courses Radar', href: '/student/dashboard', icon: BookOpen },
     { label: 'Weekly Schedule', href: '/student/schedule', icon: CalendarDays, badge: `${stagedSectionIds.length} staged` },
-    { label: 'Requests & Exceptions', href: '/faculty/exceptions', icon: FileClock, badge: pendingExceptionsCount > 0 ? `${pendingExceptionsCount}` : undefined },
-    { label: 'Advising Clearance', href: '/student/dashboard', icon: ShieldCheck, badge: 'Cleared' },
-    { label: 'Settings', href: '/student/dashboard', icon: Settings },
+    { label: 'Completed Courses', href: '/student/completed-courses', icon: ShieldCheck },
+    { label: 'Advising Clearance', href: '/student/dashboard', icon: ShieldCheck, badge: 'Cleared' }
   ];
+
+  const initials = student.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
 
   return (
     <aside className="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 hidden md:flex min-h-[calc(100vh-2.75rem)]">
@@ -42,7 +37,7 @@ export function StudentSidebar() {
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-sm shrink-0">
-              RA
+              {initials || 'ST'}
             </div>
             <div className="overflow-hidden">
               <div className="font-bold text-sm text-slate-900 truncate">{student.name}</div>

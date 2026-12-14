@@ -280,6 +280,23 @@ export class PostgresStudentRepository implements StudentRepository {
       cgpa: Number(row.cgpa)
     };
   }
+
+  async upsertAcademicRecord(record: AcademicRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO academic_records (student_id, completed_courses, credits_completed, cgpa)
+       VALUES ($1, $2::jsonb, $3, $4)
+       ON CONFLICT (student_id) DO UPDATE SET
+         completed_courses = EXCLUDED.completed_courses,
+         credits_completed = EXCLUDED.credits_completed,
+         cgpa = EXCLUDED.cgpa`,
+      [
+        record.studentId,
+        JSON.stringify(record.completedCourses),
+        record.creditsCompleted,
+        record.cgpa
+      ]
+    );
+  }
 }
 
 export class PostgresSeatEventRepository implements SeatEventRepository {
