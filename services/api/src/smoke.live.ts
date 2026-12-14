@@ -39,7 +39,9 @@ async function main() {
   await check('catalog is bootstrapped from RDS4 inbox term 271', async () => {
     const res = await fetch(`${base}/api/catalog-info`);
     const body = await res.json();
-    return res.status === 200 && body.termCode === '271' && body.source === 'rds4-inbox';
+    const source = body.source;
+    const expectedSources = ['rds4-inbox', 'postgres'];
+    return res.status === 200 && body.termCode === '271' && expectedSources.includes(source);
   });
 
   await check('catalog has ~901 courses and ~4270+6 sections', async () => {

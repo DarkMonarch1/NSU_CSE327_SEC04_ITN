@@ -5,27 +5,31 @@
  * Usage:
  *   npm run sync -- --file ../../data/inbox/rds4-offered-courses-2025-02-16.csv --term SPRING2025
  *   npm run sync -- --inbox ../../data/inbox --term SPRING2025 --dry-run
+ *   npm run sync -- --db --term 271
  *
- * Wire a real database by setting DATABASE_URL and replacing createInMemoryStore
- * in container.ts with the Postgres adapters; this CLI does not change.
+ * When --db is passed and DATABASE_URL is set, persists courses and sections
+ * directly to PostgreSQL via Supabase Pooler.
  */
-import { createInMemoryStore } from '../adapters/in-memory';
+import { createInMemoryStore, InMemoryStore } from '../adapters/in-memory';
+import { createPostgresStore, AppStore, createPool } from '../adapters/postgres';
 import { syncCatalogFile, listInboxFiles, SyncResult } from './sync.service';
 
 interface Args {
   file?: string;
   inbox?: string;
+  db: boolean;
   term?: string;
   dryRun: boolean;
 }
 
 function parseArgs(argv: readonly string[]): Args {
-  const args: Args = { dryRun: false };
+  const args: Args = { db: false, dryRun: false };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--file') args.file = argv[++i];
     else if (arg === '--inbox') args.inbox = argv[++i];
+    else if (arg === '--db') args.db = true;
     else if (arg === '--term') args.term = argv[++i];
     else if (arg === '--dry-run') args.dryRun = true;
   }
@@ -58,13 +62,30 @@ async function main(): Promise<void> {
 
   if (targets.length === 0) {
     console.error('Error: no input. Pass --file <path> or --inbox <dir> containing .csv/.html files.');
+    console.error('Or use --db to sync directly to PostgreSQL.');
     console.error('\nExpected workflow:');
     console.error('  1. Save the RDS4 offered-courses page from your browser into data/inbox/');
     console.error('  2. npm run sync -- --inbox ../../data/inbox --term SPRING2025');
+    console.error('  3. Or: npm run sync -- --db --term 271 (PostgreSQL)');
     process.exit(1);
   }
 
-  const store = createInMemoryStore();
+  let store: InMemoryStore | AppStore;
+  let pool: any | undefined;
+
+  if (args.db) {
+    const databaseUrl = process.env.DATABASE_URL?.trim();
+    if (!databaseUrl) {
+      console.error('Error: DATABASE_URL is not set. Set it in .env or pass --file/--inbox.');
+      process.exit(1);
+    }
+    pool = createPool(databaseUrl);
+    store = createPostgresStore(pool);
+    console.log(`[sync] Using PostgreSQL with DATABASE_URL`);
+  } else {
+    store = createInMemoryStore();
+  }
+
   let failed = false;
 
   for (const target of targets) {
@@ -82,6 +103,10 @@ async function main(): Promise<void> {
   }
 
   if (args.dryRun) console.log('\n(dry run — nothing was written)');
+  if (pool) {
+    await pool.end();
+    console.log('[sync] PostgreSQL connection closed');
+  }
   process.exit(failed ? 1 : 0);
 }
 
