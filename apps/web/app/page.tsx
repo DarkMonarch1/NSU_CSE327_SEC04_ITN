@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { UserRole } from '@/types';
+import { useAuth } from '@/hooks/useAuth';
 import {
   GraduationCap,
   Users,
@@ -17,45 +18,138 @@ import {
   Activity,
   Layers,
   CheckCircle2,
-  ExternalLink
+  ExternalLink,
+  Mail,
+  Code,
+  LogOut
 } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
   const { setRole } = useSmartAdvisor();
+  const { session, isLoading, error, requestOtp, verifyOtp, logout, isLoggedIn } = useAuth();
 
   const [activeTab, setActiveTab] = useState<UserRole>('student');
-  const [nsuId, setNsuId] = useState('2412159042');
-  const [password, setPassword] = useState('••••••••••••');
-  const [rememberMe, setRememberMe] = useState(true);
+  const [email, setEmail] = useState('2412159042@northsouth.edu');
+  const [requestId, setRequestId] = useState<string>('');
+  const [code, setCode] = useState('');
+  const [showOtpInput, setShowOtpInput] = useState(false);
+  const [demoCode, setDemoCode] = useState<string>('');
+
+  // Handle demo code if available
+  useEffect(() => {
+    if (demoCode && requestId) {
+      verifyOtp(email, requestId, demoCode).catch(() => {});
+    }
+  }, [demoCode, requestId, email, verifyOtp]);
 
   const handleRoleTabChange = (role: UserRole) => {
     setActiveTab(role);
     if (role === 'student') {
-      setNsuId('2412159042');
+      setEmail('2412159042@northsouth.edu');
     } else if (role === 'faculty') {
-      setNsuId('nova.ahmed');
+      setEmail('nova.ahmed@northsouth.edu');
     } else if (role === 'admin') {
-      setNsuId('admin.itops');
+      setEmail('admin.itops@northsouth.edu');
     }
+    setCode('');
+    setShowOtpInput(false);
   };
 
-  const handleSignIn = (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRole(activeTab);
-    if (activeTab === 'student') {
-      router.push('/student/dashboard');
-    } else if (activeTab === 'faculty') {
-      router.push('/faculty/exceptions');
-    } else {
-      router.push('/admin/health');
+    if (!email.includes('@northsouth.edu')) {
+      alert('Please use your @northsouth.edu institutional email address.');
+      return;
+    }
+    try {
+      const rid = await requestOtp(email);
+      setRequestId(rid);
+      setShowOtpInput(true);
+      setDemoCode('');
+    } catch (err) {
+      console.error('OTP request failed:', err);
     }
   };
 
-  const quickDemoLogin = (role: UserRole, targetRoute: string) => {
-    setRole(role);
-    router.push(targetRoute);
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (code.length !== 6) {
+      alert('Please enter the 6-digit OTP code.');
+      return;
+    }
+    try {
+      await verifyOtp(email, requestId, code);
+      // After successful auth, redirect based on role
+      if (activeTab === 'student') {
+        router.push('/student/dashboard');
+      } else if (activeTab === 'faculty') {
+        router.push('/faculty/exceptions');
+      } else {
+        router.push('/admin/health');
+      }
+    } catch (err) {
+      console.error('OTP verification failed:', err);
+    }
   };
+
+  const quickDemoLogin = async (role: UserRole, targetRoute: string) => {
+    setActiveTab(role);
+    const demoEmail = role === 'student' ? '2412159042@northsouth.edu' : 
+                     role === 'faculty' ? 'nova.ahmed@northsouth.edu' : 'admin.itops@northsouth.edu';
+    setEmail(demoEmail);
+    setCode('');
+    setShowOtpInput(false);
+    
+    // Request and verify demo OTP
+    try {
+      const rid = await requestOtp(demoEmail);
+      setRequestId(rid);
+      // Demo code is printed to console in OTP sender
+      const demo = prompt(`Demo OTP Code (check console):`);
+      if (demo) {
+        setDemoCode(demo);
+        await verifyOtp(demoEmail, rid, demo);
+        router.push(targetRoute);
+      }
+    } catch (err) {
+      console.error('Demo login failed:', err);
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    router.push('/');
+  };
+
+  // If already logged in, show welcome message
+  if (isLoggedIn && session) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8">
+          <div className="text-center">
+            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <h2 className="text-2xl font-bold text-slate-900 mb-2">Welcome Back!</h2>
+            <p className="text-slate-600 mb-6">
+              You&apos;re logged in as <span className="font-mono font-semibold">{session.email}</span>
+            </p>
+            <p className="text-xs text-slate-400 mb-6">
+              Session expires: {new Date(session.expiresAt).toLocaleString()}
+            </p>
+            <button
+              onClick={handleLogout}
+              className="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[calc(100vh-2.75rem)] flex flex-col lg:flex-row bg-slate-50 selection:bg-teal-500 selection:text-white">
@@ -122,8 +216,14 @@ export default function LoginPage() {
           {/* Header & Registration Phase Badge */}
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">Portal Gateway</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Select role and authenticate</p>
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                {showOtpInput ? 'Enter OTP Code' : 'Portal Gateway'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {showOtpInput 
+                  ? 'We sent a 6-digit code to your NSU email' 
+                  : 'Select role and authenticate'}
+              </p>
             </div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -131,117 +231,173 @@ export default function LoginPage() {
             </span>
           </div>
 
+          {/* Show error message */}
+          {error && (
+            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+              {error}
+            </div>
+          )}
+
           {/* Interactive Role Switcher Tabs */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl mb-6">
-            <button
-              type="button"
-              onClick={() => handleRoleTabChange('student')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                activeTab === 'student'
-                  ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
-              Student
-            </button>
+          {!showOtpInput && (
+            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl mb-6">
+              <button
+                type="button"
+                onClick={() => handleRoleTabChange('student')}
+                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                  activeTab === 'student'
+                    ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
+                Student
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handleRoleTabChange('faculty')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                activeTab === 'faculty'
-                  ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 text-teal-600" />
-              Faculty
-            </button>
+              <button
+                type="button"
+                onClick={() => handleRoleTabChange('faculty')}
+                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                  activeTab === 'faculty'
+                    ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 text-teal-600" />
+                Faculty
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handleRoleTabChange('admin')}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                activeTab === 'admin'
-                  ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5 text-rose-600" />
-              IT Admin
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => handleRoleTabChange('admin')}
+                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                  activeTab === 'admin'
+                    ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5 text-rose-600" />
+                IT Admin
+              </button>
+            </div>
+          )}
 
           {/* Sign In Form */}
-          <form onSubmit={handleSignIn} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                {activeTab === 'student'
-                  ? '10-Digit NSU ID'
-                  : activeTab === 'faculty'
-                  ? 'Faculty Username'
-                  : 'Administrator UID'}
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  value={nsuId}
-                  onChange={(e) => setNsuId(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
-                  placeholder="2412159042"
-                />
+          {!showOtpInput ? (
+            <form onSubmit={handleRequestOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Institutional Email Address
+                </label>
+                <div className="relative">
+                  <div className="absolute left-3 top-2.5 text-slate-400">
+                    <Mail className="w-4 h-4" />
+                  </div>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
+                    placeholder="2412159042@northsouth.edu"
+                  />
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Only @northsouth.edu addresses are accepted
+                </p>
               </div>
-            </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">Password</label>
-                <a href="#reset" className="text-xs text-nsu-teal hover:underline font-medium">
-                  Forgot?
-                </a>
+              <div className="flex items-center justify-between text-xs pt-1">
+                <label className="flex items-center gap-2 cursor-pointer text-slate-600">
+                  <input
+                    type="checkbox"
+                    defaultChecked={true}
+                    className="rounded text-nsu-teal focus:ring-nsu-teal"
+                  />
+                  Remember on this device
+                </label>
+                <span className="flex items-center gap-1 text-slate-400 font-mono text-[11px]">
+                  <Lock className="w-3 h-3 text-slate-400" />
+                  256-bit SSL
+                </span>
               </div>
-              <div className="relative">
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all font-mono"
-                />
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] disabled:bg-slate-400 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isLoading ? (
+                  <span className="animate-pulse">Sending OTP...</span>
+                ) : (
+                  <>
+                    <Mail className="w-4 h-4" />
+                    <span>Send OTP Code</span>
+                  </>
+                )}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  OTP Code
+                </label>
+                <div className="relative">
+                  <div className="absolute left-3 top-2.5 text-slate-400">
+                    <Code className="w-4 h-4" />
+                  </div>
+                  <input
+                    type="text"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    required
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-2xl font-mono text-center focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all tracking-widest"
+                    placeholder="000000"
+                    maxLength={6}
+                  />
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1 text-center">
+                  Enter the 6-digit code from {email}
+                </p>
               </div>
-            </div>
 
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="rounded text-nsu-teal focus:ring-nsu-teal"
-                />
-                Remember on this device
-              </label>
-              <span className="flex items-center gap-1 text-slate-400 font-mono text-[11px]">
-                <Lock className="w-3 h-3 text-slate-400" />
-                256-bit SSL
-              </span>
-            </div>
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowOtpInput(false)}
+                  className="text-nsu-teal hover:underline font-medium"
+                >
+                  Back to email
+                </button>
+                <span className="flex items-center gap-1 text-slate-400 font-mono text-[11px]">
+                  <Lock className="w-3 h-3 text-slate-400" />
+                  Secure Verification
+                </span>
+              </div>
 
-            <button
-              type="submit"
-              className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>Sign in &rarr;</span>
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] disabled:bg-slate-400 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isLoading ? (
+                  <span className="animate-pulse">Verifying...</span>
+                ) : (
+                  <>
+                    <span>Verify & Sign in</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          )}
 
           {/* NSU Google Workspace SSO */}
           <div className="mt-5">
             <button
               type="button"
-              onClick={() => handleSignIn({ preventDefault: () => {} } as any)}
+              onClick={() => quickDemoLogin(activeTab, '/')}
               className="w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24">

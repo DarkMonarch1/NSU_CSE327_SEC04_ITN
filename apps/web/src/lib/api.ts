@@ -153,6 +153,46 @@ export const api = {
   }
 };
 
+// ---------- Auth (OTP) ----------
+
+export interface OtpRequestResult {
+  requestId: string;
+  email: string;
+  expiresAt: string;
+  demoCode?: string;
+}
+
+export interface AuthSession {
+  token: string;
+  studentId: string;
+  email: string;
+  role: 'student' | 'faculty' | 'admin';
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export const auth = {
+  requestOtp(email: string): Promise<OtpRequestResult> {
+    return request('/api/auth/otp/request', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
+  },
+
+  verifyOtp(email: string, requestId: string, code: string): Promise<{ session: AuthSession }> {
+    return request('/api/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, requestId, code })
+    });
+  },
+
+  getMe(token: string): Promise<{ session: AuthSession }> {
+    return request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  }
+};
+
 // ---------- Mapping helpers ----------
 
 /** Converts an API section into the UI's CourseSection shape. */
