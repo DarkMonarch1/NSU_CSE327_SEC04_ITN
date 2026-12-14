@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
 import { api, toCourseSection } from '@/lib/api';
@@ -17,7 +18,16 @@ import {
   Sparkles,
   Plus,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  X as XIcon,
+  Loader2,
+  Settings,
+  Target,
+  Clock as ClockIcon,
+  Calendar,
+  User,
+  Check,
+  ArrowRight
 } from 'lucide-react';
 
 const DEPARTMENT_TABS = [
@@ -30,9 +40,14 @@ const DEPARTMENT_TABS = [
   'Archived ITN'
 ] as const;
 
+const TIME_WINDOWS = ['Any', 'Morning', 'Midday', 'Afternoon'] as const;
+const DAYS_OPTIONS = ['Any', 'ST', 'MW', 'RA'] as const;
+const TARGET_CREDITS_OPTIONS = [12, 15];
+
 const PAGE_LIMIT = 25;
 
 export default function StudentDashboardPage() {
+  const { session, isReady: authReady } = useAuth();
   const {
     student,
     sections: fallbackSections,
@@ -57,7 +72,18 @@ export default function StudentDashboardPage() {
   const [totalCount, setTotalCount] = useState<number>(0);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
-  const [strategy, setStrategy] = useState<'milestone' | 'minimize_gaps'>('milestone');
+
+  // Auto-Advisor state
+  const [timeWindow, setTimeWindow] = useState<'Any' | 'Morning' | 'Midday' | 'Afternoon'>('Any');
+  const [preferredDays, setPreferredDays] = useState<'Any' | 'ST' | 'MW' | 'RA'>('Any');
+  const [preferredFacultyInitials, setPreferredFacultyInitials] = useState<string>('');
+  const [targetCredits, setTargetCredits] = useState<number>(15);
+  const [weightPrereq, setWeightPrereq] = useState<number>(40);
+  const [weightGaps, setWeightGaps] = useState<number>(30);
+  const [weightPreference, setWeightPreference] = useState<number>(30);
+  const [showComparisonModal, setShowComparisonModal] = useState<{ plans: any[] } | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [executingPlan, setExecutingPlan] = useState<string | null>(null);
 
   // Debounce search input (300ms) and reset to page 1
   useEffect(() => {
@@ -149,6 +175,160 @@ export default function StudentDashboardPage() {
   const firstName = student.name.split(' ')[0] || 'Student';
   const startRow = totalCount === 0 ? 0 : (page - 1) * PAGE_LIMIT + 1;
   const endRow = Math.min(totalCount, page * PAGE_LIMIT);
+
+  // Auto-Advisor handler
+  const handleGenerateSchedule = async () => {
+    if (!session?.token) return;
+
+    setGenerating(true);
+    try {
+      const prefs = {
+        timeWindow,
+        preferredDays,
+        preferredFacultyInitials: preferredFacultyInitials.split(',').map(s => s.trim()).filter(Boolean),
+        targetCredits,
+        weightPrereq,
+        weightGaps,
+        weightPreference
+      };
+      const { plans } = await api.autoAdvise(session.token, prefs);
+      setShowComparisonModal({ plans });
+    } catch (err) {
+      console.error('Failed to generate schedule:', err);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleAutoExecute = async (plan: any) => {
+    if (!session?.token) return;
+
+    const sectionIds = plan.sections.map((s: any) => s.id);
+    setExecutingPlan(plan.algorithm);
+    try {
+      await api.register(session.studentId, '271', sectionIds, session.token);
+      // Refresh will happen via SSE or manual refresh
+      setShowComparisonModal(null);
+    } catch (err) {
+      console.error('Failed to execute plan:', err);
+    } finally {
+      setExecutingPlan(null);
+    }
+  };
+
+  const formatTimeRange = (startMinutes: number, endMinutes: number) => {
+    const startH = Math.floor(startMinutes / 60);
+    const startM = startMinutes % 60;
+    const endH = Math.floor(endMinutes / 60);
+    const endM = endMinutes % 60;
+    const startSuffix = startH >= 12 ? 'PM' : 'AM';
+    const endSuffix = endH >= 12 ? 'PM' : 'AM';
+    const startH12 = startH % 12 === 0 ? 12 : startH % 12;
+    const endH12 = endH % 12 === 0 ? 12 : endH % 12;
+    return `${String(startH12).padStart(2, '0')}:${String(startM).padStart(2, '0')} ${startSuffix} - ${String(endH12).padStart(2, '0')}:${String(endM).padStart(2, '0')} ${endSuffix}`;
+  };
+
+  const renderPlanCard = (plan: any, index: number) => {
+    const isMilestone = plan.algorithm === 'milestone-first';
+    const planTitle = isMilestone ? 'Plan A: Milestone First' : 'Plan B: Minimize Gaps';
+    const planDesc = isMilestone 
+      ? 'Prioritizes core courses that unlock the deepest prerequisite chains'
+      : 'Optimizes for tightest back-to-back timetable with minimum idle gaps';
+
+    return (
+      <div key={index} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col">
+        <div className={`p-4 border-b border-slate-100 ${isMilestone ? 'bg-indigo-50' : 'bg-emerald-50'}`}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h4 className="font-bold text-slate-900 text-sm">{planTitle}</h4>
+              <p className="text-[11px] text-slate-500 mt-0.5">{planDesc}</p>
+            </div>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isMilestone ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'}`}>
+              {plan.totalCredits} Cr
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3 overflow-y-auto flex-1">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-2 rounded-lg bg-slate-50">
+              <div className="font-bold text-slate-900 text-lg">{plan.totalCredits}</div>
+              <div className="text-[10px] text-slate-500">Total Credits</div>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-50">
+              <div className="font-bold text-slate-900 text-lg">{plan.totalIdleGapMinutes} min</div>
+              <div className="text-[10px] text-slate-500">Idle Gaps</div>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-50">
+              <div className="font-bold text-slate-900 text-lg">{plan.preferenceScore}%</div>
+              <div className="text-[10px] text-slate-500">Preference Match</div>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100">
+            <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Sections</div>
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              {plan.sections.map((sec: any) => (
+                <div key={sec.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200/50">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 font-mono text-slate-600">Sec {sec.sectionNo}</span>
+                      <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">{sec.credits?.toFixed(1) ?? '3.0'} Cr</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      {sec.meetings?.[0] ? formatTimeRange(sec.meetings[0].startMinutes, sec.meetings[0].endMinutes) : 'TBA'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3 h-3" />
+                    {sec.meetings?.[0]?.room ?? 'TBA'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {plan.coursesUnlocked.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                <Target className="w-3.5 h-3.5" />
+                Courses Unlocked ({plan.coursesUnlocked.length})
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {plan.coursesUnlocked.map((code: string) => (
+                  <span key={code} className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
+                    {code}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="p-4 border-t border-slate-100 bg-slate-50/50">
+          <button
+            type="button"
+            disabled={executingPlan !== null}
+            onClick={() => handleAutoExecute(plan)}
+            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 ${executingPlan === plan.algorithm ? 'bg-slate-200 text-slate-500 cursor-not-allowed' : isMilestone ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}`}
+          >
+            {executingPlan === plan.algorithm ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Executing...</span>
+              </>
+            ) : (
+              <>
+                <Check className="w-4 h-4" />
+                <span>Auto-Execute Advising</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <AuthGuard allowedRole="student">
@@ -458,145 +638,280 @@ export default function StudentDashboardPage() {
                 </div>
               </div>
 
-            {/* Right Sticky Draft Plan Panel (1 Column) */}
-            <div className="space-y-5">
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm sticky top-16 space-y-5">
-                {/* Header */}
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div>
-                    <h2 className="font-bold text-sm text-slate-900 tracking-tight">My Selection</h2>
-                    <p className="text-[11px] text-slate-500">Spring 2025 Draft Plan</p>
-                  </div>
-                  {clashes.length > 0 ? (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1 animate-pulse">
-                      <AlertTriangle className="w-3 h-3" />
-                      {clashes.length} Clash Detected
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      0 Timetable Clashes
-                    </span>
-                  )}
-                </div>
-
-                {/* Staged Sections List */}
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
-                    <span>Staged Courses ({stagedSections.length})</span>
-                    <span className="font-bold text-indigo-700 tabular-nums font-mono">
-                      {totalCredits.toFixed(1)} / 15.0 Cr
-                    </span>
-                  </div>
-
-                  {stagedSections.length === 0 ? (
-                    <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-400">
-                      No sections staged yet. Click &ldquo;+ Stage&rdquo; on any course to add it to your draft plan.
+              {/* Right Sticky Draft Plan Panel (1 Column) */}
+              <div className="space-y-5">
+                <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm sticky top-16 space-y-5">
+                  {/* Header */}
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                    <div>
+                      <h2 className="font-bold text-sm text-slate-900 tracking-tight">My Selection</h2>
+                      <p className="text-[11px] text-slate-500">Spring 2025 Draft Plan</p>
                     </div>
-                  ) : (
-                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                      {stagedSections.map((sec) => (
-                        <div
-                          key={sec.id}
-                          className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-slate-300 transition-all flex items-start justify-between gap-2"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
-                              <span className="text-[10px] font-mono text-slate-600 bg-white px-1.5 py-0.2 rounded border border-slate-200">
-                                Sec {sec.sectionNumber}
-                              </span>
-                              <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">
-                                {sec.credits.toFixed(1)} Cr
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500">{sec.faculty}</div>
-                            <div className="text-[10px] text-slate-400 flex items-center gap-2 font-mono">
-                              <span>
-                                {sec.days} {sec.timeSlot}
-                              </span>
-                              <span>&bull;</span>
-                              <span>{sec.room}</span>
-                            </div>
-                          </div>
+                    {clashes.length > 0 ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1 animate-pulse">
+                        <AlertTriangle className="w-3 h-3" />
+                        {clashes.length} Clash Detected
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        0 Timetable Clashes
+                      </span>
+                    )}
+                  </div>
 
-                          <button
-                            onClick={() => unstageSection(sec.id)}
-                            className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-white transition-colors"
-                            title="Remove section"
+                  {/* Staged Sections List */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                      <span>Staged Courses ({stagedSections.length})</span>
+                      <span className="font-bold text-indigo-700 tabular-nums font-mono">
+                        {totalCredits.toFixed(1)} / 15.0 Cr
+                      </span>
+                    </div>
+
+                    {stagedSections.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-400">
+                        No sections staged yet. Click &ldquo;+ Stage&rdquo; on any course to add it to your draft plan.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                        {stagedSections.map((sec) => (
+                          <div
+                            key={sec.id}
+                            className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-slate-300 transition-all flex items-start justify-between gap-2"
                           >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
+                                <span className="text-[10px] font-mono text-slate-600 bg-white px-1.5 py-0.2 rounded border border-slate-200">
+                                  Sec {sec.sectionNumber}
+                                </span>
+                                <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">
+                                  {sec.credits.toFixed(1)} Cr
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500">{sec.faculty}</div>
+                              <div className="text-[10px] text-slate-400 flex items-center gap-2 font-mono">
+                                <span>
+                                  {sec.days} {sec.timeSlot}
+                                </span>
+                                <span>&bull;</span>
+                                <span>{sec.room}</span>
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={() => unstageSection(sec.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-white transition-colors"
+                              title="Remove section"
+                            >
+                              <XIcon className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Auto-Advisor Panel */}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                    <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      Auto-Advisor (Dual Algorithm)
                     </div>
-                  )}
-                </div>
 
-                {/* Strategy Optimizer Toggle */}
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                  <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                    Automated Schedule Strategy
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-white rounded-lg border border-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => setStrategy('milestone')}
-                      className={`py-1.5 px-2 rounded-md text-[11px] font-semibold transition-all ${
-                        strategy === 'milestone'
-                          ? 'bg-nsu-navy text-white shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Milestone First
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStrategy('minimize_gaps')}
-                      className={`py-1.5 px-2 rounded-md text-[11px] font-semibold transition-all ${
-                        strategy === 'minimize_gaps'
-                          ? 'bg-nsu-navy text-white shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Minimize Gaps
-                    </button>
-                  </div>
-                </div>
+                    <div className="space-y-3">
+                      {/* Preferred Time Window */}
+                      <div>
+                        <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">Preferred Time</label>
+                        <select
+                          value={timeWindow}
+                          onChange={(e) => setTimeWindow(e.target.value as 'Any' | 'Morning' | 'Midday' | 'Afternoon')}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                        >
+                          {TIME_WINDOWS.map(w => (
+                            <option key={w} value={w}>
+                              {w === 'Any' ? 'Any Time' : w === 'Morning' ? 'Morning (08:00\u201311:10)' : w === 'Midday' ? 'Midday (11:20\u201314:30)' : 'Afternoon (14:40\u201317:50)'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                {/* Generate Schedule Button */}
-                <Link
-                  href="/student/schedule"
-                  className="w-full py-3 px-4 rounded-xl bg-nsu-teal hover:bg-teal-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Generate Schedule ({totalCredits.toFixed(1)} Cr) &rarr;</span>
-                </Link>
+                      {/* Preferred Days */}
+                      <div>
+                        <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">Preferred Days</label>
+                        <select
+                          value={preferredDays}
+                          onChange={(e) => setPreferredDays(e.target.value as 'Any' | 'ST' | 'MW' | 'RA')}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                        >
+                          {DAYS_OPTIONS.map(d => (
+                            <option key={d} value={d}>
+                              {d === 'Any' ? 'Any Days' : d === 'ST' ? 'Sun/Tue' : d === 'MW' ? 'Mon/Wed' : 'Thu Only'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                {/* Degree Completion Progress Bar */}
-                <div className="pt-3 border-t border-slate-100 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">Degree Progress:</span>
-                    <span className="font-bold text-slate-800 tabular-nums">
-                      {student.creditsCompleted} / {student.creditsTotal} Cr (73.8%)
-                    </span>
+                      {/* Preferred Faculty Initials */}
+                      <div>
+                        <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">Preferred Faculty Initials</label>
+                        <input
+                          type="text"
+                          value={preferredFacultyInitials}
+                          onChange={(e) => setPreferredFacultyInitials(e.target.value)}
+                          placeholder="e.g. ITN, AWKM, FI"
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                        />
+                        <p className="text-[9px] text-slate-400 mt-1">Comma-separated (e.g., ITN, AWKM, FI)</p>
+                      </div>
+
+                      {/* Target Credits */}
+                      <div>
+                        <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">Target Credits</label>
+                        <select
+                          value={targetCredits}
+                          onChange={(e) => setTargetCredits(Number(e.target.value))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                        >
+                          {TARGET_CREDITS_OPTIONS.map(c => (
+                            <option key={c} value={c}>{c} Cr</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Priority Weights */}
+                      <div className="pt-2 border-t border-slate-200/50">
+                        <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-2 flex items-center gap-1">
+                          Priority Weights
+                        </label>
+                        <div className="space-y-2">
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-1">
+                              <span className="text-slate-600">Prerequisite / Milestone Priority</span>
+                              <span className="font-bold text-slate-900 tabular-nums">{weightPrereq}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={weightPrereq}
+                              onChange={(e) => setWeightPrereq(Number(e.target.value))}
+                              className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none accent-indigo-600 cursor-pointer"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-1">
+                              <span className="text-slate-600">Minimize Campus Gaps</span>
+                              <span className="font-bold text-slate-900 tabular-nums">{weightGaps}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={weightGaps}
+                              onChange={(e) => setWeightGaps(Number(e.target.value))}
+                              className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none accent-emerald-600 cursor-pointer"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between text-[10px] mb-1">
+                              <span className="text-slate-600">Faculty / Time Preference</span>
+                              <span className="font-bold text-slate-900 tabular-nums">{weightPreference}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={weightPreference}
+                              onChange={(e) => setWeightPreference(Number(e.target.value))}
+                              className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none accent-teal-600 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Generate Schedule Button */}
+                      <button
+                        type="button"
+                        disabled={generating}
+                        onClick={handleGenerateSchedule}
+                        className="w-full py-2.5 px-4 rounded-xl bg-nsu-teal hover:bg-teal-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {generating ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Generating Schedules...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-4 h-4" />
+                            <span>Generate Schedule</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                  <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className="bg-indigo-600 h-2 rounded-full"
-                      style={{ width: `${(student.creditsCompleted / student.creditsTotal) * 100}%` }}
-                    ></div>
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    Graduation window: Fall 2025 &bull; Systems Track
+
+                  {/* Generate Schedule Button (Legacy - navigate to schedule page) */}
+                  <Link
+                    href="/student/schedule"
+                    className="w-full py-3 px-4 rounded-xl bg-nsu-navy hover:bg-nsu-teal text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>Open Schedule Builder ({totalCredits.toFixed(1)} Cr) &rarr;</span>
+                  </Link>
+
+                  {/* Degree Completion Progress Bar */}
+                  <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-500">Degree Progress:</span>
+                      <span className="font-bold text-slate-800 tabular-nums">
+                        {student.creditsCompleted} / {student.creditsTotal} Cr (73.8%)
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                      <div
+                        className="bg-indigo-600 h-2 rounded-full"
+                        style={{ width: `${(student.creditsCompleted / student.creditsTotal) * 100}%` }}
+                      ></div>
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Graduation window: Fall 2025 &bull; Systems Track
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </main>
-    </div>
+        </main>
+
+        {/* Comparison Modal */}
+        {showComparisonModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowComparisonModal(null)}>
+            <div className="bg-white rounded-2xl shadow-xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+              {/* Modal Header */}
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Auto-Advisor Comparison</h3>
+                  <p className="text-[11px] text-slate-500">Review both generated plans side-by-side and execute your preferred schedule</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowComparisonModal(null)}
+                  className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-600"
+                >
+                  <XIcon className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Plans Grid */}
+              <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4 overflow-y-auto flex-1">
+                {showComparisonModal.plans.map((plan: any, idx: number) => renderPlanCard(plan, idx))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </AuthGuard>
   );
 }

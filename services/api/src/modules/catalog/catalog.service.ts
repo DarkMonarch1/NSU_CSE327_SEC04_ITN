@@ -63,6 +63,10 @@ export class CatalogService {
     }));
   }
 
+  async listAllCourses(): Promise<Course[]> {
+    return this.courses.listCourses();
+  }
+
   async getCourse(code: string, termCode?: string): Promise<CourseWithSections> {
     const course = await this.courses.findCourse(code);
     if (!course) throw new NotFoundError(`Course ${code} not found.`);

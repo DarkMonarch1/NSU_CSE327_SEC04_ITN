@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { AppServices, CURRENT_TERM_CODE } from './container';
 import { NotFoundError, ValidationError, CapacityError } from './ports';
 import { PaginationParams } from './utils/pagination';
-import { AcademicRecord } from './domain/types';
+import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
 
 /**
  * HTTP delivery layer.
@@ -277,6 +277,87 @@ export function buildRouter(services: AppServices): Router {
       };
       await services.advising.saveStudentRecord(record);
       res.json({ record });
+    })
+  );
+
+  // ---- Auto-Advisor (Dual Algorithm) ----
+  router.post(
+    '/api/student/auto-advise',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+
+      const {
+        timeWindow,
+        preferredDays,
+        preferredFacultyInitials,
+        targetCredits,
+        weightPrereq,
+        weightGaps,
+        weightPreference
+      } = req.body ?? {};
+
+      // Validate preferences
+      const prefs = {
+        timeWindow: timeWindow ?? 'Any',
+        preferredDays: preferredDays ?? 'Any',
+        preferredFacultyInitials: Array.isArray(preferredFacultyInitials) ? preferredFacultyInitials : [],
+        targetCredits: typeof targetCredits === 'number' ? Math.max(1, Math.min(18, targetCredits)) : 15,
+        weightPrereq: typeof weightPrereq === 'number' ? weightPrereq : 40,
+        weightGaps: typeof weightGaps === 'number' ? weightGaps : 30,
+        weightPreference: typeof weightPreference === 'number' ? weightPreference : 30
+      };
+
+      // Get student's academic record
+      const record = await services.advising.getStudentRecord(session.studentId);
+
+      // Get all eligible sections (prereqs met, open seats, not archived)
+      const allSections = await services.catalog.listSections({ termCode: CURRENT_TERM_CODE });
+      const allCourses = await services.catalog.listAllCourses();
+
+      const courseMap = new Map<string, { course: Course; sections: Section[] }>();
+      for (const course of allCourses) {
+        courseMap.set(course.code, { course, sections: [] });
+      }
+      for (const section of allSections) {
+        const entry = courseMap.get(section.courseCode);
+        if (entry) entry.sections.push(section);
+      }
+
+      // Filter to eligible sections (prereqs passed, open seats, non-archived)
+      const passed = new Set(
+        record.completedCourses
+          .filter((c: any) => ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'P'].includes(c.grade))
+          .map((c: any) => c.code.trim().toUpperCase())
+      );
+
+      const eligible: { section: Section; course: Course }[] = [];
+      for (const [code, { course, sections }] of courseMap) {
+        if (sections.length === 0) continue;
+        // Check if all sections for this course are archived
+        const allArchived = sections.every((s) => s.isArchived);
+        if (allArchived) continue;
+        const prereqsMet = course.prerequisiteCodes.every((p: string) => passed.has(p.trim().toUpperCase()));
+        if (!prereqsMet) continue;
+        // Check min credits required
+        if (course.minCreditsRequired && record.creditsCompleted < course.minCreditsRequired) continue;
+
+        for (const section of sections) {
+          if (section.isArchived) continue;
+          if (availableSeats(section) <= 0) continue;
+          eligible.push({ section, course });
+        }
+      }
+
+      // Import auto-advisor dynamically
+      const { generateSchedules } = await import('./domain/auto-advisor');
+      const plans = generateSchedules(eligible, record, allCourses, prefs);
+
+      res.json({ plans });
     })
   );
 

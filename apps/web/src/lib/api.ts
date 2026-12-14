@@ -243,6 +243,35 @@ export const api = {
     });
   },
 
+  // ---------- Auto-Advisor ----------
+  autoAdvise(
+    token: string,
+    prefs: {
+      timeWindow?: 'Any' | 'Morning' | 'Midday' | 'Afternoon';
+      preferredDays?: 'Any' | 'ST' | 'MW' | 'RA';
+      preferredFacultyInitials?: string[];
+      targetCredits?: number;
+      weightPrereq?: number;
+      weightGaps?: number;
+      weightPreference?: number;
+    }
+  ): Promise<{ plans: Array<{
+    algorithm: 'milestone-first' | 'minimize-gaps';
+    sections: any[];
+    courses: any[];
+    totalCredits: number;
+    totalIdleGapMinutes: number;
+    preferenceScore: number;
+    coursesUnlocked: string[];
+    clashes: any[];
+  }> }> {
+    return request('/api/student/auto-advise', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(prefs)
+    });
+  },
+
   health(): Promise<{ status: string; service: string }> {
     return request('/health');
   }
