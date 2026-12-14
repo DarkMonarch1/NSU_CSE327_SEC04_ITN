@@ -49,7 +49,7 @@ describe('InMemorySectionRepository', () => {
     expect(spring).toHaveLength(SEED_SECTIONS.length);
 
     const cse327 = await store.sections.listSections({ courseCode: 'CSE 327' });
-    expect(cse327).toHaveLength(4);
+    expect(cse327).toHaveLength(5);
 
     const otherTerm = await store.sections.listSections({ termCode: 'FALL2025' });
     expect(otherTerm).toHaveLength(0);

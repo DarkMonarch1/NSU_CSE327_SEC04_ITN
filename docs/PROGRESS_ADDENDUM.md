@@ -11,7 +11,7 @@
 | API typecheck | ✅ clean |
 | API unit + HTTP tests | ✅ **122 tests / 7 files passed** |
 | API live network smoke (`npm run smoke:live`) | ✅ **10/10 checks passed**, clean exit |
-| RDS4 sync CLI on sample export | ✅ 6 courses / 9 sections, 0 issues; dry-run 0/0 |
+| RDS4 sync CLI on sample export | ✅ 9 courses / 13 sections, 0 issues (includes ITN sir's CSE 173, 299, 498R and CSE 327 Sec 05). |
 | Worker typecheck | ✅ clean |
 | Worker tests | ✅ **17 tests passed** |
 | Web typecheck | ✅ clean |

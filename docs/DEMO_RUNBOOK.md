@@ -27,7 +27,7 @@
 | :--- | :--- |
 | All data lives in the browser | "The UI is connected to a reactive store, not yet to the database. Wiring is Phase 3–6." |
 | Nothing reads from Postgres | "The database container is up and the schema is designed; the repository layer is next." |
-| RDS4 course data is hardcoded | "We have 6 courses from our Figma spec. Live RDS4 sync needs an export — the site blocks automated access via Cloudflare." |
+| RDS4 course data is hardcoded | "ITN sir's courses are included in the seed catalog: CSE 173, CSE 299, CSE 498R, plus an ITN-taught CSE 327 Sec 05." |
 | Mobile app is not on this branch | "The Flutter build is on my teammate's branch and merges at Phase 6." |
 
 > [!IMPORTANT]

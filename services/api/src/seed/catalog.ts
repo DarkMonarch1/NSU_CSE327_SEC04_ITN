@@ -53,6 +53,27 @@ export const SEED_COURSES: readonly Course[] = [
     department: 'ECE / CSE',
     minCreditsRequired: 100,
     prerequisiteCodes: ['CSE 311']
+  },
+  {
+    code: 'CSE 173',
+    title: 'Computer Programming',
+    credits: 3,
+    department: 'ECE / CSE',
+    prerequisiteCodes: []
+  },
+  {
+    code: 'CSE 299',
+    title: 'Special Topics in CSE',
+    credits: 3,
+    department: 'ECE / CSE',
+    prerequisiteCodes: []
+  },
+  {
+    code: 'CSE 498R',
+    title: 'Special Research / Project',
+    credits: 3,
+    department: 'ECE / CSE',
+    prerequisiteCodes: []
   }
 ];
 
@@ -100,6 +121,17 @@ export const SEED_SECTIONS: readonly Section[] = [
     enrolled: 21,
     waitlisted: 0,
     meetings: [{ days: ['Thu'], startMinutes: 980, endMinutes: 1070, room: 'LIB 602' }]
+  },
+  {
+    id: 'CSE327-05',
+    courseCode: 'CSE 327',
+    sectionNo: '05',
+    termCode: SEED_TERM,
+    instructor: 'Intisar Tahmeed Sir [ITN]',
+    capacity: 40,
+    enrolled: 24,
+    waitlisted: 0,
+    meetings: [{ days: ['Mon', 'Wed'], startMinutes: 880, endMinutes: 970, room: 'SAC 502' }]
   },
   {
     id: 'CSE311-03',
@@ -155,6 +187,39 @@ export const SEED_SECTIONS: readonly Section[] = [
     enrolled: 40,
     waitlisted: 10,
     meetings: [{ days: ['Mon', 'Wed'], startMinutes: 880, endMinutes: 970, room: 'LIB 602' }]
+  },
+  {
+    id: 'CSE173-01',
+    courseCode: 'CSE 173',
+    sectionNo: '01',
+    termCode: SEED_TERM,
+    instructor: 'Intisar Tahmeed Sir [ITN]',
+    capacity: 40,
+    enrolled: 22,
+    waitlisted: 0,
+    meetings: [{ days: ['Sun', 'Tue'], startMinutes: 580, endMinutes: 670, room: 'NAC 408' }]
+  },
+  {
+    id: 'CSE299-01',
+    courseCode: 'CSE 299',
+    sectionNo: '01',
+    termCode: SEED_TERM,
+    instructor: 'Intisar Tahmeed Sir [ITN]',
+    capacity: 30,
+    enrolled: 18,
+    waitlisted: 0,
+    meetings: [{ days: ['Mon', 'Wed'], startMinutes: 680, endMinutes: 770, room: 'SAC 415' }]
+  },
+  {
+    id: 'CSE498R-01',
+    courseCode: 'CSE 498R',
+    sectionNo: '01',
+    termCode: SEED_TERM,
+    instructor: 'Intisar Tahmeed Sir [ITN]',
+    capacity: 20,
+    enrolled: 12,
+    waitlisted: 0,
+    meetings: [{ days: ['Thu'], startMinutes: 860, endMinutes: 1010, room: 'LIB 602' }]
   }
 ];
 

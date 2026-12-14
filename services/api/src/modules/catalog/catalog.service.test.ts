@@ -32,7 +32,7 @@ describe('CatalogService', () => {
 
     const cse327 = result.find((r) => r.course.code === 'CSE 327');
     expect(cse327).toBeDefined();
-    expect(cse327?.sections).toHaveLength(4);
+    expect(cse327?.sections).toHaveLength(5);
 
     const sec01 = cse327?.sections.find((s) => s.sectionNo === '01');
     expect(sec01?.availableSeats).toBe(12);
@@ -50,7 +50,7 @@ describe('CatalogService', () => {
   it('sorts sections by section number', async () => {
     const { catalog } = buildAll();
     const course = await catalog.getCourse('CSE 327', SEED_TERM);
-    expect(course.sections.map((s) => s.sectionNo)).toEqual(['01', '02', '03', '04']);
+    expect(course.sections.map((s) => s.sectionNo)).toEqual(['01', '02', '03', '04', '05']);
   });
 
   it('throws for an unknown course', async () => {

@@ -30,11 +30,25 @@ describe('GET /api/courses', () => {
     expect(Array.isArray(res.body.courses)).toBe(true);
 
     const cse327 = res.body.courses.find((c: { course: { code: string } }) => c.course.code === 'CSE 327');
-    expect(cse327.sections).toHaveLength(4);
+    expect(cse327.sections).toHaveLength(5);
 
     const sec01 = cse327.sections.find((s: { sectionNo: string }) => s.sectionNo === '01');
     expect(sec01.availableSeats).toBe(12);
     expect(sec01.isFull).toBe(false);
+  });
+
+  it("includes ITN sir's courses and his CSE 327 section", async () => {
+    const res = await request(freshApp()).get(`/api/courses?term=${SEED_TERM}`);
+
+    const codes = res.body.courses.map((c: { course: { code: string } }) => c.course.code);
+    for (const code of ['CSE 173', 'CSE 299', 'CSE 498R']) {
+      expect(codes).toContain(code);
+    }
+
+    const cse327 = res.body.courses.find((c: { course: { code: string } }) => c.course.code === 'CSE 327');
+    const sec05 = cse327.sections.find((s: { sectionNo: string }) => s.sectionNo === '05');
+    expect(sec05.instructor).toContain('Intisar Tahmeed');
+    expect(sec05.availableSeats).toBe(16);
   });
 
   it('returns an empty list for a term with no offerings', async () => {
@@ -50,7 +64,7 @@ describe('GET /api/courses/:code', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.course.title).toBe('Software Engineering');
-    expect(res.body.sections.map((s: { sectionNo: string }) => s.sectionNo)).toEqual(['01', '02', '03', '04']);
+    expect(res.body.sections.map((s: { sectionNo: string }) => s.sectionNo)).toEqual(['01', '02', '03', '04', '05']);
   });
 
   it('returns 404 for an unknown course', async () => {
@@ -64,7 +78,7 @@ describe('GET /api/sections', () => {
   it('filters by course code', async () => {
     const res = await request(freshApp()).get('/api/sections?course=CSE%20327');
     expect(res.status).toBe(200);
-    expect(res.body.sections).toHaveLength(4);
+    expect(res.body.sections).toHaveLength(5);
   });
 
   it('returns all sections when unfiltered', async () => {

@@ -33,17 +33,32 @@ async function main() {
     return res.status === 200 && body.status === 'ok' && body.service === 'smartadvisor-api';
   });
 
-  await check('GET /api/courses returns 6 seeded courses', async () => {
+  await check('GET /api/courses returns seeded courses', async () => {
     const res = await fetch(`${base}/api/courses?term=SPRING2025`);
     const body = await res.json();
-    return res.status === 200 && body.courses.length === 6;
+    return res.status === 200 && body.courses.length >= 9;
   });
 
-  await check('CSE 327 has 4 sections with correct seat counts', async () => {
+  await check('CSE 327 has 5 sections with correct seat counts', async () => {
     const res = await fetch(`${base}/api/courses/CSE%20327?term=SPRING2025`);
     const body = await res.json();
     const sec01 = body.sections.find((s: { sectionNo: string }) => s.sectionNo === '01');
-    return body.sections.length === 4 && sec01.availableSeats === 12;
+    return body.sections.length === 5 && sec01.availableSeats === 12;
+  });
+
+  await check("ITN sir's courses are present", async () => {
+    const res = await fetch(`${base}/api/courses?term=SPRING2025`);
+    const body = await res.json();
+    const codes = body.courses.map((c: { course: { code: string } }) => c.course.code);
+    const wanted = ['CSE 327', 'CSE 173', 'CSE 299', 'CSE 498R'];
+    return wanted.every((code) => codes.includes(code));
+  });
+
+  await check("ITN sir's CSE 327 section is staffed by ITN", async () => {
+    const res = await fetch(`${base}/api/courses/CSE%20327?term=SPRING2025`);
+    const body = await res.json();
+    const sec05 = body.sections.find((s: { sectionNo: string }) => s.sectionNo === '05');
+    return Boolean(sec05 && sec05.instructor.includes('Intisar Tahmeed'));
   });
 
   await check('CSE 425 is blocked by the credit floor', async () => {
