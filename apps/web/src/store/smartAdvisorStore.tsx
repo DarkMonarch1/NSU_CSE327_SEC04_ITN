@@ -12,6 +12,7 @@ import {
   ScheduleReceipt,
   UserRole
 } from '@/types';
+import { api, toCourseSection, ApiError } from '@/lib/api';
 
 // ================= INITIAL PRE-SEEDED DATA =================
 
@@ -455,6 +456,9 @@ interface SmartAdvisorContextType {
   stagedSections: CourseSection[];
   totalCredits: number;
   clashes: { sectionA: CourseSection; sectionB: CourseSection; day: string; time: string }[];
+  // Backend integration
+  dataSource: 'demo' | 'live';
+  apiNotice: string | null;
 }
 
 const SmartAdvisorContext = createContext<SmartAdvisorContextType | null>(null);
@@ -473,6 +477,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const [metrics, setMetrics] = useState<AdminMetrics>(INITIAL_METRICS);
   const [escalations, setEscalations] = useState<EscalationItem[]>(INITIAL_ESCALATIONS);
   const [receipt, setReceipt] = useState<ScheduleReceipt | null>(null);
+
+  // Live-backend status. 'demo' means we are running on seeded local data.
+  const [dataSource, setDataSource] = useState<'demo' | 'live'>('demo');
+  const [apiNotice, setApiNotice] = useState<string | null>(null);
 
   const [activeModal, setActiveModal] = useState<'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section' | null>(null);
   const [modalPayload, setModalPayload] = useState<any>(null);
@@ -501,6 +509,44 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     } catch (e) {
       console.warn('Cross-tab sync error:', e);
     }
+  }, []);
+
+  // Hydrate the catalog from the live API when it is reachable.
+  // Falls back silently to seeded demo data so the UI always works offline.
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const { courses } = await api.listCourses('SPRING2025');
+        if (cancelled || !Array.isArray(courses)) return;
+
+        const liveSections: CourseSection[] = [];
+        for (const entry of courses) {
+          for (const section of entry.sections) {
+            liveSections.push(toCourseSection(section, entry.course));
+          }
+        }
+
+        if (liveSections.length > 0) {
+          setSections(liveSections);
+          setDataSource('live');
+          setApiNotice(null);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setDataSource('demo');
+        setApiNotice(
+          error instanceof ApiError && error.status === 0
+            ? 'Backend offline — showing demo data.'
+            : 'Could not load live catalog — showing demo data.'
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Load from localStorage or sync channel
@@ -729,7 +775,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     });
   }, [stagedSectionIds, sections, student, auditLog, bypassRules, escalations, exceptions, metrics, receipt, broadcastState]);
 
-  // Confirm schedule & generate official receipt
+  // Confirm schedule & generate official receipt.
+  // When the backend is reachable this posts to /api/registration and uses the
+  // authoritative receipt; otherwise it completes locally in demo mode.
   const confirmSchedule = useCallback((): ScheduleReceipt => {
     const updatedSections = sections.map((sec) => {
       if (stagedSectionIds.includes(sec.id)) {
@@ -753,6 +801,39 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
     setSections(updatedSections);
     setReceipt(newReceipt);
+
+    // Reconcile with the backend when live. The local receipt is shown
+    // immediately so the UI stays responsive; the server response then
+    // supersedes it with authoritative seat counts and a real transaction id.
+    if (stagedSectionIds.length > 0) {
+      api
+        .register(student.id, 'SPRING2025', stagedSectionIds)
+        .then((serverReceipt) => {
+          setSections((prev) =>
+            prev.map((sec) => {
+              const fresh = serverReceipt.sections.find((s) => s.id === sec.id);
+              return fresh ? { ...sec, enrolled: fresh.enrolled } : sec;
+            })
+          );
+
+          const authoritative: ScheduleReceipt = {
+            ...newReceipt,
+            transactionId: serverReceipt.transactionId,
+            totalCredits: serverReceipt.totalCredits
+          };
+
+          setReceipt(authoritative);
+          setDataSource('live');
+          setApiNotice(null);
+          openModal('receipt', authoritative);
+        })
+        .catch((error) => {
+          setDataSource('demo');
+          setApiNotice(
+            error instanceof ApiError ? error.message : 'Registration could not reach the backend.'
+          );
+        });
+    }
 
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
@@ -1306,7 +1387,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     resetDemoState,
     stagedSections,
     totalCredits,
-    clashes
+    clashes,
+    dataSource,
+    apiNotice
   };
 
   return <SmartAdvisorContext.Provider value={value}>{children}</SmartAdvisorContext.Provider>;

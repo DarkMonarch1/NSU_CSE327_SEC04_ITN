@@ -1,0 +1,208 @@
+import { describe, it, expect } from 'vitest';
+import { createInMemoryStore } from '../../adapters/in-memory';
+import { CatalogService, AdvisingService } from './catalog.service';
+import { RegistrationService, AcceptingGateway, RejectingGateway } from '../registration/registration.service';
+import { SEED_COURSES, SEED_SECTIONS, SEED_STUDENTS, SEED_TERM } from '../../seed/catalog';
+import { ValidationError } from '../../ports';
+
+const buildAll = () => {
+  const store = createInMemoryStore({
+    courses: SEED_COURSES,
+    sections: SEED_SECTIONS,
+    records: SEED_STUDENTS
+  });
+
+  const catalog = new CatalogService(store.courses, store.sections);
+  const advising = new AdvisingService(store.courses, store.sections, store.students);
+  const registration = new RegistrationService(
+    store.courses,
+    store.sections,
+    store.students,
+    store.seatEvents,
+    new AcceptingGateway()
+  );
+
+  return { store, catalog, advising, registration };
+};
+
+describe('CatalogService', () => {
+  it('lists courses with their sections and derived seat counts', async () => {
+    const { catalog } = buildAll();
+    const result = await catalog.listCourses(SEED_TERM);
+
+    const cse327 = result.find((r) => r.course.code === 'CSE 327');
+    expect(cse327).toBeDefined();
+    expect(cse327?.sections).toHaveLength(4);
+
+    const sec01 = cse327?.sections.find((s) => s.sectionNo === '01');
+    expect(sec01?.availableSeats).toBe(12);
+    expect(sec01?.isFull).toBe(false);
+  });
+
+  it('marks a section at capacity as full', async () => {
+    const { catalog } = buildAll();
+    const course = await catalog.getCourse('CSE 327', SEED_TERM);
+    const full = course.sections.find((s) => s.sectionNo === '03');
+    expect(full?.isFull).toBe(true);
+    expect(full?.availableSeats).toBe(0);
+  });
+
+  it('sorts sections by section number', async () => {
+    const { catalog } = buildAll();
+    const course = await catalog.getCourse('CSE 327', SEED_TERM);
+    expect(course.sections.map((s) => s.sectionNo)).toEqual(['01', '02', '03', '04']);
+  });
+
+  it('throws for an unknown course', async () => {
+    const { catalog } = buildAll();
+    await expect(catalog.getCourse('CSE 999')).rejects.toThrow('not found');
+  });
+
+  it('resolves a course case-insensitively', async () => {
+    const { catalog } = buildAll();
+    const course = await catalog.getCourse('cse 327', SEED_TERM);
+    expect(course.course.title).toBe('Software Engineering');
+  });
+});
+
+describe('AdvisingService', () => {
+  it('marks an eligible section as addable', async () => {
+    const { advising } = buildAll();
+    const result = await advising.evaluate('2412159042', 'CSE327-01');
+    expect(result.addable).toBe(true);
+    expect(result.findings.filter((f) => f.severity === 'blocking')).toHaveLength(0);
+  });
+
+  it('blocks CSE 425 because the student is below the 100-credit floor', async () => {
+    const { advising } = buildAll();
+    const result = await advising.evaluate('2412159042', 'CSE425-01');
+
+    expect(result.addable).toBe(false);
+    expect(result.findings.map((f) => f.code)).toContain('CREDIT_FLOOR');
+  });
+
+  it('blocks a full section', async () => {
+    const { advising } = buildAll();
+    const result = await advising.evaluate('2412159042', 'CSE327-03');
+    expect(result.addable).toBe(false);
+    expect(result.findings.map((f) => f.code)).toContain('SECTION_FULL');
+  });
+
+  it('blocks a section that clashes with the current plan', async () => {
+    const { advising } = buildAll();
+    // CSE327-01 meets Sun/Tue 11:20; MAT361-04 meets Sun/Tue 13:20 -> no clash.
+    const noClash = await advising.evaluate('2412159042', 'MAT361-04', ['CSE327-01']);
+    expect(noClash.addable).toBe(true);
+
+    // CSE327-03 meets Sun/Tue 13:20, same as MAT361-04 -> clash.
+    const clash = await advising.evaluate('2412159042', 'CSE327-03', ['MAT361-04']);
+    expect(clash.findings.map((f) => f.code)).toContain('TIMETABLE_CLASH');
+  });
+
+  it('throws for an unknown student or section', async () => {
+    const { advising } = buildAll();
+    await expect(advising.evaluate('0000000000', 'CSE327-01')).rejects.toThrow('not found');
+    await expect(advising.evaluate('2412159042', 'NOPE-99')).rejects.toThrow('not found');
+  });
+});
+
+describe('RegistrationService', () => {
+  it('registers an eligible section and increments enrollment', async () => {
+    const { registration, store } = buildAll();
+
+    const receipt = await registration.register({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-01']
+    });
+
+    expect(receipt.transactionId).toMatch(/^#RDS-TXN-/);
+    expect(receipt.totalCredits).toBe(3);
+    expect(receipt.sections[0].enrolled).toBe(29);
+
+    const events = await store.seatEvents.listForSection('CSE327-01');
+    expect(events).toHaveLength(1);
+    expect(events[0].delta).toBe(1);
+  });
+
+  it('rejects an empty plan', async () => {
+    const { registration } = buildAll();
+    await expect(
+      registration.register({ studentId: '2412159042', termCode: SEED_TERM, sectionIds: [] })
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it('rejects a plan with a full section and writes nothing', async () => {
+    const { registration, store } = buildAll();
+
+    await expect(
+      registration.register({
+        studentId: '2412159042',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE327-01', 'CSE327-03']
+      })
+    ).rejects.toThrow(ValidationError);
+
+    // The valid section must not have been committed.
+    const sec01 = await store.sections.findSection('CSE327-01');
+    expect(sec01?.enrolled).toBe(28);
+    expect(await store.seatEvents.listForSection('CSE327-01')).toHaveLength(0);
+  });
+
+  it('rejects a plan with a timetable clash', async () => {
+    const { registration } = buildAll();
+    await expect(
+      registration.register({
+        studentId: '2412159042',
+        termCode: SEED_TERM,
+        sectionIds: ['MAT361-04', 'CSE327-03']
+      })
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it('rejects a section from the wrong term', async () => {
+    const { registration } = buildAll();
+    await expect(
+      registration.register({ studentId: '2412159042', termCode: 'FALL2025', sectionIds: ['CSE327-01'] })
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it('rolls the seat back when the RDS gateway rejects', async () => {
+    const store = createInMemoryStore({
+      courses: SEED_COURSES,
+      sections: SEED_SECTIONS,
+      records: SEED_STUDENTS
+    });
+
+    const registration = new RegistrationService(
+      store.courses,
+      store.sections,
+      store.students,
+      store.seatEvents,
+      new RejectingGateway()
+    );
+
+    await expect(
+      registration.register({ studentId: '2412159042', termCode: SEED_TERM, sectionIds: ['CSE327-01'] })
+    ).rejects.toThrow(/RDS rejected/);
+
+    const sec01 = await store.sections.findSection('CSE327-01');
+    expect(sec01?.enrolled).toBe(28);
+
+    const events = await store.seatEvents.listForSection('CSE327-01');
+    expect(events.map((e) => e.delta)).toEqual([1, -1]);
+  });
+
+  it('registers a multi-section plan and totals credits', async () => {
+    const { registration } = buildAll();
+
+    const receipt = await registration.register({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-01', 'CSE311L-02']
+    });
+
+    expect(receipt.totalCredits).toBe(4);
+    expect(receipt.sections).toHaveLength(2);
+  });
+});

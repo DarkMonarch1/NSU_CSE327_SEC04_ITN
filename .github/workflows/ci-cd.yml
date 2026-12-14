@@ -29,6 +29,7 @@ jobs:
           npm ci
           npm run typecheck
           npm test
+          npm run smoke:live
 
       - name: Test & Typecheck RDS Worker
         working-directory: services/rds-worker

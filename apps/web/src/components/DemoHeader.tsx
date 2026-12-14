@@ -29,7 +29,9 @@ export function DemoHeader() {
     simulateSectionFull,
     resetDemoState,
     approveException,
-    metrics
+    metrics,
+    dataSource,
+    apiNotice
   } = useSmartAdvisor();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -106,6 +108,19 @@ export function DemoHeader() {
           <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700/80 text-[11px] text-emerald-400">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <span className="font-mono">Cross-Tab Sync &lt;50ms Active</span>
+          </div>
+
+          {/* Data source: live API vs seeded demo data */}
+          <div
+            title={apiNotice ?? (dataSource === 'live' ? 'Catalog loaded from the SmartAdvisor API' : 'Running on seeded demo data')}
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono ${
+              dataSource === 'live'
+                ? 'bg-emerald-950/60 border-emerald-700/70 text-emerald-300'
+                : 'bg-amber-950/50 border-amber-700/70 text-amber-300'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${dataSource === 'live' ? 'bg-emerald-400' : 'bg-amber-400'}`}></span>
+            <span>{dataSource === 'live' ? 'API LIVE' : 'DEMO DATA'}</span>
           </div>
 
           {/* Demo Controls Dropdown */}

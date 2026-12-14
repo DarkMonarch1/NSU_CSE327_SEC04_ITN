@@ -123,3 +123,6 @@ export interface ScheduleReceipt {
   sections: CourseSection[];
   digitalSignature: string;
 }
+
+/** Where the current data came from, surfaced in the header. */
+export type DataSource = 'demo' | 'live';
