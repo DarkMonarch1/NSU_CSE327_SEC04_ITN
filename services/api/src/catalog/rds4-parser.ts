@@ -12,7 +12,7 @@ import {
  * RDS4 offered-courses parser.
  *
  * Accepts either:
- *  - a CSV export with a header row, or
+ *  - a CSV/TSV export with a header row, or
  *  - an HTML page saved from the browser.
  *
  * The parser is deliberately tolerant about column naming (RDS4 headers vary
@@ -70,6 +70,9 @@ const HEADER_ALIASES: Record<string, string> = {
   enrolledcount: 'enrolled',
   'enrolled count': 'enrolled',
   seats: 'enrolled',
+  'seats available': 'seatsAvailable',
+  seatsavailable: 'seatsAvailable',
+  available: 'seatsAvailable',
   credits: 'credits',
   credit: 'credits',
   creditss: 'credits'
@@ -80,8 +83,9 @@ function canonicalHeader(raw: string): string | null {
   return HEADER_ALIASES[key] ?? HEADER_ALIASES[key.replace(/\s/g, '')] ?? null;
 }
 
-/** Minimal CSV splitter that respects quoted fields and escaped quotes. */
+/** Auto-detects comma vs tab delimiter per line while respecting quotes. */
 export function splitCsvLine(line: string): string[] {
+  const delimiter = !line.includes(',') && line.includes('\t') ? '\t' : ',';
   const cells: string[] = [];
   let current = '';
   let inQuotes = false;
@@ -99,7 +103,7 @@ export function splitCsvLine(line: string): string[] {
       continue;
     }
 
-    if (char === ',' && !inQuotes) {
+    if (char === delimiter && !inQuotes) {
       cells.push(current);
       current = '';
       continue;
@@ -112,7 +116,7 @@ export function splitCsvLine(line: string): string[] {
   return cells.map((c) => c.trim());
 }
 
-/** Splits a whole CSV document, honouring quoted newlines. */
+/** Splits a whole CSV/TSV document, honouring quoted newlines. */
 export function splitCsvRecords(text: string): string[] {
   const records: string[] = [];
   let current = '';
@@ -206,7 +210,6 @@ export function extractHtmlTableRows(html: string): string[][] {
         .replace(/\s+/g, ' ')
         .trim();
 
-      // Skip cells that are purely layout spacers produced by rowspan/colspan.
       cells.push(text);
     }
 
@@ -251,6 +254,31 @@ function rowsFromHtml(html: string): { rows: RawRow[]; issues: ParseIssue[] } {
   return toRows(table.slice(headerIndex));
 }
 
+/**
+ * Splits combined day+time strings like "MW 01:00 PM - 02:30 PM"
+ * when a separate Day column is not provided.
+ */
+function extractDayAndTime(rawDays: string, rawTimeSlot: string): { dayStr: string; timeStr: string } {
+  if (rawDays) {
+    return { dayStr: rawDays, timeStr: rawTimeSlot };
+  }
+
+  const match = rawTimeSlot.match(
+    /^([A-Za-z.,/]+)\s+(\d{1,2}:\d{2}\s*[APap]\.?[Mm]\.?\s*(?:-|–|to)\s*\d{1,2}:\d{2}\s*[APap]\.?[Mm]\.?)$/
+  );
+  if (match) {
+    return { dayStr: match[1], timeStr: match[2] };
+  }
+
+  return { dayStr: '', timeStr: rawTimeSlot };
+}
+
+function isTbaSchedule(rawDays: string, rawTimeSlot: string): boolean {
+  const d = rawDays.trim().toUpperCase();
+  const t = rawTimeSlot.trim().toUpperCase();
+  return t === 'TBA' || (d === 'TBA' && (t === '' || t === 'TBA'));
+}
+
 export function parseCatalog(input: string, format: 'csv' | 'html'): ParsedCatalog {
   const { rows, issues } = format === 'html' ? rowsFromHtml(input) : toRows(splitCsvRecords(input).map(splitCsvLine));
 
@@ -284,30 +312,18 @@ export function parseCatalog(input: string, format: 'csv' | 'html'): ParsedCatal
       continue;
     }
 
-    const days = normalizeDays(at('days'));
-    if (!days) {
-      issuesOut.push({
-        row: row.row,
-        field: 'days',
-        value: at('days'),
-        message: 'Unrecognised day pattern.'
-      });
-      continue;
+    let capacity = parseInteger(at('capacity'));
+    let enrolled = parseInteger(at('enrolled'));
+    const seatsAvailable = parseInteger(at('seatsAvailable'));
+
+    if (capacity === null && seatsAvailable !== null && seatsAvailable >= 0) {
+      const defaultCapacity = Math.max(40, seatsAvailable);
+      capacity = defaultCapacity;
+      enrolled = defaultCapacity - seatsAvailable;
+    } else {
+      enrolled = enrolled ?? 0;
     }
 
-    const range = parseTimeRange(at('timeSlot'));
-    if (!range) {
-      issuesOut.push({
-        row: row.row,
-        field: 'timeSlot',
-        value: at('timeSlot'),
-        message: 'Unrecognised time range (expected "HH:MM AM - HH:MM PM").'
-      });
-      continue;
-    }
-
-    const capacity = parseInteger(at('capacity'));
-    const enrolled = parseInteger(at('enrolled')) ?? 0;
     if (capacity === null || capacity <= 0) {
       issuesOut.push({
         row: row.row,
@@ -328,12 +344,40 @@ export function parseCatalog(input: string, format: 'csv' | 'html'): ParsedCatal
       continue;
     }
 
-    const meeting: Meeting = {
-      days,
-      startMinutes: range.start,
-      endMinutes: range.end,
-      room: at('room')
-    };
+    const meetings: Meeting[] = [];
+
+    if (!isTbaSchedule(at('days'), at('timeSlot'))) {
+      const { dayStr, timeStr } = extractDayAndTime(at('days'), at('timeSlot'));
+
+      const days = normalizeDays(dayStr);
+      if (!days) {
+        issuesOut.push({
+          row: row.row,
+          field: 'days',
+          value: dayStr || at('timeSlot'),
+          message: 'Unrecognised day pattern.'
+        });
+        continue;
+      }
+
+      const range = parseTimeRange(timeStr);
+      if (!range) {
+        issuesOut.push({
+          row: row.row,
+          field: 'timeSlot',
+          value: timeStr,
+          message: 'Unrecognised time range (expected "HH:MM AM - HH:MM PM").'
+        });
+        continue;
+      }
+
+      meetings.push({
+        days,
+        startMinutes: range.start,
+        endMinutes: range.end,
+        room: at('room')
+      });
+    }
 
     sections.push({
       id: `${courseCode.replace(/\s/g, '')}-${sectionNo}`,
@@ -344,7 +388,7 @@ export function parseCatalog(input: string, format: 'csv' | 'html'): ParsedCatal
       capacity,
       enrolled,
       waitlisted: 0,
-      meetings: [meeting]
+      meetings
     });
 
     if (!courseMap.has(courseCode)) {

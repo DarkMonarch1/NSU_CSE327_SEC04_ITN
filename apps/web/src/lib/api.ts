@@ -77,6 +77,8 @@ export interface ApiSection {
   meetings: ApiMeeting[];
   availableSeats: number;
   isFull: boolean;
+  isArchived?: boolean;
+  archivedNote?: string;
 }
 
 export interface ApiCourse {
@@ -173,7 +175,9 @@ export function toCourseSection(section: ApiSection, course?: ApiCourse): Course
     enrolled: section.enrolled,
     waitlisted: section.waitlisted,
     minCreditsRequired: course?.minCreditsRequired,
-    prerequisites: course?.prerequisiteCodes ?? []
+    prerequisites: course?.prerequisiteCodes ?? [],
+    isArchived: section.isArchived,
+    archivedNote: section.archivedNote
   };
 }
 

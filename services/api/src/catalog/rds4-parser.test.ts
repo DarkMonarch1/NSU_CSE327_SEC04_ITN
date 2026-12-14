@@ -21,6 +21,11 @@ describe('normalizeDays', () => {
     expect(normalizeDays('MW')).toEqual(['Mon', 'Wed']);
     expect(normalizeDays('RA')).toEqual(['Thu']);
     expect(normalizeDays('Thu')).toEqual(['Thu']);
+    expect(normalizeDays('S')).toEqual(['Sun']);
+    expect(normalizeDays('M')).toEqual(['Mon']);
+    expect(normalizeDays('T')).toEqual(['Tue']);
+    expect(normalizeDays('W')).toEqual(['Wed']);
+    expect(normalizeDays('R')).toEqual(['Thu']);
   });
 
   it('is case and punctuation tolerant', () => {
@@ -37,7 +42,7 @@ describe('normalizeDays', () => {
   it('rejects unknown values', () => {
     expect(normalizeDays('XYZ')).toBeNull();
     expect(normalizeDays('')).toBeNull();
-    expect(normalizeDays('Saturday')).toBeNull();
+    expect(normalizeDays('Saturday')).toEqual(['Sat']);
   });
 });
 
@@ -86,6 +91,7 @@ describe('normalizeCourseCode', () => {
     expect(normalizeCourseCode(' cse 327 ')).toBe('CSE 327');
     expect(normalizeCourseCode('CSE311L')).toBe('CSE 311L');
     expect(normalizeCourseCode('MAT 361')).toBe('MAT 361');
+    expect(normalizeCourseCode('CSE498R')).toBe('CSE 498R');
   });
 
   it('rejects malformed codes', () => {
@@ -125,6 +131,10 @@ describe('parseCredits', () => {
 describe('splitCsvLine', () => {
   it('splits plain fields', () => {
     expect(splitCsvLine('a,b,c')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('splits tab-separated fields', () => {
+    expect(splitCsvLine('a\tb\tc')).toEqual(['a', 'b', 'c']);
   });
 
   it('respects quoted commas', () => {
@@ -215,6 +225,34 @@ describe('parseCatalog (CSV)', () => {
       endMinutes: 770,
       room: 'SAC 502'
     });
+  });
+
+  it('parses real RDS4 tab-separated rows, single-letter lab days, and TBA schedules', () => {
+    const rds4Tsv = [
+      '#\tCourse\tSection\tFaculty\tTime\tRoom\tSeats Available',
+      '1\tACT201\t1\tAWKM\tMW 01:00 PM - 02:30 PM\tNAC206\t0',
+      '4\tACT201\t4\tSHA1\tMW 04:20 PM - 05:50 PM\tNAC309\t8',
+      '1279\tCSE498R\t1\tTBA\tTBA\tTBA\t0',
+      '1315\tCSE311L\t1\tTBA\tS 08:00 AM - 11:10 AM\tLIB602\t5'
+    ].join('\n');
+
+    const result = parseCatalog(rds4Tsv, 'csv');
+
+    expect(result.issues).toHaveLength(0);
+    expect(result.sections).toHaveLength(4);
+
+    expect(result.sections[0].courseCode).toBe('ACT 201');
+    expect(result.sections[0].sectionNo).toBe('01');
+    expect(result.sections[0].capacity).toBe(40);
+    expect(result.sections[0].enrolled).toBe(40);
+
+    expect(result.sections[1].enrolled).toBe(32);
+
+    expect(result.sections[2].courseCode).toBe('CSE 498R');
+    expect(result.sections[2].meetings).toEqual([]);
+
+    expect(result.sections[3].courseCode).toBe('CSE 311L');
+    expect(result.sections[3].meetings[0].days).toEqual(['Sun']);
   });
 
   it('de-duplicates courses while keeping every section', () => {

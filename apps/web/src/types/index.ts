@@ -34,6 +34,8 @@ export interface CourseSection {
   minCreditsRequired?: number; // 100 for CSE 425
   prerequisites: string[]; // ["CSE 215"]
   isLab?: boolean;
+  isArchived?: boolean; // Archived reference section (not current semester)
+  archivedNote?: string;
 }
 
 export interface StagedSection {

@@ -14,7 +14,10 @@ export interface CreateAppOptions {
  * per test without touching module-level state.
  */
 export function createApp(options: CreateAppOptions = {}) {
-  const services = options.services ?? createContainer();
+  if (!(options.services as AppServices | undefined)) {
+    throw new Error('createApp requires injected services; use await appPromise or createAppAsync.');
+  }
+  const services = options.services as AppServices;
   const app = express();
 
   app.use(cors());
@@ -43,4 +46,9 @@ export function createApp(options: CreateAppOptions = {}) {
   return app;
 }
 
-export const app = createApp();
+export async function createAppAsync(options: CreateAppOptions = {}) {
+  const services = options.services ?? (await createContainer());
+  return createApp({ services });
+}
+
+export const appPromise = createAppAsync();

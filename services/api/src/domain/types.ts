@@ -6,10 +6,10 @@
  * here, and nothing here imports from them.
  */
 
-/** Days on which NSU classes actually meet. */
-export type DayCode = 'Sun' | 'Mon' | 'Tue' | 'Wed' | 'Thu';
+/** Days on which NSU classes actually meet (including Friday/Saturday labs & graduate classes). */
+export type DayCode = 'Sun' | 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat';
 
-export const ALL_DAYS: readonly DayCode[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
+export const ALL_DAYS: readonly DayCode[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** A single weekly meeting of a section. */
 export interface Meeting {
@@ -32,6 +32,9 @@ export interface Section {
   enrolled: number;
   waitlisted: number;
   meetings: Meeting[];
+  /** Set by the catalog bootstrap for rows parsed from RDS4. */
+  isArchived?: boolean;
+  archivedNote?: string;
 }
 
 /** A catalog-level course, independent of any term. */

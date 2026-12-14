@@ -40,6 +40,51 @@ export interface SeatEventRepository {
   listForSection(sectionId: string): Promise<SeatEvent[]>;
 }
 
+/**
+ * Outbound port for one-time-passcode delivery.
+ *
+ * Implementations may be Brevo (HTTPS email), a local console logger, or an
+ * in-memory mock for tests. The auth module depends only on this interface.
+ */
+export interface OtpDelivery {
+  to: string;
+  code: string;
+  expiresAt: string;
+  requestId: string;
+}
+
+export interface OtpSender {
+  sendOtp(delivery: OtpDelivery): Promise<void>;
+}
+
+/** Persistent store for auth challenges and sessions. */
+export interface OtpChallenge {
+  requestId: string;
+  email: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  consumedAt?: string;
+}
+
+export interface AuthSession {
+  token: string;
+  studentId: string;
+  email: string;
+  role: 'student' | 'faculty' | 'admin';
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export interface AuthChallengeRepository {
+  save(challenge: OtpChallenge): Promise<void>;
+  findById(requestId: string): Promise<OtpChallenge | null>;
+}
+
+export interface AuthSessionRepository {
+  save(session: AuthSession): Promise<void>;
+  findByToken(token: string): Promise<AuthSession | null>;
+}
 /** Raised when a seat mutation would violate capacity or an invariant. */
 export class CapacityError extends Error {
   constructor(

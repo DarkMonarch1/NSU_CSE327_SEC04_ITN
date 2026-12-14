@@ -1,0 +1,89 @@
+/**
+ * SQL migration for the SmartAdvisor NSU production schema.
+ *
+ * Every statement is idempotent so the migration can be run at boot and from
+ * CI without duplicating constraints or indexes.
+ */
+
+CREATE TABLE IF NOT EXISTS courses (
+  code TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  credits NUMERIC(4, 2) NOT NULL CHECK (credits > 0),
+  department TEXT NOT NULL,
+  min_credits_required NUMERIC(6, 2),
+  prerequisite_codes TEXT[] NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS sections (
+  id TEXT PRIMARY KEY,
+  course_code TEXT NOT NULL REFERENCES courses(code) ON UPDATE CASCADE ON DELETE CASCADE,
+  section_no TEXT NOT NULL,
+  term_code TEXT NOT NULL,
+  instructor TEXT NOT NULL,
+  capacity INTEGER NOT NULL CHECK (capacity >= 0),
+  enrolled INTEGER NOT NULL DEFAULT 0 CHECK (enrolled >= 0),
+  waitlisted INTEGER NOT NULL DEFAULT 0 CHECK (waitlisted >= 0),
+  meetings JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  archived_note TEXT,
+  CHECK (enrolled <= capacity)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sections_term_code ON sections (term_code);
+CREATE INDEX IF NOT EXISTS idx_sections_course_code ON sections (course_code);
+CREATE INDEX IF NOT EXISTS idx_sections_term_course ON sections (term_code, course_code);
+
+CREATE TABLE IF NOT EXISTS academic_records (
+  student_id TEXT PRIMARY KEY,
+  completed_courses JSONB NOT NULL DEFAULT '[]'::jsonb,
+  credits_completed NUMERIC(6, 2) NOT NULL DEFAULT 0,
+  cgpa NUMERIC(3, 2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS registrations (
+  transaction_id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES academic_records(student_id) ON UPDATE CASCADE,
+  term_code TEXT NOT NULL,
+  total_credits NUMERIC(6, 2) NOT NULL,
+  section_ids TEXT[] NOT NULL,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_registrations_student ON registrations (student_id);
+CREATE INDEX IF NOT EXISTS idx_registrations_term ON registrations (term_code);
+
+CREATE TABLE IF NOT EXISTS seat_events (
+  id BIGSERIAL PRIMARY KEY,
+  section_id TEXT NOT NULL REFERENCES sections(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  delta INTEGER NOT NULL CHECK (delta <> 0),
+  reason TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_seat_events_section ON seat_events (section_id);
+CREATE INDEX IF NOT EXISTS idx_seat_events_created_at ON seat_events (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS auth_challenges (
+  request_id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  consumed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_challenges_email ON auth_challenges (email);
+CREATE INDEX IF NOT EXISTS idx_auth_challenges_expires_at ON auth_challenges (expires_at);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('student', 'faculty', 'admin')),
+  issued_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_email ON auth_sessions (email);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions (expires_at);

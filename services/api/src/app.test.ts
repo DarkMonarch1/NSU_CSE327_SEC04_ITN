@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createApp } from './app';
-import { createContainer } from './container';
+import { createTestServices } from './container';
 import { SEED_TERM } from './seed/catalog';
 
 /** Fresh app + isolated in-memory store per test, so mutations never leak. */
-const freshApp = () => createApp({ services: createContainer() });
+const freshApp = () => createApp({ services: createTestServices() });
 
 describe('health and root', () => {
   it('GET /health returns ok', async () => {
@@ -19,6 +19,47 @@ describe('health and root', () => {
     expect(res.status).toBe(200);
     expect(res.body.course).toBe('CSE 327 Sec 04');
     expect(res.body.supervisor).toBe('Intisar Tahmeed (ITN)');
+  });
+});
+
+describe('OTP authentication API', () => {
+  it('rejects non-NSU email domains', async () => {
+    const res = await request(freshApp()).post('/api/auth/otp/request').send({ email: 'rahim@gmail.com' });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('validation_failed');
+  });
+
+  it('requests, verifies and authenticates through the shared API', async () => {
+    const app = freshApp();
+    const requestOtp = await request(app)
+      .post('/api/auth/otp/request')
+      .send({ email: '2412159042@northsouth.edu' });
+
+    expect(requestOtp.status).toBe(200);
+    expect(requestOtp.body.email).toBe('2412159042@northsouth.edu');
+    expect(requestOtp.body.requestId).toMatch(/^[a-f0-9]{32}$/);
+    expect(requestOtp.body.demoCode).toMatch(/^\d{6}$/);
+
+    const verify = await request(app).post('/api/auth/otp/verify').send({
+      email: '2412159042@northsouth.edu',
+      requestId: requestOtp.body.requestId,
+      code: requestOtp.body.demoCode
+    });
+
+    expect(verify.status).toBe(200);
+    expect(verify.body.session.studentId).toBe('2412159042');
+    expect(verify.body.session.role).toBe('student');
+    expect(verify.body.session.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${verify.body.session.token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.session.email).toBe('2412159042@northsouth.edu');
+
+    const unauthorized = await request(app).get('/api/auth/me');
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body.error).toBe('unauthorized');
   });
 });
 

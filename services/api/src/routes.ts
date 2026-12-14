@@ -34,8 +34,54 @@ function asyncHandler(
   };
 }
 
+function bearerToken(req: Request): string | null {
+  const header = req.header('authorization');
+  if (!header) return null;
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
 export function buildRouter(services: AppServices): Router {
   const router = Router();
+
+  // ---- Auth (OTP over HTTPS; shared by web, Android and iOS) ----
+  router.post(
+    '/api/auth/otp/request',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      const result = await services.auth.requestOtp(email);
+      res.json(result);
+    })
+  );
+
+  router.post(
+    '/api/auth/otp/verify',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      const requestId = typeof req.body?.requestId === 'string' ? req.body.requestId : '';
+      const code = typeof req.body?.code === 'string' ? req.body.code : '';
+      const result = await services.auth.verifyOtp(email, requestId, code);
+      res.json(result);
+    })
+  );
+
+  router.get(
+    '/api/auth/me',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      res.json({ session });
+    })
+  );
+  router.get(
+    '/api/catalog-info',
+    (_req, res) => {
+      res.json(services.catalogInfo);
+    }
+  );
 
   // ---- Catalog ----
   router.get(

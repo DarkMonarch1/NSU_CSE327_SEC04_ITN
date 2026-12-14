@@ -9,23 +9,43 @@ import { DayCode } from '../domain/types';
 
 /** Maps NSU day abbreviations onto our DayCode union. */
 const DAY_ALIASES: Record<string, DayCode[]> = {
+  s: ['Sun'],
   st: ['Sun', 'Tue'],
   sun: ['Sun'],
   sunday: ['Sun'],
+  m: ['Mon'],
   mon: ['Mon'],
   monday: ['Mon'],
   mw: ['Mon', 'Wed'],
+  t: ['Tue'],
   tue: ['Tue'],
   tues: ['Tue'],
   tuesday: ['Tue'],
+  w: ['Wed'],
   wed: ['Wed'],
   wednesday: ['Wed'],
+  r: ['Thu'],
   thu: ['Thu'],
   thur: ['Thu'],
   thurs: ['Thu'],
   thursday: ['Thu'],
   ra: ['Thu'],
-  sat: []
+  f: ['Fri'],
+  fri: ['Fri'],
+  friday: ['Fri'],
+  a: ['Sat'],
+  sat: ['Sat'],
+  saturday: ['Sat']
+};
+
+const COMPACT_DAY_CHARS: Record<string, DayCode> = {
+  s: 'Sun',
+  m: 'Mon',
+  t: 'Tue',
+  w: 'Wed',
+  r: 'Thu',
+  f: 'Fri',
+  a: 'Sat'
 };
 
 export function normalizeDays(raw: string): DayCode[] | null {
@@ -47,6 +67,18 @@ export function normalizeDays(raw: string): DayCode[] | null {
       const mapped = DAY_ALIASES[part];
       if (!mapped) return null;
       days.push(...mapped);
+    }
+    const unique = [...new Set(days)];
+    return unique.length > 0 ? unique : null;
+  }
+
+  // Handle multi-day NSU compact strings like "STR", "STWR", "MWR", "FA"
+  if (/^[smtwrfa]{2,7}$/.test(key)) {
+    const days: DayCode[] = [];
+    for (const ch of key) {
+      const day = COMPACT_DAY_CHARS[ch];
+      if (!day) return null;
+      days.push(day);
     }
     const unique = [...new Set(days)];
     return unique.length > 0 ? unique : null;
@@ -90,9 +122,10 @@ export function parseTimeRange(raw: string): { start: number; end: number } | nu
   return { start, end };
 }
 
-/** Normalises course codes: "cse327" / "CSE-327" / "CSE 327" -> "CSE 327". */
+/** Normalises course codes: "cse327" / "CSE-327" / "CSE 327" / "BBT608/BBT609" -> canonical code. */
 export function normalizeCourseCode(raw: string): string | null {
-  const compact = raw.trim().toUpperCase().replace(/[-\s]+/g, ' ');
+  const primary = raw.split('/')[0] ?? raw;
+  const compact = primary.trim().toUpperCase().replace(/[-\s]+/g, ' ');
   const match = compact.match(/^([A-Z]{2,4})\s*(\d{3,4}[A-Z]?)$/);
   if (!match) return null;
   return `${match[1]} ${match[2]}`;

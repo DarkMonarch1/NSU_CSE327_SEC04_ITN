@@ -1,0 +1,386 @@
+import { Pool, PoolClient, QueryResult } from 'pg';
+import { AcademicRecord, Course, Meeting, Section } from '../domain/types';
+import {
+  AuthChallengeRepository,
+  AuthSession,
+  AuthSessionRepository,
+  CapacityError,
+  CourseRepository,
+  OtpChallenge,
+  SectionRepository,
+  SeatEvent,
+  SeatEventRepository,
+  StudentRepository
+} from '../ports';
+
+/**
+ * PostgreSQL adapters.
+ *
+ * These are the only production classes that know SQL. The rest of the app
+ * continues to depend on ports, so in-memory tests remain fast and isolated.
+ */
+
+export function createPool(connectionString: string): Pool {
+  return new Pool({
+    connectionString,
+    ssl: { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000
+  });
+}
+
+export function requireDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const url = env.DATABASE_URL?.trim();
+  if (!url) throw new Error('DATABASE_URL is not set.');
+  return url.replace(/^"|"$/g, '');
+}
+
+type Queryable = Pool | PoolClient;
+
+function mapCourse(row: Record<string, unknown>): Course {
+  return {
+    code: String(row.code),
+    title: String(row.title),
+    credits: Number(row.credits),
+    department: String(row.department),
+    ...(row.min_credits_required === null || row.min_credits_required === undefined
+      ? {}
+      : { minCreditsRequired: Number(row.min_credits_required) }),
+    prerequisiteCodes: Array.isArray(row.prerequisite_codes) ? row.prerequisite_codes.map(String) : []
+  };
+}
+
+function mapSection(row: Record<string, unknown>): Section {
+  const meetings = (Array.isArray(row.meetings) ? row.meetings : []) as Partial<Meeting>[];
+  return {
+    id: String(row.id),
+    courseCode: String(row.course_code),
+    sectionNo: String(row.section_no),
+    termCode: String(row.term_code),
+    instructor: String(row.instructor),
+    capacity: Number(row.capacity),
+    enrolled: Number(row.enrolled),
+    waitlisted: Number(row.waitlisted),
+    meetings: meetings.map((meeting) => ({
+      days: Array.isArray(meeting.days) ? meeting.days : [],
+      startMinutes: Number(meeting.startMinutes),
+      endMinutes: Number(meeting.endMinutes),
+      room: String(meeting.room ?? '')
+    })),
+    ...(row.is_archived ? { isArchived: true } : {}),
+    ...(row.archived_note ? { archivedNote: String(row.archived_note) } : {})
+  };
+}
+
+function mapSession(row: Record<string, unknown>): AuthSession {
+  return {
+    token: String(row.token),
+    studentId: String(row.student_id),
+    email: String(row.email),
+    role: row.role as AuthSession['role'],
+    issuedAt: new Date(row.issued_at as string).toISOString(),
+    expiresAt: new Date(row.expires_at as string).toISOString()
+  };
+}
+
+export interface StoreRepositories {
+  courses: CourseRepository;
+  sections: SectionRepository;
+  students: StudentRepository;
+  seatEvents: SeatEventRepository;
+}
+
+export interface AuthRepositories {
+  challenges: AuthChallengeRepository;
+  sessions: AuthSessionRepository;
+}
+
+export interface AppStore extends StoreRepositories {
+  auth: AuthRepositories;
+}
+
+export function createPostgresStore(db: Pool | PoolClient): AppStore {
+  return {
+    courses: new PostgresCourseRepository(db),
+    sections: new PostgresSectionRepository(db),
+    students: new PostgresStudentRepository(db),
+    seatEvents: new PostgresSeatEventRepository(db),
+    auth: {
+      challenges: new PostgresAuthChallengeRepository(db),
+      sessions: new PostgresAuthSessionRepository(db)
+    }
+  };
+}
+
+export class PostgresCourseRepository implements CourseRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async listCourses(): Promise<Course[]> {
+    const result: QueryResult = await this.db.query('SELECT * FROM courses ORDER BY code');
+    return result.rows.map(mapCourse);
+  }
+
+  async findCourse(code: string): Promise<Course | null> {
+    const result: QueryResult = await this.db.query('SELECT * FROM courses WHERE code = $1', [
+      code.trim().toUpperCase()
+    ]);
+    return result.rows[0] ? mapCourse(result.rows[0]) : null;
+  }
+
+  async upsertCourses(courses: readonly Course[]): Promise<{ inserted: number; updated: number }> {
+    let inserted = 0;
+    let updated = 0;
+
+    for (const course of courses) {
+      const result: QueryResult = await this.db.query(
+        `INSERT INTO courses (code, title, credits, department, min_credits_required, prerequisite_codes)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (code) DO UPDATE SET
+           title = EXCLUDED.title,
+           credits = EXCLUDED.credits,
+           department = EXCLUDED.department,
+           min_credits_required = EXCLUDED.min_credits_required,
+           prerequisite_codes = EXCLUDED.prerequisite_codes`,
+        [
+          course.code.trim().toUpperCase(),
+          course.title,
+          course.credits,
+          course.department,
+          course.minCreditsRequired ?? null,
+          course.prerequisiteCodes
+        ]
+      );
+      if ((result.rowCount ?? 0) > 0) inserted += 1;
+    }
+
+    return { inserted, updated };
+  }
+}
+
+export class PostgresSectionRepository implements SectionRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async listSections(filter?: { termCode?: string; courseCode?: string }): Promise<Section[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (filter?.termCode) {
+      params.push(filter.termCode);
+      clauses.push(`term_code = $${params.length}`);
+    }
+    if (filter?.courseCode) {
+      params.push(filter.courseCode.trim().toUpperCase());
+      clauses.push(`course_code = $${params.length}`);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const result: QueryResult = await this.db.query(
+      `SELECT * FROM sections ${where} ORDER BY course_code, section_no`,
+      params
+    );
+    return result.rows.map(mapSection);
+  }
+
+  async findSection(id: string): Promise<Section | null> {
+    const result: QueryResult = await this.db.query('SELECT * FROM sections WHERE id = $1', [id]);
+    return result.rows[0] ? mapSection(result.rows[0]) : null;
+  }
+
+  async upsertSections(sections: readonly Section[]): Promise<{ inserted: number; updated: number }> {
+    const client = await (this.db as Pool).connect();
+    let inserted = 0;
+    let updated = 0;
+
+    try {
+      await client.query('BEGIN');
+      for (const section of sections) {
+        const result: QueryResult = await client.query(
+          `INSERT INTO sections (
+             id, course_code, section_no, term_code, instructor, capacity, enrolled, waitlisted,
+             meetings, is_archived, archived_note
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+           ON CONFLICT (id) DO UPDATE SET
+             course_code = EXCLUDED.course_code,
+             section_no = EXCLUDED.section_no,
+             term_code = EXCLUDED.term_code,
+             instructor = EXCLUDED.instructor,
+             capacity = EXCLUDED.capacity,
+             enrolled = EXCLUDED.enrolled,
+             waitlisted = EXCLUDED.waitlisted,
+             meetings = EXCLUDED.meetings,
+             is_archived = EXCLUDED.is_archived,
+             archived_note = EXCLUDED.archived_note`,
+          [
+            section.id,
+            section.courseCode.trim().toUpperCase(),
+            section.sectionNo,
+            section.termCode,
+            section.instructor,
+            section.capacity,
+            section.enrolled,
+            section.waitlisted,
+            JSON.stringify(section.meetings),
+            section.isArchived ?? false,
+            section.archivedNote ?? null
+          ]
+        );
+        if ((result.rowCount ?? 0) > 0) inserted += 1;
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    return { inserted, updated };
+  }
+
+  async adjustEnrollment(id: string, delta: number): Promise<Section | null> {
+    const result: QueryResult = await this.db.query(
+      `UPDATE sections
+         SET enrolled = enrolled + $2
+       WHERE id = $1 AND enrolled + $2 BETWEEN 0 AND capacity
+       RETURNING *`,
+      [id, delta]
+    );
+
+    if (result.rows[0]) return mapSection(result.rows[0]);
+
+    const existing = await this.findSection(id);
+    if (!existing) return null;
+    const next = existing.enrolled + delta;
+    if (next > existing.capacity) {
+      throw new CapacityError(
+        `Section ${existing.courseCode}-${existing.sectionNo} is at capacity (${existing.capacity}).`,
+        id
+      );
+    }
+    throw new CapacityError(`Section ${id} cannot have negative enrollment.`, id);
+  }
+}
+
+export class PostgresStudentRepository implements StudentRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async findAcademicRecord(studentId: string): Promise<AcademicRecord | null> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM academic_records WHERE student_id = $1',
+      [studentId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+
+    return {
+      studentId: String(row.student_id),
+      completedCourses: Array.isArray(row.completed_courses) ? row.completed_courses : [],
+      creditsCompleted: Number(row.credits_completed),
+      cgpa: Number(row.cgpa)
+    };
+  }
+}
+
+export class PostgresSeatEventRepository implements SeatEventRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async record(event: SeatEvent): Promise<void> {
+    await this.db.query(
+      `INSERT INTO seat_events (section_id, delta, reason, actor, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [event.sectionId, event.delta, event.reason, event.actor, event.createdAt]
+    );
+  }
+
+  async listForSection(sectionId: string): Promise<SeatEvent[]> {
+    const result: QueryResult = await this.db.query(
+      `SELECT section_id, delta, reason, actor, created_at
+         FROM seat_events WHERE section_id = $1 ORDER BY created_at, id`,
+      [sectionId]
+    );
+    return result.rows.map((row) => ({
+      sectionId: String(row.section_id),
+      delta: Number(row.delta),
+      reason: String(row.reason),
+      actor: String(row.actor),
+      createdAt: new Date(row.created_at).toISOString()
+    }));
+  }
+}
+
+export class PostgresAuthChallengeRepository implements AuthChallengeRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async save(challenge: OtpChallenge): Promise<void> {
+    await this.db.query(
+      `INSERT INTO auth_challenges (request_id, email, code_hash, expires_at, attempts, consumed_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (request_id) DO UPDATE SET
+         email = EXCLUDED.email,
+         code_hash = EXCLUDED.code_hash,
+         expires_at = EXCLUDED.expires_at,
+         attempts = EXCLUDED.attempts,
+         consumed_at = EXCLUDED.consumed_at`,
+      [
+        challenge.requestId,
+        challenge.email,
+        challenge.codeHash,
+        challenge.expiresAt,
+        challenge.attempts,
+        challenge.consumedAt ?? null
+      ]
+    );
+  }
+
+  async findById(requestId: string): Promise<OtpChallenge | null> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM auth_challenges WHERE request_id = $1',
+      [requestId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+
+    return {
+      requestId: String(row.request_id),
+      email: String(row.email),
+      codeHash: String(row.code_hash),
+      expiresAt: new Date(row.expires_at).toISOString(),
+      attempts: Number(row.attempts),
+      ...(row.consumed_at ? { consumedAt: new Date(row.consumed_at).toISOString() } : {})
+    };
+  }
+}
+
+export class PostgresAuthSessionRepository implements AuthSessionRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async save(session: AuthSession): Promise<void> {
+    await this.db.query(
+      `INSERT INTO auth_sessions (token, student_id, email, role, issued_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (token) DO UPDATE SET
+         student_id = EXCLUDED.student_id,
+         email = EXCLUDED.email,
+         role = EXCLUDED.role,
+         issued_at = EXCLUDED.issued_at,
+         expires_at = EXCLUDED.expires_at`,
+      [
+        session.token,
+        session.studentId,
+        session.email,
+        session.role,
+        session.issuedAt,
+        session.expiresAt
+      ]
+    );
+  }
+
+  async findByToken(token: string): Promise<AuthSession | null> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM auth_sessions WHERE token = $1',
+      [token]
+    );
+    return result.rows[0] ? mapSession(result.rows[0]) : null;
+  }
+}

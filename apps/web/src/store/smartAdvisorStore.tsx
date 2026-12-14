@@ -518,7 +518,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
     (async () => {
       try {
-        const { courses } = await api.listCourses('SPRING2025');
+        const { courses } = await api.listCourses('271');
         if (cancelled || !Array.isArray(courses)) return;
 
         const liveSections: CourseSection[] = [];
@@ -807,7 +807,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     // supersedes it with authoritative seat counts and a real transaction id.
     if (stagedSectionIds.length > 0) {
       api
-        .register(student.id, 'SPRING2025', stagedSectionIds)
+        .register(student.id, '271', stagedSectionIds)
         .then((serverReceipt) => {
           setSections((prev) =>
             prev.map((sec) => {

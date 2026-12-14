@@ -37,6 +37,7 @@ export default function StudentDashboardPage() {
   // Search & Filter state
   const [selectedDept, setSelectedDept] = useState<string>('All Departments');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showAllSections, setShowAllSections] = useState<boolean>(false);
   const [strategy, setStrategy] = useState<'milestone' | 'minimize_gaps'>('milestone');
 
   // Live countdown timer state (ticking every 1s)
@@ -65,6 +66,7 @@ export default function StudentDashboardPage() {
   // Filter sections
   const filteredSections = sections.filter((sec) => {
     const matchesDept = selectedDept === 'All Departments' || sec.department === selectedDept;
+    const matchesScope = showAllSections || sec.isArchived || sec.department === 'ECE / CSE';
     const q = searchQuery.toLowerCase().trim();
     const matchesQuery =
       !q ||
@@ -72,7 +74,7 @@ export default function StudentDashboardPage() {
       sec.courseTitle.toLowerCase().includes(q) ||
       sec.faculty.toLowerCase().includes(q) ||
       sec.room.toLowerCase().includes(q);
-    return matchesDept && matchesQuery;
+    return matchesDept && matchesQuery && matchesScope;
   });
 
   const departmentTabs = [
@@ -176,12 +178,18 @@ export default function StudentDashboardPage() {
                   <div className="flex items-center gap-2">
                     <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
                     <h2 className="font-bold text-sm text-slate-900 tracking-tight">
-                      Live Seat Radar &bull; Spring 2025
+                      Live Seat Radar &bull; Term 271
                     </h2>
                   </div>
-                  <span className="text-[11px] font-mono text-slate-500">
-                    Showing {filteredSections.length} sections
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <label className="text-[11px] text-slate-600 flex items-center gap-1">
+                      <input type="checkbox" checked={showAllSections} onChange={(e) => setShowAllSections(e.target.checked)} />
+                      Show all 4,270 sections
+                    </label>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      Showing {filteredSections.length} sections
+                    </span>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -212,8 +220,13 @@ export default function StudentDashboardPage() {
                           >
                             {/* Course Code & Title */}
                             <td className="py-3.5 px-4">
-                              <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                                {sec.courseCode}
+                              <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
+                                 {sec.courseCode}
+                                 {sec.isArchived && (
+                                   <span title={sec.archivedNote} className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 font-semibold">
+                                     Archived
+                                   </span>
+                                 )}
                                 <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 font-mono text-slate-600">
                                   Sec {sec.sectionNumber}
                                 </span>
