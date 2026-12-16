@@ -29,6 +29,10 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Ensure PNG assets have valid headers
+        run: |
+          for f in assets/*.png; do sips -s format png "$f" --out "$f"; done
+
       - name: Run npx expo prebuild --platform ios --clean
         run: npx expo prebuild --platform ios --clean
 
