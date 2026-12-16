@@ -55,6 +55,60 @@ export function totalCredits(placed: readonly PlacedCourse[]): number {
   return placed.reduce((sum, p) => sum + p.credits, 0);
 }
 
+/** NSU 4.0 grade points. Ungraded marks (P, W, I) never enter the CGPA. */
+export const NSU_GRADE_POINTS: Readonly<Record<string, number>> = {
+  A: 4.0,
+  'A-': 3.7,
+  'B+': 3.3,
+  B: 3.0,
+  'B-': 2.7,
+  'C+': 2.3,
+  C: 2.0,
+  'C-': 1.7,
+  'D+': 1.3,
+  D: 1.0,
+  F: 0.0
+};
+
+export interface TranscriptSummary {
+  /** Credits from every non-F course (P counts as earned but is not graded). */
+  creditsCompleted: number;
+  /** `sum(gradePoint * credits) / sum(gradedCredits)`, 2 decimals. */
+  cgpa: number;
+}
+
+/**
+ * Derives earned credits and CGPA from a transcript.
+ *
+ * Shared by the transcript endpoint and the advising clearance checks so the
+ * stored `academic_records` figures always match the grades students enter.
+ */
+export function summarizeTranscript(
+  courses: ReadonlyArray<{ code: string; grade: string; credits: number }>
+): TranscriptSummary {
+  let earnedCredits = 0;
+  let gradedCredits = 0;
+  let qualityPoints = 0;
+
+  for (const course of courses) {
+    const grade = course.grade.trim().toUpperCase();
+    const credits = Number(course.credits);
+
+    if (grade !== 'F') earnedCredits += credits;
+
+    const gradePoint = NSU_GRADE_POINTS[grade];
+    if (gradePoint !== undefined) {
+      gradedCredits += credits;
+      qualityPoints += gradePoint * credits;
+    }
+  }
+
+  return {
+    creditsCompleted: Number(earnedCredits.toFixed(2)),
+    cgpa: gradedCredits > 0 ? Number((qualityPoints / gradedCredits).toFixed(2)) : 0
+  };
+}
+
 /**
  * Evaluates every advising rule for adding `candidate` to `existing`.
  *

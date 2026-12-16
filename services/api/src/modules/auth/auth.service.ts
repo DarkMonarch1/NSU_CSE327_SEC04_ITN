@@ -6,10 +6,12 @@ import {
   OtpChallenge,
   OtpDelivery,
   OtpSender,
+  StudentProgram,
   StudentRepository,
   ValidationError
 } from '../../ports';
 import { AcademicRecord } from '../../domain/types';
+import { resolveProgram } from '../../domain/nsu-programs';
 
 /** NSU institutional email rule. Only exact @northsouth.edu addresses pass. */
 const NSU_EMAIL = /^[a-z0-9._%+-]+@northsouth\.edu$/;
@@ -37,6 +39,15 @@ export interface OtpRequestResult {
 export interface VerifyResult {
   session: AuthSession;
 }
+
+export interface ProfileUpdateResult {
+  session: AuthSession;
+  record: AcademicRecord;
+  profile: { studentId: string; name: string; program: StudentProgram };
+}
+
+/** NSU student IDs are exactly 10 digits (e.g. 2412159042). */
+const NSU_STUDENT_ID = /^\d{10}$/;
 
 function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
@@ -72,6 +83,17 @@ function inferRole(email: string): AuthSession['role'] {
 }
 
 export { inferRole };
+
+/** Snapshot of the program resolved from a 10-digit NSU ID, ready to persist. */
+function programSnapshot(studentId: string): StudentProgram {
+  const program = resolveProgram(studentId);
+  return {
+    programCode: program.code,
+    programName: program.name,
+    department: program.department,
+    requiredCredits: program.requiredCredits
+  };
+}
 
 function hashOtp(code: string): string {
   return createHash('sha256').update(code).digest('hex');
@@ -164,10 +186,19 @@ export class AuthService {
 
     await this.challenges.save({ ...challenge, consumedAt: this.clock().toISOString() });
 
+    // Prefer the 10-digit local part, then any NSU ID the student previously
+    // saved for this email. Otherwise the email itself is a placeholder until
+    // the student completes the profile setup step.
+    const previous = await this.sessions.findByEmail(email);
+    const rememberedId =
+      previous && NSU_STUDENT_ID.test(previous.studentId) ? previous.studentId : null;
+    const derivedId = studentIdFromEmail(email);
+    const resolvedStudentId = derivedId ?? rememberedId ?? email;
+
     const now = this.clock();
     const session: AuthSession = {
       token: generateToken(),
-      studentId: studentIdFromEmail(email) ?? email,
+      studentId: resolvedStudentId,
       email,
       role: inferRole(email),
       issuedAt: now.toISOString(),
@@ -177,21 +208,95 @@ export class AuthService {
     await this.sessions.save(session);
 
     // Auto-provision student record for any @northsouth.edu student who logs in,
-    // so POST /api/registration never fails with "Student not found".
-    const studentId = studentIdFromEmail(email);
-    if (studentId && session.role === 'student') {
-      const existing = await this.students.findAcademicRecord(studentId);
+    // so POST /api/registration never fails with "Student not found". The NSU
+    // student ID (or its placeholder) also resolves the degree program, which is
+    // persisted so the sidebar/timetable show the right credit requirement.
+    if (session.role === 'student') {
+      const existing = await this.students.findAcademicRecord(resolvedStudentId);
       if (!existing) {
         await this.students.upsertAcademicRecord({
-          studentId,
+          studentId: resolvedStudentId,
           completedCourses: [],
           creditsCompleted: 0,
           cgpa: 0
         });
       }
+
+      await this.students.upsertStudentProfile({
+        studentId: resolvedStudentId,
+        name: null,
+        program: programSnapshot(resolvedStudentId)
+      });
     }
 
     return { session };
+  }
+
+  /**
+   * Saves the student's real 10-digit NSU ID and display name.
+   *
+   * The academic record is re-keyed to the supplied ID (merging any transcript
+   * collected under a placeholder email ID), the display name is persisted in
+   * `academic_records.display_name`, and the active session is updated so the
+   * UI immediately reflects the real identity.
+   */
+  async updateStudentProfile(
+    token: string,
+    rawStudentId: string,
+    rawName: string
+  ): Promise<ProfileUpdateResult> {
+    const current = await this.sessions.findByToken(token);
+    if (!current || this.clock() > new Date(current.expiresAt)) {
+      throw new ValidationError('Your session has expired. Please sign in again.');
+    }
+    if (current.role !== 'student') {
+      throw new ValidationError('Only student accounts can update a student profile.');
+    }
+
+    const studentId = String(rawStudentId ?? '').trim();
+    if (!NSU_STUDENT_ID.test(studentId)) {
+      throw new ValidationError('Student ID must be exactly 10 digits (e.g. 2412159042).');
+    }
+
+    const name = String(rawName ?? '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2 || name.length > 80) {
+      throw new ValidationError('Display name must be between 2 and 80 characters.');
+    }
+
+    const [previousRecord, targetRecord] = await Promise.all([
+      this.students.findAcademicRecord(current.studentId),
+      current.studentId === studentId ? Promise.resolve(null) : this.students.findAcademicRecord(studentId)
+    ]);
+
+    // Preserve transcript history if the record was previously keyed by the
+    // placeholder email ID. The target record wins on duplicate course codes.
+    const mergedCourses = new Map<string, { code: string; grade: string }>();
+    for (const course of previousRecord?.completedCourses ?? []) {
+      mergedCourses.set(course.code.trim().toUpperCase(), { code: course.code, grade: course.grade });
+    }
+    for (const course of targetRecord?.completedCourses ?? []) {
+      mergedCourses.set(course.code.trim().toUpperCase(), { code: course.code, grade: course.grade });
+    }
+
+    const base = targetRecord ?? previousRecord;
+    const record: AcademicRecord = {
+      studentId,
+      completedCourses: Array.from(mergedCourses.values()),
+      creditsCompleted: base?.creditsCompleted ?? 0,
+      cgpa: base?.cgpa ?? 0
+    };
+
+    await this.students.upsertAcademicRecord(record);
+    const profile = { studentId, name, program: programSnapshot(studentId) };
+    await this.students.upsertStudentProfile(profile);
+
+    let session = current;
+    if (current.studentId !== studentId) {
+      session = { ...current, studentId };
+      await this.sessions.save(session);
+    }
+
+    return { session, record, profile };
   }
 
   async authenticate(token: string): Promise<AuthSession | null> {

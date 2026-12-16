@@ -63,6 +63,159 @@ describe('OTP authentication API', () => {
   });
 });
 
+describe('PUT /api/auth/profile', () => {
+  const signIn = async (app: ReturnType<typeof freshApp>, email: string) => {
+    const otp = await request(app).post('/api/auth/otp/request').send({ email });
+    const verify = await request(app).post('/api/auth/otp/verify').send({
+      email,
+      requestId: otp.body.requestId,
+      code: otp.body.demoCode
+    });
+    return verify.body.session as { token: string; studentId: string };
+  };
+
+  it('persists a real 10-digit NSU ID and display name', async () => {
+    const app = freshApp();
+    const session = await signIn(app, 'new.student@northsouth.edu');
+    expect(session.studentId).toBe('new.student@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '2412000001', name: 'New Student' });
+
+    expect(profile.status).toBe(200);
+    expect(profile.body.session.studentId).toBe('2412000001');
+    expect(profile.body.profile).toEqual({
+      studentId: '2412000001',
+      name: 'New Student',
+      program: {
+        programCode: 'GEN',
+        programName: 'General Undergraduate',
+        department: 'All',
+        requiredCredits: 130
+      }
+    });
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${profile.body.session.token}`);
+
+    expect(transcript.status).toBe(200);
+    expect(transcript.body.record.studentId).toBe('2412000001');
+    expect(transcript.body.record.name).toBe('New Student');
+    expect(transcript.body.record.programCode).toBe('GEN');
+    expect(transcript.body.record.requiredCredits).toBe(130);
+  });
+
+  it('auto-detects the CSE program from a 10-digit ID ending in 42', async () => {
+    const app = freshApp();
+    const session = await signIn(app, '2412159042@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '2412159042', name: 'Jihanur Rahman Ratul' });
+
+    expect(profile.body.profile.program).toEqual({
+      programCode: 'CSE',
+      programName: 'BS in Computer Science & Engineering (CSE)',
+      department: 'CSE',
+      requiredCredits: 130
+    });
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${profile.body.session.token}`);
+
+    expect(transcript.body.record.programCode).toBe('CSE');
+    expect(transcript.body.record.programName).toBe('BS in Computer Science & Engineering (CSE)');
+    expect(transcript.body.record.department).toBe('CSE');
+    expect(transcript.body.record.requiredCredits).toBe(130);
+  });
+
+  it('rejects IDs that are not exactly 10 digits', async () => {
+    const app = freshApp();
+    const session = await signIn(app, 'new.student@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '241200', name: 'New Student' });
+
+    expect(profile.status).toBe(422);
+    expect(profile.body.message).toMatch(/10 digits/);
+  });
+
+  it('requires a valid bearer token', async () => {
+    const res = await request(freshApp())
+      .put('/api/auth/profile')
+      .send({ studentId: '2412000001', name: 'New Student' });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('GET /api/nsu-programs', () => {
+  it('exposes the full NSU program registry with credit requirements', async () => {
+    const res = await request(freshApp()).get('/api/nsu-programs');
+
+    expect(res.status).toBe(200);
+    expect(res.body.programs.length).toBeGreaterThanOrEqual(18);
+
+    const cse = res.body.programs.find((program: { code: string }) => program.code === 'CSE');
+    expect(cse).toMatchObject({ department: 'CSE', requiredCredits: 130, idSuffixes: ['42'] });
+
+    const architecture = res.body.programs.find(
+      (program: { code: string }) => program.code === 'ARCH'
+    );
+    expect(architecture.requiredCredits).toBe(170);
+
+    expect(res.body.fallback).toMatchObject({ code: 'GEN', requiredCredits: 130 });
+  });
+});
+
+describe('PUT /api/student/completed-courses', () => {
+  const studentSession = async (app: ReturnType<typeof freshApp>) => {
+    const otp = await request(app)
+      .post('/api/auth/otp/request')
+      .send({ email: '2412159042@northsouth.edu' });
+    const verify = await request(app).post('/api/auth/otp/verify').send({
+      email: '2412159042@northsouth.edu',
+      requestId: otp.body.requestId,
+      code: otp.body.demoCode
+    });
+    return verify.body.session.token as string;
+  };
+
+  it('stores earned credits and a computed CGPA', async () => {
+    const app = freshApp();
+    const token = await studentSession(app);
+
+    const saved = await request(app)
+      .put('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        completedCourses: [
+          { code: 'CSE 115', grade: 'A', credits: 3 },
+          { code: 'CSE 173', grade: 'A-', credits: 3 },
+          { code: 'CSE 231', grade: 'F', credits: 3 }
+        ]
+      });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body.record.creditsCompleted).toBe(6);
+    // A + A- earn 6 credits; F earns none but still counts as 0.0 quality points.
+    expect(saved.body.record.cgpa).toBe(2.57);
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(transcript.body.record.creditsCompleted).toBe(6);
+    expect(transcript.body.record.cgpa).toBe(2.57);
+  });
+});
+
 describe('GET /api/courses', () => {
   it('lists every seeded course with sections and seat counts', async () => {
     const res = await request(freshApp()).get(`/api/courses?term=${SEED_TERM}`);

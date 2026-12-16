@@ -3,6 +3,8 @@ import { AppServices, CURRENT_TERM_CODE } from './container';
 import { NotFoundError, ValidationError, CapacityError } from './ports';
 import { PaginationParams } from './utils/pagination';
 import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
+import { summarizeTranscript } from './domain/advising';
+import { GENERAL_UNDERGRADUATE_PROGRAM, NSU_PROGRAMS } from './domain/nsu-programs';
 
 /**
  * HTTP delivery layer.
@@ -97,10 +99,39 @@ export function buildRouter(services: AppServices): Router {
       res.json({ session });
     })
   );
+  router.put(
+    '/api/auth/profile',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!token || !session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      const { studentId, name } = req.body ?? {};
+      const result = await services.auth.updateStudentProfile(
+        token,
+        typeof studentId === 'string' ? studentId : '',
+        typeof name === 'string' ? name : ''
+      );
+      res.json(result);
+    })
+  );
+
   router.get(
     '/api/catalog-info',
     (_req, res) => {
       res.json(services.catalogInfo);
+    }
+  );
+
+  // Read-only NSU program registry: the web client resolves the program badge
+  // shown while a student types their 10-digit ID, and the API stays the single
+  // source of truth for suffixes, credit totals and department tabs.
+  router.get(
+    '/api/nsu-programs',
+    (_req, res) => {
+      res.json({ programs: NSU_PROGRAMS, fallback: GENERAL_UNDERGRADUATE_PROGRAM });
     }
   );
 
@@ -198,9 +229,11 @@ export function buildRouter(services: AppServices): Router {
         res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
         return;
       }
-      const [record, allCourses] = await Promise.all([
+      const [record, allCourses, profile, program] = await Promise.all([
         services.advising.getStudentRecord(session.studentId),
-        services.catalog.listAllCourses()
+        services.catalog.listAllCourses(),
+        services.advising.getStudentProfile(session.studentId),
+        services.advising.getStudentProgram(session.studentId)
       ]);
       const creditMap = new Map<string, number>();
       for (const course of allCourses) {
@@ -214,6 +247,9 @@ export function buildRouter(services: AppServices): Router {
       res.json({
         record: {
           ...record,
+          studentId: record.studentId,
+          name: profile?.name ?? null,
+          ...program,
           completedCourses: enrichedCompleted
         }
       });
@@ -247,8 +283,7 @@ export function buildRouter(services: AppServices): Router {
           credits
         };
       });
-      const creditsCompleted = normalized.reduce((sum, c) => sum + c.credits, 0);
-      const cgpa = 0; // placeholder until real grade-point mapping is added
+      const { creditsCompleted, cgpa } = summarizeTranscript(normalized);
       const record: AcademicRecord = {
         studentId: session.studentId,
         completedCourses: normalized.map(({ code, grade }) => ({ code, grade })),
@@ -256,9 +291,16 @@ export function buildRouter(services: AppServices): Router {
         cgpa
       };
       await services.advising.saveStudentRecord(record);
+      const [profile, program] = await Promise.all([
+        services.advising.getStudentProfile(session.studentId),
+        services.advising.getStudentProgram(session.studentId)
+      ]);
       res.json({
         record: {
           ...record,
+          studentId: session.studentId,
+          name: profile?.name ?? null,
+          ...program,
           completedCourses: normalized
         }
       });
@@ -303,6 +345,7 @@ export function buildRouter(services: AppServices): Router {
       // Get all eligible sections (prereqs met, open seats, not archived)
       const allSections = await services.catalog.listSections({ termCode: CURRENT_TERM_CODE });
       const allCourses = await services.catalog.listAllCourses();
+      const corePrefixes = await services.advising.getProgramCorePrefixes(session.studentId);
 
       const courseMap = new Map<string, { course: Course; sections: Section[] }>();
       for (const course of allCourses) {
@@ -342,7 +385,7 @@ export function buildRouter(services: AppServices): Router {
 
       // Import auto-advisor dynamically
       const { generateSchedules } = await import('./domain/auto-advisor');
-      const plans = generateSchedules(eligible, record, allCourses, prefs);
+      const plans = generateSchedules(eligible, record, allCourses, prefs, corePrefixes);
 
       res.json({ plans });
     })

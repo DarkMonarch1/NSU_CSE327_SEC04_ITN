@@ -6,6 +6,7 @@ import {
   completedCourseCodes,
   totalCredits,
   isPassingGrade,
+  summarizeTranscript,
   DEFAULT_ADVISING_POLICY,
   PlacedCourse
 } from './advising';
@@ -66,6 +67,35 @@ describe('isPassingGrade', () => {
     expect(isPassingGrade('F')).toBe(false);
     expect(isPassingGrade('W')).toBe(false);
     expect(isPassingGrade('I')).toBe(false);
+  });
+});
+
+describe('summarizeTranscript', () => {
+  it('earns credits for every non-F grade and ignores F', () => {
+    const summary = summarizeTranscript([
+      { code: 'CSE 115', grade: 'A', credits: 3 },
+      { code: 'CSE 231', grade: 'F', credits: 3 },
+      { code: 'PHY 107', grade: 'P', credits: 1 }
+    ]);
+
+    expect(summary.creditsCompleted).toBe(4);
+  });
+
+  it('computes the NSU 4.0 CGPA from graded credits only', () => {
+    const summary = summarizeTranscript([
+      { code: 'CSE 115', grade: 'A', credits: 3 }, // 4.0 * 3 = 12.0
+      { code: 'CSE 173', grade: 'A-', credits: 3 }, // 3.7 * 3 = 11.1
+      { code: 'CSE 231', grade: 'B+', credits: 3 }, // 3.3 * 3 = 9.9
+      { code: 'PHY 107', grade: 'P', credits: 1 } // ungraded, excluded
+    ]);
+
+    expect(summary.creditsCompleted).toBe(10);
+    expect(summary.cgpa).toBe(3.67);
+  });
+
+  it('returns a zero CGPA when no grade carries points', () => {
+    expect(summarizeTranscript([]).cgpa).toBe(0);
+    expect(summarizeTranscript([{ code: 'PHY 107', grade: 'P', credits: 1 }]).cgpa).toBe(0);
   });
 });
 

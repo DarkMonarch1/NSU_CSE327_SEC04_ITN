@@ -66,14 +66,14 @@ export function paginate<T>(items: T[], params: PaginationParams): PaginationRes
   if (department && department !== 'All' && department !== 'All Departments' && !isArchivedTab) {
     const deptMap: Record<string, string[]> = {
       CSE: ['CSE'],
-      'EEE/ECE': ['EEE', 'ECE', 'ETE'],
+      'EEE/ECE': ['EEE', 'ECE', 'ETE', 'CEE', 'ETM', 'ARCH'],
       ECE: ['ECE', 'EEE', 'ETE'],
       'ECE / CSE': ['CSE', 'ECE', 'EEE', 'ETE'],
       BBA: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'ECO', 'BUS', 'MIS', 'HRM', 'SCM', 'INB'],
-      'MAT/PHY/CHE': ['MAT', 'PHY', 'CHE', 'ENV', 'BIO', 'PBH'],
+      'MAT/PHY/CHE': ['MAT', 'PHY', 'CHE', 'ENV', 'BIO', 'PBH', 'PHR', 'BBT', 'MIC'],
       MAT: ['MAT', 'PHY', 'CHE'],
       'Math & Physics': ['MAT', 'PHY', 'CHE'],
-      'ENG/GED': ['ENG', 'HIS', 'PHI', 'POL', 'SOC', 'BEN', 'PAD', 'LAW', 'ANT', 'GEO'],
+      'ENG/GED': ['ENG', 'HIS', 'PHI', 'POL', 'SOC', 'BEN', 'PAD', 'LAW', 'ANT', 'GEO', 'MCJ', 'JMC'],
       ENG: ['ENG', 'HIS', 'PHI', 'POL', 'SOC', 'BEN'],
       'English & Mod. Lang': ['ENG', 'BEN', 'HIS', 'PHI', 'POL', 'SOC']
     };

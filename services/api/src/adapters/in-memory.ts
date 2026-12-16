@@ -2,6 +2,7 @@ import { Course, Section, AcademicRecord } from '../domain/types';
 import {
   CourseRepository,
   SectionRepository,
+  StudentProfile,
   StudentRepository,
   SeatEventRepository,
   SeatEvent,
@@ -120,6 +121,7 @@ export class InMemorySectionRepository implements SectionRepository {
 
 export class InMemoryStudentRepository implements StudentRepository {
   private readonly records = new Map<string, AcademicRecord>();
+  private readonly profiles = new Map<string, StudentProfile>();
 
   constructor(seed: readonly AcademicRecord[] = []) {
     for (const record of seed) {
@@ -137,6 +139,23 @@ export class InMemoryStudentRepository implements StudentRepository {
       ...record,
       completedCourses: [...record.completedCourses]
     });
+  }
+
+  async findStudentProfile(studentId: string): Promise<StudentProfile | null> {
+    const found = this.profiles.get(studentId);
+    if (!found) return null;
+    return { ...found, ...(found.program ? { program: { ...found.program } } : {}) };
+  }
+
+  async upsertStudentProfile(profile: StudentProfile): Promise<void> {
+    const existing = this.profiles.get(profile.studentId);
+    const program = profile.program ?? existing?.program;
+    const next: StudentProfile = {
+      studentId: profile.studentId,
+      name: profile.name ?? existing?.name ?? null,
+      ...(program ? { program: { ...program } } : {})
+    };
+    this.profiles.set(profile.studentId, next);
   }
 }
 

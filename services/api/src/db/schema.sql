@@ -37,8 +37,22 @@ CREATE TABLE IF NOT EXISTS academic_records (
   student_id TEXT PRIMARY KEY,
   completed_courses JSONB NOT NULL DEFAULT '[]'::jsonb,
   credits_completed NUMERIC(6, 2) NOT NULL DEFAULT 0,
-  cgpa NUMERIC(3, 2) NOT NULL DEFAULT 0
+  cgpa NUMERIC(3, 2) NOT NULL DEFAULT 0,
+  display_name TEXT,
+  program_code TEXT,
+  program_name TEXT,
+  department TEXT,
+  required_credits NUMERIC(6, 2)
 );
+
+-- Idempotent upgrade for databases created before profile support.
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS display_name TEXT;
+
+-- Idempotent upgrade for databases created before NSU program resolution.
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS program_code TEXT;
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS program_name TEXT;
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS department TEXT;
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS required_credits NUMERIC(6, 2);
 
 CREATE TABLE IF NOT EXISTS registrations (
   transaction_id TEXT PRIMARY KEY,

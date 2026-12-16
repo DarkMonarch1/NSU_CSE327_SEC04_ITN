@@ -4,6 +4,7 @@ import { CatalogService, AdvisingService } from './catalog.service';
 import { RegistrationService, AcceptingGateway, RejectingGateway } from '../registration/registration.service';
 import { SEED_COURSES, SEED_SECTIONS, SEED_STUDENTS, SEED_TERM } from '../../seed/catalog';
 import { ValidationError } from '../../ports';
+import { Course, Section } from '../../domain/types';
 
 const buildAll = () => {
   const store = createInMemoryStore({
@@ -204,5 +205,81 @@ describe('RegistrationService', () => {
 
     expect(receipt.totalCredits).toBe(4);
     expect(receipt.sections).toHaveLength(2);
+  });
+});
+
+describe('NSU registry prerequisite chains', () => {
+  // The CSV/seed row carries no prerequisites for CSE 225; the registry adds
+  // CSE 215, so both advising and registration must enforce it.
+  const chainCourse: Course = {
+    code: 'CSE 225',
+    title: 'Data Structures',
+    credits: 3,
+    department: 'ECE / CSE',
+    prerequisiteCodes: []
+  };
+
+  const chainSection: Section = {
+    id: 'CSE225-01',
+    courseCode: 'CSE 225',
+    sectionNo: '01',
+    termCode: SEED_TERM,
+    instructor: 'Dr. Chain Test',
+    capacity: 30,
+    enrolled: 0,
+    waitlisted: 0,
+    meetings: []
+  };
+
+  const buildChainStore = () =>
+    createInMemoryStore({
+      courses: [...SEED_COURSES, chainCourse],
+      sections: [...SEED_SECTIONS, chainSection],
+      records: [
+        {
+          studentId: '2412159000',
+          completedCourses: [],
+          creditsCompleted: 0,
+          cgpa: 0
+        }
+      ]
+    });
+
+  it('exposes the merged prerequisite on catalog reads', async () => {
+    const store = buildChainStore();
+    const catalog = new CatalogService(store.courses, store.sections);
+    const course = await catalog.getCourse('CSE 225');
+    expect(course.course.prerequisiteCodes).toContain('CSE 215');
+  });
+
+  it('blocks advising until the chained prerequisite is passed', async () => {
+    const store = buildChainStore();
+    const advising = new AdvisingService(store.courses, store.sections, store.students);
+
+    const result = await advising.evaluate('2412159000', 'CSE225-01');
+    expect(result.addable).toBe(false);
+    expect(result.findings.map((f) => f.code)).toContain('PREREQUISITE_MISSING');
+  });
+
+  it('blocks registration with the chained prerequisite', async () => {
+    const store = buildChainStore();
+    const registration = new RegistrationService(
+      store.courses,
+      store.sections,
+      store.students,
+      store.seatEvents,
+      new AcceptingGateway()
+    );
+
+    await expect(
+      registration.register({
+        studentId: '2412159000',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE225-01']
+      })
+    ).rejects.toThrow(/CSE 215/);
+
+    const section = await store.sections.findSection('CSE225-01');
+    expect(section?.enrolled).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { auth, AuthSession, ApiError, OtpRequestResult } from '@/lib/api';
+import { api, auth, AuthSession, ApiError, OtpRequestResult } from '@/lib/api';
 
 const SESSION_STORAGE_KEY = 'smartadvisor_session';
 
@@ -14,6 +14,7 @@ export interface AuthContextValue {
   requestOtp: (email: string) => Promise<OtpRequestResult>;
   verifyOtp: (email: string, requestId: string, code: string) => Promise<AuthSession>;
   loginWithToken: (token: string) => Promise<AuthSession>;
+  updateProfile: (studentId: string, name: string) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
   logout: () => void;
   clearError: () => void;
@@ -127,6 +128,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [persistSession]
   );
 
+  const updateProfile = useCallback(
+    async (studentId: string, name: string): Promise<AuthSession> => {
+      if (!session?.token) {
+        throw new Error('A signed-in student session is required to update the profile.');
+      }
+      setIsLoading(true);
+      setError(null);
+      try {
+        const result = await api.updateProfile(session.token, { studentId, name });
+        persistSession(result.session);
+        return result.session;
+      } catch (err) {
+        const apiError = err as ApiError;
+        setError(apiError.message || 'Could not save the student profile.');
+        throw err;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [session?.token, persistSession]
+  );
+
   const loginWithToken = useCallback(
     async (token: string): Promise<AuthSession> => {
       setIsLoading(true);
@@ -182,6 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         requestOtp,
         verifyOtp,
         loginWithToken,
+        updateProfile,
         refreshSession,
         logout,
         clearError

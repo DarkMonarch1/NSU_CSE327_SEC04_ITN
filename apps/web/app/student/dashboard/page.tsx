@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,7 +27,8 @@ import {
   Calendar,
   User,
   Check,
-  ArrowRight
+  ArrowRight,
+  GraduationCap
 } from 'lucide-react';
 
 const DEPARTMENT_TABS = [
@@ -61,11 +62,15 @@ export default function StudentDashboardPage() {
     advisingBanner,
     clearAdvisingBanner,
     catalogRevision,
+    academicSynced,
     dataSource
   } = useSmartAdvisor();
 
   // Server-side Filter & Pagination state
+  // Course Radar defaults to the department of the student's auto-detected NSU
+  // program, but any manual tab click wins from then on.
   const [selectedDept, setSelectedDept] = useState<string>('All');
+  const deptTouchedRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [page, setPage] = useState<number>(1);
@@ -94,6 +99,17 @@ export default function StudentDashboardPage() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  // Default the Course Radar to the department resolved from the NSU student ID
+  // (CSE for `…42`, EEE/ECE for `…43`, BBA for `…30`/`…20`, …).
+  useEffect(() => {
+    if (!academicSynced || deptTouchedRef.current) return;
+    const dept = student.department;
+    if (dept && (DEPARTMENT_TABS as readonly string[]).includes(dept)) {
+      setSelectedDept(dept);
+      setPage(1);
+    }
+  }, [academicSynced, student.department]);
 
   // Fetch only the requested 25-row page from backend API
   useEffect(() => {
@@ -391,6 +407,13 @@ export default function StudentDashboardPage() {
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                     {student.standing}
                   </span>
+                  <span
+                    title={student.program}
+                    className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    {student.programCode} &bull; {student.creditsTotal} Cr
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                   <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -430,6 +453,7 @@ export default function StudentDashboardPage() {
                         key={dept}
                         type="button"
                         onClick={() => {
+                          deptTouchedRef.current = true;
                           setSelectedDept(dept);
                           setPage(1);
                         }}
@@ -879,7 +903,11 @@ export default function StudentDashboardPage() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Degree Progress:</span>
                       <span className="font-bold text-slate-800 tabular-nums">
-                        {student.creditsCompleted} / {student.creditsTotal} Cr (73.8%)
+                        {student.creditsCompleted} / {student.creditsTotal} Cr (
+                        {student.creditsTotal > 0
+                          ? ((student.creditsCompleted / student.creditsTotal) * 100).toFixed(1)
+                          : '0.0'}
+                        %)
                       </span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -889,7 +917,7 @@ export default function StudentDashboardPage() {
                       ></div>
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Graduation window: Fall 2025 &bull; Systems Track
+                      {student.program} &bull; {student.creditsTotal} Cr required
                     </div>
                   </div>
                 </div>

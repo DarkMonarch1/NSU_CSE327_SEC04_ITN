@@ -8,7 +8,8 @@ import {
   LayoutDashboard,
   BookOpen,
   CalendarDays,
-  ShieldCheck
+  ShieldCheck,
+  GraduationCap
 } from 'lucide-react';
 
 export function StudentSidebar() {
@@ -45,10 +46,21 @@ export function StudentSidebar() {
             </div>
           </div>
 
+          {/* Auto-detected program resolved from the NSU Student ID suffix */}
+          <div className="mt-2.5">
+            <span
+              title={student.program}
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+            >
+              <GraduationCap className="w-3 h-3" />
+              {student.programCode} &bull; {student.creditsTotal} Cr
+            </span>
+          </div>
+
           <div className="mt-3 pt-2.5 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-[11px]">
             <div>
               <span className="text-slate-400 block">Standing</span>
-              <span className="font-semibold text-slate-700">Senior</span>
+              <span className="font-semibold text-slate-700">{student.standing}</span>
             </div>
             <div>
               <span className="text-slate-400 block">CGPA</span>

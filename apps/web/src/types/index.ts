@@ -4,7 +4,9 @@ export interface StudentProfile {
   id: string; // 2412159042
   name: string; // Rahim Ahmed
   email: string;
-  program: string; // B.Sc in Computer Science and Engineering
+  program: string; // BS in Computer Science & Engineering (CSE)
+  programCode: string; // CSE
+  department: string; // Course Radar tab, e.g. CSE
   standing: string; // Senior Standing
   creditsCompleted: number; // 96
   creditsTotal: number; // 130

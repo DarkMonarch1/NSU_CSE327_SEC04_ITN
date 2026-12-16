@@ -164,6 +164,33 @@ export interface SectionListParams {
   includeArchived?: boolean;
 }
 
+export interface ApiAcademicRecord {
+  studentId: string;
+  name?: string | null;
+  programCode?: string;
+  programName?: string;
+  department?: string;
+  requiredCredits?: number;
+  completedCourses: Array<{ code: string; grade: string; credits: number }>;
+  creditsCompleted: number;
+  cgpa: number;
+}
+
+/** Mirror of the API's NSU program registry (GET /api/nsu-programs). */
+export interface NsuProgram {
+  code: string;
+  name: string;
+  department: string;
+  requiredCredits: number;
+  corePrefixes: string[];
+  idSuffixes: string[];
+}
+
+export interface NsuProgramRegistry {
+  programs: NsuProgram[];
+  fallback: NsuProgram;
+}
+
 // ---------- Endpoints ----------
 
 export const api = {
@@ -185,6 +212,11 @@ export const api = {
 
   getCatalogInfo(): Promise<CatalogInfoResponse> {
     return request('/api/catalog-info');
+  },
+
+  /** Read-only NSU program registry (ID suffix -> program + credit total). */
+  listNsuPrograms(): Promise<NsuProgramRegistry> {
+    return request('/api/nsu-programs');
   },
 
   getCourse(code: string, term?: string): Promise<ApiCourseWithSections> {
@@ -228,18 +260,32 @@ export const api = {
     });
   },
 
-  // ---------- Student Transcript ----------
-  getStudentTranscript(token: string): Promise<{ record: { completedCourses: Array<{ code: string; grade: string; credits: number }> } }> {
+  // ---------- Student Transcript & Profile ----------
+  getStudentTranscript(token: string): Promise<{ record: ApiAcademicRecord }> {
     return request('/api/student/completed-courses', {
       headers: { Authorization: `Bearer ${token}` }
     });
   },
 
-  saveStudentTranscript(token: string, completedCourses: Array<{ code: string; grade: string; credits: number }>): Promise<{ success: boolean }> {
+  saveStudentTranscript(
+    token: string,
+    completedCourses: Array<{ code: string; grade: string; credits: number }>
+  ): Promise<{ record: ApiAcademicRecord }> {
     return request('/api/student/completed-courses', {
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ completedCourses })
+    });
+  },
+
+  updateProfile(
+    token: string,
+    profile: { studentId: string; name: string }
+  ): Promise<{ session: AuthSession; record: ApiAcademicRecord; profile: { studentId: string; name: string } }> {
+    return request('/api/auth/profile', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(profile)
     });
   },
 

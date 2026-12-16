@@ -12,6 +12,7 @@ import { parseCatalog, detectFormat } from './catalog/rds4-parser';
 import { buildArchivedReferenceSections } from './seed/archived';
 import { SEED_COURSES, SEED_SECTIONS, SEED_STUDENTS } from './seed/catalog';
 import { Course, Section, AcademicRecord } from './domain/types';
+import { resolveProgram } from './domain/nsu-programs';
 import { AuthService, inferRole } from './modules/auth/auth.service';
 import { createOtpSender } from './modules/auth/otp-senders';
 import { AuthSession } from './ports';
@@ -70,6 +71,25 @@ function wireServices(
 
   // Seed 4 pre-registered accounts for demo and production use
   seedAuthSessions(authRepo);
+
+  // Seed the demo student's display profile + detected program (persisted in
+  // academic_records). Best effort: a fresh database may still be migrating the
+  // profile columns.
+  const demoProgram = resolveProgram('2412159042');
+  void store.students
+    .upsertStudentProfile({
+      studentId: '2412159042',
+      name: 'Jihanur Rahman Ratul',
+      program: {
+        programCode: demoProgram.code,
+        programName: demoProgram.name,
+        department: demoProgram.department,
+        requiredCredits: demoProgram.requiredCredits
+      }
+    })
+    .catch((error: unknown) => {
+      console.warn('Could not seed the demo student profile:', error);
+    });
 
   return {
     store,

@@ -1,6 +1,14 @@
 import { Course, Section, AcademicRecord, availableSeats } from '../../domain/types';
 import { evaluateSelection, RuleResult, PlacedCourse, isAddable } from '../../domain/advising';
-import { CourseRepository, SectionRepository, StudentRepository, NotFoundError } from '../../ports';
+import { applyPrerequisiteChains, programByCode, resolveProgram } from '../../domain/nsu-programs';
+import {
+  CourseRepository,
+  SectionRepository,
+  StudentProgram,
+  StudentProfile,
+  StudentRepository,
+  NotFoundError
+} from '../../ports';
 import { PaginationParams, PaginationResult, paginateSections } from '../../utils/pagination';
 
 /**
@@ -49,10 +57,11 @@ export class CatalogService {
   ) {}
 
   async listCourses(termCode?: string): Promise<CourseWithSections[]> {
-    const [allCourses, allSections] = await Promise.all([
+    const [rawCourses, allSections] = await Promise.all([
       this.courses.listCourses(),
       this.sections.listSections(termCode ? { termCode } : undefined)
     ]);
+    const allCourses = applyPrerequisiteChains(rawCourses);
 
     return allCourses.map((course) => ({
       course,
@@ -64,12 +73,13 @@ export class CatalogService {
   }
 
   async listAllCourses(): Promise<Course[]> {
-    return this.courses.listCourses();
+    return applyPrerequisiteChains(await this.courses.listCourses());
   }
 
   async getCourse(code: string, termCode?: string): Promise<CourseWithSections> {
-    const course = await this.courses.findCourse(code);
-    if (!course) throw new NotFoundError(`Course ${code} not found.`);
+    const found = await this.courses.findCourse(code);
+    if (!found) throw new NotFoundError(`Course ${code} not found.`);
+    const [course] = applyPrerequisiteChains([found]);
 
     const sections = await this.sections.listSections({
       courseCode: course.code,
@@ -151,7 +161,7 @@ export class AdvisingService {
     const section = await this.sections.findSection(sectionId);
     if (!section) throw new NotFoundError(`Section ${sectionId} not found.`);
 
-    const course = await this.courses.findCourse(section.courseCode);
+    const course = await this.findCourseWithChain(section.courseCode);
     if (!course) throw new NotFoundError(`Course ${section.courseCode} not found.`);
 
     const existing = await this.placePlan(currentPlanSectionIds);
@@ -170,7 +180,7 @@ export class AdvisingService {
     for (let i = 0; i < sectionIds.length; i += 1) {
       const section = await this.sections.findSection(sectionIds[i]);
       if (!section) continue;
-      const course = await this.courses.findCourse(section.courseCode);
+      const course = await this.findCourseWithChain(section.courseCode);
       if (!course) continue;
 
       const prior = await this.placePlan(sectionIds.slice(0, i));
@@ -186,13 +196,20 @@ export class AdvisingService {
     return record;
   }
 
+  /** Loads a course with the registry prerequisite chain merged in. */
+  private async findCourseWithChain(courseCode: string): Promise<Course | null> {
+    const course = await this.courses.findCourse(courseCode);
+    if (!course) return null;
+    return applyPrerequisiteChains([course])[0];
+  }
+
   private async placePlan(sectionIds: readonly string[]): Promise<PlacedCourse[]> {
     const placed: PlacedCourse[] = [];
 
     for (const id of sectionIds) {
       const section = await this.sections.findSection(id);
       if (!section) continue;
-      const course = await this.courses.findCourse(section.courseCode);
+      const course = await this.findCourseWithChain(section.courseCode);
       if (!course) continue;
       placed.push({ section, credits: course.credits });
     }
@@ -204,6 +221,35 @@ export class AdvisingService {
     const record = await this.students.findAcademicRecord(studentId);
     if (!record) throw new NotFoundError(`Student ${studentId} not found.`);
     return record;
+  }
+
+  async getStudentProfile(studentId: string): Promise<StudentProfile | null> {
+    return this.students.findStudentProfile(studentId);
+  }
+
+  /**
+   * Program detected from the student's NSU ID.
+   *
+   * Falls back to resolving the ID directly for rows written before program
+   * persistence existed, so the UI always has a program to display.
+   */
+  async getStudentProgram(studentId: string): Promise<StudentProgram> {
+    const profile = await this.students.findStudentProfile(studentId);
+    if (profile?.program) return profile.program;
+
+    const program = resolveProgram(studentId);
+    return {
+      programCode: program.code,
+      programName: program.name,
+      department: program.department,
+      requiredCredits: program.requiredCredits
+    };
+  }
+
+  /** Core course-code prefixes for the student's detected program. */
+  async getProgramCorePrefixes(studentId: string): Promise<readonly string[]> {
+    const program = await this.getStudentProgram(studentId);
+    return programByCode(program.programCode)?.corePrefixes ?? [];
   }
 
   async saveStudentRecord(record: AcademicRecord): Promise<void> {

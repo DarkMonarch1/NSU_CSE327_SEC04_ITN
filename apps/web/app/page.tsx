@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
+import { api, NsuProgramRegistry } from '@/lib/api';
 import {
   GraduationCap,
   Users,
@@ -22,6 +23,10 @@ function homeRouteForRole(role: UserRole): string {
   return '/student/dashboard';
 }
 
+function isValidStudentId(value: string): boolean {
+  return /^\d{10}$/.test(value.trim());
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const {
@@ -31,6 +36,7 @@ export default function LoginPage() {
     requestOtp,
     verifyOtp,
     loginWithToken,
+    updateProfile,
     logout,
     isLoggedIn,
     clearError
@@ -43,6 +49,38 @@ export default function LoginPage() {
   const [showOtpInput, setShowOtpInput] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
+
+  // Student profile setup / edit (real 10-digit NSU ID + display name)
+  const [showProfileForm, setShowProfileForm] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileStudentId, setProfileStudentId] = useState('');
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  // Registry used to preview the program implied by the typed NSU ID suffix.
+  const [programRegistry, setProgramRegistry] = useState<NsuProgramRegistry | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listNsuPrograms()
+      .then((registry) => {
+        if (!cancelled) setProgramRegistry(registry);
+      })
+      .catch(() => {
+        // Preview only; the API resolves and persists the program on save.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const detectedProgram =
+    programRegistry && isValidStudentId(profileStudentId)
+      ? programRegistry.programs.find((program) =>
+          program.idSuffixes.includes(profileStudentId.slice(-2))
+        ) ?? programRegistry.fallback
+      : null;
 
   const handleRoleTabChange = (role: UserRole) => {
     setActiveTab(role);
@@ -89,6 +127,13 @@ export default function LoginPage() {
     }
     try {
       const verifiedSession = await verifyOtp(email.trim().toLowerCase(), requestId, code);
+      if (verifiedSession.role === 'student' && !isValidStudentId(verifiedSession.studentId)) {
+        setProfileStudentId('');
+        setProfileName('');
+        setProfileError(null);
+        setShowProfileForm(true);
+        return;
+      }
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
       // Error surfaced via useAuth().error
@@ -100,9 +145,62 @@ export default function LoginPage() {
     setLocalError(null);
     try {
       const verifiedSession = await loginWithToken(token);
+      if (verifiedSession.role === 'student' && !isValidStudentId(verifiedSession.studentId)) {
+        setProfileStudentId('');
+        setProfileName('');
+        setProfileError(null);
+        setShowProfileForm(true);
+        return;
+      }
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
       // Error surfaced via useAuth().error
+    }
+  };
+
+  const handleOpenProfileEditor = async () => {
+    if (!session) return;
+
+    setShowProfileForm(true);
+    setProfileError(null);
+    setProfileStudentId(isValidStudentId(session.studentId) ? session.studentId : '');
+    setProfileName('');
+
+    try {
+      const { record } = await api.getStudentTranscript(session.token);
+      if (record.studentId) setProfileStudentId(record.studentId);
+      if (record.name) setProfileName(record.name);
+    } catch {
+      // The form still works; the student can type the values manually.
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    clearError();
+
+    const studentId = profileStudentId.replace(/\D/g, '').slice(0, 10);
+    const name = profileName.trim().replace(/\s+/g, ' ');
+
+    if (!isValidStudentId(studentId)) {
+      setProfileError('Enter your real 10-digit NSU Student ID (e.g. 2412159042).');
+      return;
+    }
+    if (name.length < 2) {
+      setProfileError('Enter your full display name as it appears on your NSU record.');
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const updated = await updateProfile(studentId, name);
+      setShowProfileForm(false);
+      router.push(homeRouteForRole(updated.role));
+    } catch (err) {
+      setProfileError((err as Error).message || 'Could not save your student profile.');
+    } finally {
+      setProfileSaving(false);
     }
   };
 
@@ -113,6 +211,136 @@ export default function LoginPage() {
 
   // If already logged in, show active session card with direct portal navigation
   if (isLoggedIn && session) {
+    const needsStudentProfile =
+      session.role === 'student' && !isValidStudentId(session.studentId);
+
+    if (session.role === 'student' && (needsStudentProfile || showProfileForm)) {
+      const displayedProfileError = profileError || error;
+
+      return (
+        <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8">
+            <div className="text-center mb-6">
+              <div className="w-14 h-14 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <GraduationCap className="w-7 h-7" />
+              </div>
+              <h2 className="text-2xl font-bold text-slate-900 mb-2">
+                {needsStudentProfile ? 'Complete Student Profile' : 'Update Student Profile'}
+              </h2>
+              <p className="text-slate-600 text-sm">
+                Signed in as{' '}
+                <span className="font-mono font-semibold text-slate-900">{session.email}</span>
+              </p>
+              <p className="text-xs text-slate-500 mt-2">
+                Enter your real 10-digit NSU Student ID and display name. They are persisted to
+                your academic record and used across the dashboard and sidebar.
+              </p>
+            </div>
+
+            {displayedProfileError && (
+              <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {displayedProfileError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Full Display Name
+                </label>
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  required
+                  maxLength={80}
+                  placeholder="e.g. Jihanur Rahman Ratul"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                  NSU Student ID
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={profileStudentId}
+                  onChange={(e) =>
+                    setProfileStudentId(e.target.value.replace(/\D/g, '').slice(0, 10))
+                  }
+                  required
+                  maxLength={10}
+                  placeholder="2412159042"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Exactly 10 digits, as printed on your NSU ID card.
+                </p>
+                {detectedProgram && (
+                  <div
+                    title={detectedProgram.name}
+                    className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-1.5"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <span className="whitespace-nowrap">
+                      {detectedProgram.code} &bull; {detectedProgram.requiredCredits} Cr
+                    </span>
+                    <span className="font-normal text-indigo-500 truncate">
+                      {detectedProgram.name}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={profileSaving || isLoading}
+                className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] disabled:bg-slate-400 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {profileSaving || isLoading ? (
+                  <span className="animate-pulse">Saving Profile...</span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Save Profile & Open Portal</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="mt-4 flex items-center justify-between">
+              {!needsStudentProfile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileForm(false);
+                    setProfileError(null);
+                  }}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  Cancel
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  Your Student ID is never shared publicly.
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8">
@@ -127,6 +355,11 @@ export default function LoginPage() {
             <div className="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold uppercase tracking-wider mb-4">
               Role: {session.role}
             </div>
+            {session.role === 'student' && (
+              <p className="text-xs text-slate-500 font-mono mb-1">
+                NSU Student ID: <span className="font-bold text-slate-900">{session.studentId}</span>
+              </p>
+            )}
             <p className="text-xs text-slate-400 mb-6">
               Session expires: {new Date(session.expiresAt).toLocaleString()}
             </p>
@@ -139,6 +372,16 @@ export default function LoginPage() {
                 <span>Open {session.role.toUpperCase()} Portal</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              {session.role === 'student' && (
+                <button
+                  type="button"
+                  onClick={handleOpenProfileEditor}
+                  className="w-full py-2.5 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  Edit Student Profile
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleLogout}

@@ -9,14 +9,14 @@
 | Layer | Result |
 | :--- | :--- |
 | API typecheck | ✅ clean |
-| API unit + HTTP tests | ✅ **122 tests / 7 files passed** |
+| API unit + HTTP tests | ✅ **175 tests / 10 files passed** |
 | API live network smoke (`npm run smoke:live`) | ✅ **10/10 checks passed**, clean exit |
 | RDS4 sync CLI on sample export | ✅ 9 courses / 13 sections, 0 issues (includes ITN sir's CSE 173, 299, 498R and CSE 327 Sec 05). |
 | Worker typecheck | ✅ clean |
 | Worker tests | ✅ **17 tests passed** |
 | Web typecheck | ✅ clean |
 | Web lint | ✅ no warnings or errors |
-| Web production build | ✅ 12/12 static pages |
+| Web production build | ✅ 13/13 static pages |
 
 **Total automated checks passing locally: 139 unit/HTTP tests + 10 live smoke checks.**
 
@@ -60,6 +60,25 @@ services/api/src/
 - `apps/web/src/lib/api.ts` — typed fetch client with `ApiError` mapping.
 - `apps/web/src/store/smartAdvisorStore.tsx` — hydrates catalog from API on mount; `confirmSchedule` posts to `/api/registration` and reconciles the authoritative receipt and seat counts; falls back to demo data with a visible notice.
 - `apps/web/src/components/DemoHeader.tsx` — `API LIVE` / `DEMO DATA` indicator.
+
+## 2026-12-16 — Live student profile and academic stats
+
+- `PUT /api/auth/profile` validates a 10-digit NSU student ID plus display name, re-keys the academic record (merging any transcript collected under a placeholder ID), stores the name in `academic_records.display_name`, and updates the active auth session.
+- `academic_records.display_name` is added by an idempotent `ALTER TABLE ... IF NOT EXISTS`, so existing Supabase databases upgrade at boot.
+- Next OTP login for a non-numeric email reuses the previously saved student ID, so profile setup happens once.
+- `PUT /api/student/completed-courses` now derives earned credits and CGPA via `summarizeTranscript` (`domain/advising.ts`) instead of the old `cgpa = 0` placeholder. `F` earns no credit but counts as 0.0 quality points; `P` earns credit and is excluded from CGPA.
+- The student store hydrates `GET /api/student/completed-courses` on load (and after every transcript save), then derives standing (`<30` Freshman, `30–59.5` Sophomore, `60–89.5` Junior, `>=90` Senior), CGPA, `earned / 130 Cr`, and the `NSU-<studentId>` cart token for the sidebar and dashboard clearance badge.
+- `/login` blocks a student session whose ID is not 10 digits and shows a profile-setup form; a signed-in student can re-open the editor from the session card.
+
+## 2026-12-16 — Automatic NSU program resolution
+
+- `services/api/src/domain/nsu-programs.ts` maps the last two digits of a 10-digit NSU ID to 18 programs (`42` CSE, `43` EEE, `25` CEE, `10` Architecture, `30` BBA, `20` Economics, `46` Pharmacy, `47` BBT, `48` Microbiology, `26` ENV, `27` ETM, `18` Public Health, `15` English, `11` Law, `12` MCJ, `13` Anthropology, `14` Sociology, `16` History & Global Studies) with each degree's credit total and Course Radar tab. Unknown IDs fall back to General Undergraduate (130 Cr).
+- `GET /api/nsu-programs` exposes that registry so the web login form can preview the program (`CSE • 130 Cr`) while the ID is typed; the API stays the single source of truth.
+- Login (`verifyOtp`) and `PUT /api/auth/profile` persist `program_code`, `program_name`, `department` and `required_credits` in `academic_records` via an idempotent `ALTER TABLE ... IF NOT EXISTS`. `GET/PUT /api/student/completed-courses` and `PUT /api/auth/profile` return the resolved program.
+- The sidebar and dashboard clearance card now show the program badge (`CSE • 130 Cr`) and use `required_credits` as the denominator (96/130, 96/120, 96/149, 96/170, …).
+- Course Radar defaults to the detected program's department tab (CSE for `…42`, EEE/ECE for `…43`/`…10`/`…25`/`…27`, BBA for `…30`/`…20`, …) until the student clicks another tab; `All` and `Archived ITN` remain available.
+- Registry prerequisite chains (CSE 115→215→225→373, EEE 141→211→241, MAT 116→120→130→250, ACT 201→202→FIN 254, ENG 102→103→111) are merged into every catalog/course read, so advising, registration evaluation and the auto-advisor all see the same chains.
+- `milestone-first` ranks the detected program's core course codes ahead of higher-unlock electives from other departments; `minimize-gaps` is unchanged and `POST /api/student/auto-advise` keeps its response shape.
 
 ## CI change
 

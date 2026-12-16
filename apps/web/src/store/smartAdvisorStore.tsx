@@ -12,9 +12,62 @@ import {
   ScheduleReceipt,
   UserRole
 } from '@/types';
-import { api, ApiError, CatalogInfoResponse } from '@/lib/api';
+import { api, ApiAcademicRecord, ApiError, CatalogInfoResponse } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeSync, RealtimeSeatEvent } from '@/hooks/useRealtimeSync';
+
+// ================= ACADEMIC CALCULATIONS =================
+
+/** NSU 4.0 grade points. P (and other non-graded marks) are excluded from CGPA. */
+const NSU_GRADE_POINTS: Record<string, number> = {
+  A: 4.0,
+  'A-': 3.7,
+  'B+': 3.3,
+  B: 3.0,
+  'B-': 2.7,
+  'C+': 2.3,
+  C: 2.0,
+  'C-': 1.7,
+  'D+': 1.3,
+  D: 1.0,
+  F: 0.0
+};
+
+export function standingForCredits(credits: number): string {
+  if (credits >= 90) return 'Senior';
+  if (credits >= 60) return 'Junior';
+  if (credits >= 30) return 'Sophomore';
+  return 'Freshman';
+}
+
+/** Earned credits, NSU 4.0 CGPA and standing derived from a live transcript. */
+export function deriveAcademicStats(
+  courses: ReadonlyArray<{ code: string; grade: string; credits?: number }>
+): { creditsCompleted: number; cgpa: number; standing: string } {
+  let earnedCredits = 0;
+  let gradedCredits = 0;
+  let qualityPoints = 0;
+
+  for (const course of courses) {
+    const grade = String(course.grade ?? '').trim().toUpperCase();
+    const credits = Number(course.credits ?? 3);
+
+    // Every grade except F earns credit; P is earned but not graded.
+    if (grade !== 'F') earnedCredits += credits;
+
+    const gradePoint = NSU_GRADE_POINTS[grade];
+    if (gradePoint !== undefined) {
+      gradedCredits += credits;
+      qualityPoints += gradePoint * credits;
+    }
+  }
+
+  return {
+    creditsCompleted: Number(earnedCredits.toFixed(1)),
+    cgpa: gradedCredits > 0 ? Number((qualityPoints / gradedCredits).toFixed(2)) : 0,
+    standing: standingForCredits(earnedCredits)
+  };
+}
 
 // ================= INITIAL PRE-SEEDED DATA =================
 
@@ -22,12 +75,14 @@ export const INITIAL_STUDENT: StudentProfile = {
   id: '2412159042',
   name: 'Jihanur Rahman Ratul',
   email: 'jihanur.ratul.241@northsouth.edu',
-  program: 'B.Sc in Computer Science and Engineering',
-  standing: 'Senior Standing',
+  program: 'BS in Computer Science & Engineering (CSE)',
+  programCode: 'CSE',
+  department: 'CSE',
+  standing: 'Senior',
   creditsCompleted: 96,
   creditsTotal: 130,
   cgpa: 3.64,
-  cartToken: '#NSU-241215-9042',
+  cartToken: 'NSU-2412159042',
   clearedCourses: [
     { code: 'CSE 115', grade: 'A' },
     { code: 'CSE 173', grade: 'A' },
@@ -466,6 +521,10 @@ interface SmartAdvisorContextType {
   clashes: { sectionA: CourseSection; sectionB: CourseSection; day: string; time: string }[];
   advisingBanner: AdvisingBanner | null;
   clearAdvisingBanner: () => void;
+  /** Re-fetch GET /api/student/completed-courses and recalculate sidebar stats. */
+  refreshAcademicRecord: () => Promise<void>;
+  /** True once the live academic record (program, credits, CGPA) has been applied. */
+  academicSynced: boolean;
   // Backend integration & Realtime
   dataSource: 'demo' | 'live';
   apiNotice: string | null;
@@ -520,6 +579,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const [escalations, setEscalations] = useState<EscalationItem[]>(INITIAL_ESCALATIONS);
   const [receipt, setReceipt] = useState<ScheduleReceipt | null>(null);
   const [advisingBanner, setAdvisingBanner] = useState<AdvisingBanner | null>(null);
+  const [academicSynced, setAcademicSynced] = useState(false);
 
   const [dataSource, setDataSource] = useState<'demo' | 'live'>('demo');
   const [apiNotice, setApiNotice] = useState<string | null>(null);
@@ -531,6 +591,50 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
   const clearAdvisingBanner = useCallback(() => setAdvisingBanner(null), []);
 
+  /** Apply an authoritative transcript to the student profile shown in the sidebar. */
+  const applyAcademicRecord = useCallback((record: ApiAcademicRecord) => {
+    const courses = (record.completedCourses ?? []).map((course) => ({
+      ...course,
+      credits: Number(course.credits ?? 3)
+    }));
+    const stats = deriveAcademicStats(courses);
+
+    setStudent((prev) => {
+      const studentId = String(record.studentId || prev.id).trim();
+      const name = record.name?.trim() || prev.name;
+      // The API resolves the program from the NSU ID suffix; the credit
+      // requirement behind it becomes the sidebar/dashboard denominator.
+      const requiredCredits = Number(record.requiredCredits ?? 0);
+      const creditsTotal = requiredCredits > 0 ? requiredCredits : prev.creditsTotal;
+
+      return {
+        ...prev,
+        id: studentId,
+        name,
+        program: record.programName?.trim() || prev.program,
+        programCode: record.programCode?.trim().toUpperCase() || prev.programCode,
+        department: record.department?.trim() || prev.department,
+        creditsTotal,
+        creditsCompleted: stats.creditsCompleted,
+        cgpa: stats.cgpa,
+        standing: stats.standing,
+        cartToken: `NSU-${studentId}`
+      };
+    });
+    setAcademicSynced(true);
+  }, []);
+
+  const refreshAcademicRecord = useCallback(async (): Promise<void> => {
+    if (!session?.token || session.role !== 'student') return;
+
+    try {
+      const { record } = await api.getStudentTranscript(session.token);
+      applyAcademicRecord(record);
+    } catch (error) {
+      console.warn('Failed to sync the student academic record:', error);
+    }
+  }, [session?.token, session?.role, applyAcademicRecord]);
+
   const openModal = useCallback((modal: any, payload: any = null) => {
     setActiveModal(modal);
     setModalPayload(payload);
@@ -541,20 +645,41 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     setModalPayload(null);
   }, []);
 
-  // Keep student profile synced with active student session
+  // Keep student identity synced with the active student session.
   useEffect(() => {
     if (session?.role === 'student') {
-      setStudent((prev) => ({
-        ...prev,
-        id: session.studentId || prev.id,
-        email: session.email || prev.email,
-        name:
-          session.email === 'jihanur.ratul.241@northsouth.edu'
+      setStudent((prev) => {
+        const studentId = session.studentId || prev.id;
+        const email = session.email || prev.email;
+        const isSeededDemo = email === 'jihanur.ratul.241@northsouth.edu';
+        const sameAccount = email === prev.email;
+        return {
+          ...prev,
+          id: studentId,
+          email,
+          cartToken: `NSU-${studentId}`,
+          // Placeholder until the transcript returns the saved display name.
+          name: isSeededDemo
             ? 'Jihanur Rahman Ratul'
-            : prev.name
-      }));
+            : sameAccount
+            ? prev.name
+            : 'NSU Student'
+        };
+      });
     }
-  }, [session]);
+  }, [session?.role, session?.studentId, session?.email]);
+
+  // A newly signed-in student starts unsynced until their record lands.
+  useEffect(() => {
+    setAcademicSynced(false);
+  }, [session?.studentId, session?.email]);
+
+  // Hydrate the live transcript on load and whenever the student identity changes.
+  useEffect(() => {
+    if (session?.role === 'student' && session.token) {
+      void refreshAcademicRecord();
+    }
+  }, [session?.role, session?.token, session?.studentId, refreshAcademicRecord]);
 
   // Broadcast state changes across tabs (never persist 4,270 sections to localStorage)
   const broadcastState = useCallback((stateToBroadcast: any) => {
@@ -1543,6 +1668,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     clashes,
     advisingBanner,
     clearAdvisingBanner,
+    refreshAcademicRecord,
+    academicSynced,
     dataSource,
     apiNotice,
     catalogInfo,
