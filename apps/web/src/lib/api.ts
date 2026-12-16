@@ -8,7 +8,7 @@
 
 import type { CourseSection, StudentProfile } from '@/types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? (typeof window !== 'undefined' && window.location.hostname !== 'localhost' ? 'https://onrender.com' : (typeof window !== 'undefined' && window.location.hostname !== 'localhost' ? 'https://nsu-smartadvisor-api.onrender.com' : 'http://localhost:4000'));
 
 export class ApiError extends Error {
   constructor(
