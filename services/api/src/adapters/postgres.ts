@@ -10,6 +10,7 @@ import {
   SectionRepository,
   SeatEvent,
   SeatEventRepository,
+  StudentProfile,
   StudentRepository
 } from '../ports';
 
@@ -294,6 +295,54 @@ export class PostgresStudentRepository implements StudentRepository {
         JSON.stringify(record.completedCourses),
         record.creditsCompleted,
         record.cgpa
+      ]
+    );
+  }
+
+  async findStudentProfile(studentId: string): Promise<StudentProfile | null> {
+    const result: QueryResult = await this.db.query(
+      `SELECT student_id, display_name, program_code, program_name, department, required_credits
+         FROM academic_records WHERE student_id = $1`,
+      [studentId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+
+    const program =
+      row.program_code && row.program_name
+        ? {
+            programCode: String(row.program_code),
+            programName: String(row.program_name),
+            department: String(row.department ?? 'All'),
+            requiredCredits: Number(row.required_credits ?? 130)
+          }
+        : undefined;
+
+    return {
+      studentId: String(row.student_id),
+      name: row.display_name ? String(row.display_name) : null,
+      ...(program ? { program } : {})
+    };
+  }
+
+  async upsertStudentProfile(profile: StudentProfile): Promise<void> {
+    await this.db.query(
+      `INSERT INTO academic_records
+         (student_id, display_name, program_code, program_name, department, required_credits)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (student_id) DO UPDATE SET
+         display_name = COALESCE(EXCLUDED.display_name, academic_records.display_name),
+         program_code = COALESCE(EXCLUDED.program_code, academic_records.program_code),
+         program_name = COALESCE(EXCLUDED.program_name, academic_records.program_name),
+         department = COALESCE(EXCLUDED.department, academic_records.department),
+         required_credits = COALESCE(EXCLUDED.required_credits, academic_records.required_credits)`,
+      [
+        profile.studentId,
+        profile.name ?? null,
+        profile.program?.programCode ?? null,
+        profile.program?.programName ?? null,
+        profile.program?.department ?? null,
+        profile.program?.requiredCredits ?? null
       ]
     );
   }
