@@ -13,7 +13,9 @@ jobs:
   build-unsigned-ipa:
     name: Build Unsigned iOS IPA
     runs-on: macos-latest
-    working-directory: apps/mobile
+    defaults:
+      run:
+        working-directory: apps/mobile
 
     steps:
       - name: Checkout repository
@@ -23,7 +25,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
 
       - name: Install dependencies
         run: npm install
