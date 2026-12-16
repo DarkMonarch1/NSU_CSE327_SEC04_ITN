@@ -32,7 +32,7 @@ const DEPARTMENT_TABS = [
   'Archived ITN'
 ] as const;
 
-const GRADE_OPTIONS = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'P'] as const;
+const GRADE_OPTIONS = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F', 'P'] as const;
 
 const PAGE_LIMIT = 25;
 
