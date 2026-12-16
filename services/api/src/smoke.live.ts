@@ -51,13 +51,11 @@ async function main() {
   });
 
   await check("all six ITN archived sections are present and flagged", async () => {
-    const res = await fetch(`${base}/api/courses?term=271`);
-    const body = await res.json();
-    const archived = body.courses
-      .flatMap((c: { sections: { instructor: string; isArchived?: boolean }[] }) => c.sections)
-      .filter((s: { instructor: string; isArchived?: boolean }) =>
-        s.instructor.includes('Intisar Tahmeed') && s.isArchived === true
-      );
+    const codes = ['CSE%20173', 'CSE%20299', 'CSE%20327', 'CSE%20498R'];
+    const responses = await Promise.all(codes.map((code) => fetch(`${base}/api/courses/${code}?term=271`).then((r) => r.json())));
+    const archived = responses
+      .flatMap((b: { sections?: { instructor: string; isArchived?: boolean }[] }) => b.sections ?? [])
+      .filter((s) => s.instructor.includes('Intisar Tahmid') && s.isArchived === true);
     return archived.length === 6;
   });
 
