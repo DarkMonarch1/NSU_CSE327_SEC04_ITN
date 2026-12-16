@@ -449,4 +449,12 @@ export class PostgresAuthSessionRepository implements AuthSessionRepository {
     );
     return result.rows[0] ? mapSession(result.rows[0]) : null;
   }
+
+  async findByEmail(email: string): Promise<AuthSession | null> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM auth_sessions WHERE email = $1 ORDER BY issued_at DESC LIMIT 1',
+      [email.trim().toLowerCase()]
+    );
+    return result.rows[0] ? mapSession(result.rows[0]) : null;
+  }
 }
