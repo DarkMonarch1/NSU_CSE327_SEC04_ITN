@@ -452,8 +452,8 @@ export default function LoginPage() {
         <div className="pt-6 border-t border-white/10 text-xs text-slate-400 space-y-1">
           <div className="font-semibold text-slate-300">North South University &bull; Dept. of ECE</div>
           <div>
-            <strong>Course:</strong> CSE 327 Sec 04 (Software Engineering) &bull; <strong>Supervisor:</strong> Intisar
-            Tahmeed Sir [ITN]
+            <strong>Course:</strong> CSE 327 Sec 04 (Software Engineering) &bull; <strong>Supervisor:</strong>{' '}
+            Intisar Tahmid Naheen [ITN]
           </div>
         </div>
       </div>

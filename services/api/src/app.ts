@@ -34,7 +34,7 @@ export function createApp(options: CreateAppOptions = {}) {
     res.status(200).json({
       message: 'Welcome to SmartAdvisor NSU API',
       course: 'CSE 327 Sec 04',
-      supervisor: 'Intisar Tahmeed (ITN)'
+      supervisor: 'Intisar Tahmid Naheen [ITN]'
     });
   });
 

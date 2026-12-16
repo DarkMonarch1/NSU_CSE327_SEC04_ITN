@@ -18,7 +18,7 @@ describe('health and root', () => {
     const res = await request(freshApp()).get('/');
     expect(res.status).toBe(200);
     expect(res.body.course).toBe('CSE 327 Sec 04');
-    expect(res.body.supervisor).toBe('Intisar Tahmeed (ITN)');
+    expect(res.body.supervisor).toBe('Intisar Tahmid Naheen [ITN]');
   });
 });
 
@@ -241,7 +241,7 @@ describe('GET /api/courses', () => {
 
     const cse327 = res.body.courses.find((c: { course: { code: string } }) => c.course.code === 'CSE 327');
     const sec05 = cse327.sections.find((s: { sectionNo: string }) => s.sectionNo === '05');
-    expect(sec05.instructor).toContain('Intisar Tahmeed');
+    expect(sec05.instructor).toContain('Intisar Tahmid Naheen');
     expect(sec05.availableSeats).toBe(16);
   });
 
