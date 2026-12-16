@@ -400,9 +400,9 @@ export default function LoginPage() {
   const displayedError = localError || error;
 
   return (
-    <div className="min-h-screen lg:min-h-screen flex flex-col lg:flex-row bg-slate-50 selection:bg-teal-500 selection:text-white">
+    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 items-stretch bg-slate-50 selection:bg-teal-500 selection:text-white">
       {/* Left Dark Navy Hero Panel */}
-      <div className="lg:w-1/2 h-full bg-[#0F2942] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+      <div className="bg-[#0F2942] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
         {/* Subtle decorative glow */}
         <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 rounded-full bg-teal-500/10 blur-3xl pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 -ml-24 -mb-24 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
@@ -459,7 +459,7 @@ export default function LoginPage() {
       </div>
 
       {/* Right Authentication Card */}
-      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12">
+      <div className="flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8 sm:p-10">
           {/* Header & Registration Phase Badge */}
           <div className="flex items-center justify-between mb-6">
