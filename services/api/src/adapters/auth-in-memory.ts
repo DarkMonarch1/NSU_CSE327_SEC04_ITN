@@ -29,4 +29,16 @@ export class InMemoryAuthSessionRepository implements AuthSessionRepository {
     const found = this.sessions.get(token);
     return found ? { ...found } : null;
   }
+
+  async findByEmail(email: string): Promise<AuthSession | null> {
+    const normalized = email.trim().toLowerCase();
+    let latest: AuthSession | null = null;
+
+    for (const session of this.sessions.values()) {
+      if (session.email !== normalized) continue;
+      if (!latest || session.issuedAt > latest.issuedAt) latest = session;
+    }
+
+    return latest ? { ...latest } : null;
+  }
 }
