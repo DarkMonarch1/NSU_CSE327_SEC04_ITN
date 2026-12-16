@@ -9,14 +9,14 @@
 | Layer | Result |
 | :--- | :--- |
 | API typecheck | ✅ clean |
-| API unit + HTTP tests | ✅ **122 tests / 7 files passed** |
+| API unit + HTTP tests | ✅ **175 tests / 10 files passed** |
 | API live network smoke (`npm run smoke:live`) | ✅ **10/10 checks passed**, clean exit |
 | RDS4 sync CLI on sample export | ✅ 9 courses / 13 sections, 0 issues (includes ITN sir's CSE 173, 299, 498R and CSE 327 Sec 05). |
 | Worker typecheck | ✅ clean |
 | Worker tests | ✅ **17 tests passed** |
 | Web typecheck | ✅ clean |
 | Web lint | ✅ no warnings or errors |
-| Web production build | ✅ 12/12 static pages |
+| Web production build | ✅ 13/13 static pages |
 
 **Total automated checks passing locally: 139 unit/HTTP tests + 10 live smoke checks.**
 
