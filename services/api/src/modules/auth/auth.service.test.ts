@@ -10,29 +10,33 @@ import {
   InMemoryAuthChallengeRepository,
   InMemoryAuthSessionRepository
 } from '../../adapters/auth-in-memory';
-import { ValidationError, StudentRepository } from '../../ports';
+import { InMemoryStudentRepository } from '../../adapters/in-memory';
+import { ValidationError } from '../../ports';
 
 const NOW = new Date('2026-12-14T12:00:00.000Z');
 
-const mockStudents: StudentRepository = {
-  findAcademicRecord: async () => null,
-  upsertAcademicRecord: async () => {}
+const CSE_PROGRAM = {
+  programCode: 'CSE',
+  programName: 'BS in Computer Science & Engineering (CSE)',
+  department: 'CSE',
+  requiredCredits: 130
 };
 
 const buildService = (exposeDemoCode = true) => {
   const sender = new MockOtpSender();
   const challenges = new InMemoryAuthChallengeRepository();
   const sessions = new InMemoryAuthSessionRepository();
+  const students = new InMemoryStudentRepository();
   const service = new AuthService(
     sender,
     challenges,
     sessions,
-    mockStudents,
+    students,
     () => NOW,
     undefined,
     exposeDemoCode
   );
-  return { service, sender, challenges, sessions };
+  return { service, sender, challenges, sessions, students };
 };
 
 describe('NSU email rule', () => {
@@ -177,6 +181,94 @@ describe('AuthService', () => {
       admin.demoCode!
     );
     expect(adminResult.session.role).toBe('admin');
+  });
+
+  it('rejects a profile student ID that is not exactly 10 digits', async () => {
+    const { service } = buildService();
+    const request = await service.requestOtp('new.student@northsouth.edu');
+    const { session } = await service.verifyOtp(
+      'new.student@northsouth.edu',
+      request.requestId,
+      request.demoCode!
+    );
+
+    await expect(
+      service.updateStudentProfile(session.token, '24121590', 'New Student')
+    ).rejects.toThrow('10 digits');
+  });
+
+  it('persists the real student ID and name, and remembers them on the next login', async () => {
+    const { service, students } = buildService();
+    const request = await service.requestOtp('new.student@northsouth.edu');
+    const { session } = await service.verifyOtp(
+      'new.student@northsouth.edu',
+      request.requestId,
+      request.demoCode!
+    );
+
+    // A non-numeric email has no derivable NSU ID, so the email is a placeholder.
+    expect(session.studentId).toBe('new.student@northsouth.edu');
+    expect(await students.findStudentProfile('new.student@northsouth.edu')).toEqual({
+      studentId: 'new.student@northsouth.edu',
+      name: null,
+      program: {
+        programCode: 'GEN',
+        programName: 'General Undergraduate',
+        department: 'All',
+        requiredCredits: 130
+      }
+    });
+
+    const updated = await service.updateStudentProfile(
+      session.token,
+      '2412159042',
+      'Jihanur  Rahman Ratul'
+    );
+
+    expect(updated.session.studentId).toBe('2412159042');
+    expect(updated.profile).toEqual({
+      studentId: '2412159042',
+      name: 'Jihanur Rahman Ratul',
+      program: CSE_PROGRAM
+    });
+    expect(await students.findStudentProfile('2412159042')).toEqual({
+      studentId: '2412159042',
+      name: 'Jihanur Rahman Ratul',
+      program: CSE_PROGRAM
+    });
+    expect((await students.findAcademicRecord('2412159042'))?.studentId).toBe('2412159042');
+
+    const nextRequest = await service.requestOtp('new.student@northsouth.edu');
+    const nextLogin = await service.verifyOtp(
+      'new.student@northsouth.edu',
+      nextRequest.requestId,
+      nextRequest.demoCode!
+    );
+    expect(nextLogin.session.studentId).toBe('2412159042');
+    // Logging in again re-resolves the program and never wipes the saved name.
+    expect(await students.findStudentProfile('2412159042')).toEqual({
+      studentId: '2412159042',
+      name: 'Jihanur Rahman Ratul',
+      program: CSE_PROGRAM
+    });
+  });
+
+  it('auto-assigns the program from a 10-digit login ID on first sign-in', async () => {
+    const { service, students } = buildService();
+    const request = await service.requestOtp('2412159043@northsouth.edu');
+    const { session } = await service.verifyOtp(
+      '2412159043@northsouth.edu',
+      request.requestId,
+      request.demoCode!
+    );
+
+    expect(session.studentId).toBe('2412159043');
+    expect((await students.findStudentProfile('2412159043'))?.program).toEqual({
+      programCode: 'EEE',
+      programName: 'BS in Electrical & Electronic Engineering (EEE)',
+      department: 'EEE/ECE',
+      requiredCredits: 130
+    });
   });
 });
 
