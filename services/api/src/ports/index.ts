@@ -22,9 +22,28 @@ export interface SectionRepository {
   adjustEnrollment(id: string, delta: number): Promise<Section | null>;
 }
 
+/** Resolved NSU program persisted with a student's academic record. */
+export interface StudentProgram {
+  programCode: string;
+  programName: string;
+  department: string;
+  requiredCredits: number;
+}
+
+/** Display profile stored alongside an academic record. */
+export interface StudentProfile {
+  studentId: string;
+  /** Null for records that only exist to carry a resolved program. */
+  name: string | null;
+  /** Absent on rows written before program resolution existed. */
+  program?: StudentProgram;
+}
+
 export interface StudentRepository {
   findAcademicRecord(studentId: string): Promise<AcademicRecord | null>;
   upsertAcademicRecord(record: AcademicRecord): Promise<void>;
+  findStudentProfile(studentId: string): Promise<StudentProfile | null>;
+  upsertStudentProfile(profile: StudentProfile): Promise<void>;
 }
 
 /** Append-only record of seat changes; the audit trail for contention. */
