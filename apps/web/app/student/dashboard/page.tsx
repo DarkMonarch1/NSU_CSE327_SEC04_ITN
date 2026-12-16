@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
@@ -61,11 +61,15 @@ export default function StudentDashboardPage() {
     advisingBanner,
     clearAdvisingBanner,
     catalogRevision,
+    academicSynced,
     dataSource
   } = useSmartAdvisor();
 
   // Server-side Filter & Pagination state
+  // Course Radar defaults to the department of the student's auto-detected NSU
+  // program, but any manual tab click wins from then on.
   const [selectedDept, setSelectedDept] = useState<string>('All');
+  const deptTouchedRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [page, setPage] = useState<number>(1);
@@ -94,6 +98,17 @@ export default function StudentDashboardPage() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  // Default the Course Radar to the department resolved from the NSU student ID
+  // (CSE for `…42`, EEE/ECE for `…43`, BBA for `…30`/`…20`, …).
+  useEffect(() => {
+    if (!academicSynced || deptTouchedRef.current) return;
+    const dept = student.department;
+    if (dept && (DEPARTMENT_TABS as readonly string[]).includes(dept)) {
+      setSelectedDept(dept);
+      setPage(1);
+    }
+  }, [academicSynced, student.department]);
 
   // Fetch only the requested 25-row page from backend API
   useEffect(() => {
@@ -430,6 +445,7 @@ export default function StudentDashboardPage() {
                         key={dept}
                         type="button"
                         onClick={() => {
+                          deptTouchedRef.current = true;
                           setSelectedDept(dept);
                           setPage(1);
                         }}
