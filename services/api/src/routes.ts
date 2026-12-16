@@ -4,7 +4,12 @@ import { NotFoundError, ValidationError, CapacityError } from './ports';
 import { PaginationParams } from './utils/pagination';
 import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
 import { summarizeTranscript } from './domain/advising';
-import { GENERAL_UNDERGRADUATE_PROGRAM, NSU_PROGRAMS } from './domain/nsu-programs';
+import {
+  GENERAL_UNDERGRADUATE_PROGRAM,
+  NSU_PROGRAMS,
+  programByCode,
+  resolveProgram
+} from './domain/nsu-programs';
 
 /**
  * HTTP delivery layer.
@@ -345,7 +350,9 @@ export function buildRouter(services: AppServices): Router {
       // Get all eligible sections (prereqs met, open seats, not archived)
       const allSections = await services.catalog.listSections({ termCode: CURRENT_TERM_CODE });
       const allCourses = await services.catalog.listAllCourses();
-      const corePrefixes = await services.advising.getProgramCorePrefixes(session.studentId);
+      const studentProgram = await services.advising.getStudentProgram(session.studentId);
+      const program =
+        programByCode(studentProgram.programCode) ?? resolveProgram(session.studentId);
 
       const courseMap = new Map<string, { course: Course; sections: Section[] }>();
       for (const course of allCourses) {
@@ -385,7 +392,7 @@ export function buildRouter(services: AppServices): Router {
 
       // Import auto-advisor dynamically
       const { generateSchedules } = await import('./domain/auto-advisor');
-      const plans = generateSchedules(eligible, record, allCourses, prefs, corePrefixes);
+      const plans = generateSchedules(eligible, record, allCourses, prefs, program);
 
       res.json({ plans });
     })

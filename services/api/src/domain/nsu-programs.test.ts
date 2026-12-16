@@ -4,10 +4,14 @@ import {
   NSU_PROGRAMS,
   applyPrerequisiteChains,
   isCoreCourseForProgram,
+  isCourseInProgramCurriculum,
+  isUndergraduateCourseCode,
   prerequisiteChainFor,
   programBadge,
+  resolveNsuCredits,
   resolveProgram,
-  studentIdSuffix
+  studentIdSuffix,
+  withResolvedNsuCredits
 } from './nsu-programs';
 import { Course } from './types';
 
@@ -147,5 +151,116 @@ describe('isCoreCourseForProgram', () => {
     const bba = resolveProgram('2412159030');
     expect(isCoreCourseForProgram('ACT 201', bba)).toBe(true);
     expect(isCoreCourseForProgram('cse 327', bba)).toBe(false);
+  });
+});
+
+describe('NSU program curriculum pools', () => {
+  it('includes CSE core, required EEE/math/science and university GEDs', () => {
+    const cse = resolveProgram('2412159042');
+    const allowed = [
+      'CSE 327',
+      'CSE 215L',
+      'CSE 498R',
+      'EEE 141',
+      'EEE 141L',
+      'EEE 452',
+      'MAT 116',
+      'MAT 120',
+      'MAT 130',
+      'MAT 250',
+      'MAT 350',
+      'MAT 361',
+      'PHY 107',
+      'PHY 107L',
+      'PHY 108',
+      'PHY 108L',
+      'CHE 101',
+      'CHE 101L',
+      'BIO 103',
+      'BIO 103L',
+      'ENG 102',
+      'ENG 103',
+      'ENG 111',
+      'BEN 205',
+      'HIS 101',
+      'HIS 102',
+      'HIS 103',
+      'POL 101',
+      'POL 104',
+      'ECO 101',
+      'ECO 104',
+      'SOC 101',
+      'ANT 101',
+      'PHI 101',
+      'PHI 104',
+      'ENV 203',
+      'GEO 205'
+    ];
+    for (const code of allowed) {
+      expect(isCourseInProgramCurriculum(code, cse), code).toBe(true);
+    }
+  });
+
+  it('excludes unrelated departments, unrequired EEE and 500-level graduate courses for CSE', () => {
+    const cse = resolveProgram('2412159042');
+    for (const code of [
+      'ACT 201',
+      'ACT 310',
+      'BBT 422',
+      'AMCS 502L',
+      'EEE 211',
+      'CSE 501'
+    ]) {
+      expect(isCourseInProgramCurriculum(code, cse), code).toBe(false);
+    }
+    expect(isUndergraduateCourseCode('AMCS 502L')).toBe(false);
+    expect(isUndergraduateCourseCode('CSE 498R')).toBe(true);
+  });
+
+  it('allows each program its own pool plus GEDs, never graduate courses', () => {
+    const bba = resolveProgram('2412159030');
+    expect(isCourseInProgramCurriculum('ACT 201', bba)).toBe(true);
+    expect(isCourseInProgramCurriculum('FIN 254', bba)).toBe(true);
+    expect(isCourseInProgramCurriculum('HIS 101', bba)).toBe(true);
+    expect(isCourseInProgramCurriculum('CSE 327', bba)).toBe(false);
+
+    const eee = resolveProgram('2412159043');
+    expect(isCourseInProgramCurriculum('EEE 211', eee)).toBe(true);
+    expect(isCourseInProgramCurriculum('CSE 115L', eee)).toBe(true);
+    expect(isCourseInProgramCurriculum('ACT 201', eee)).toBe(false);
+
+    for (const program of NSU_PROGRAMS) {
+      expect(isCourseInProgramCurriculum('AMCS 502L', program), program.code).toBe(false);
+      expect(isCourseInProgramCurriculum('BBT 601', program), program.code).toBe(false);
+      expect(isCourseInProgramCurriculum('HIS 101', program), program.code).toBe(true);
+    }
+  });
+});
+
+describe('NSU credit resolver', () => {
+  it('resolves labs, 498R and 499A/499B credits', () => {
+    expect(resolveNsuCredits('CSE 215L', 3)).toBe(1);
+    expect(resolveNsuCredits('CSE 225L', 3)).toBe(1);
+    expect(resolveNsuCredits('CSE 231L', 3)).toBe(1);
+    expect(resolveNsuCredits('EEE 141L')).toBe(1);
+    expect(resolveNsuCredits('CSE 498R', 3)).toBe(1);
+    expect(resolveNsuCredits('CSE 499A', 3)).toBe(1.5);
+    expect(resolveNsuCredits('CSE 499B', 3)).toBe(1.5);
+  });
+
+  it('keeps supplied credits for regular courses and defaults to 3.0', () => {
+    expect(resolveNsuCredits('CSE 327', 3)).toBe(3);
+    expect(resolveNsuCredits('CSE 327', 4)).toBe(4);
+    expect(resolveNsuCredits('CSE 327')).toBe(3);
+  });
+
+  it('withResolvedNsuCredits clones only when credits change', () => {
+    const regular = course({ code: 'CSE 327', credits: 3 });
+    expect(withResolvedNsuCredits(regular)).toBe(regular);
+
+    const lab = course({ code: 'CSE 215L', credits: 3 });
+    const resolved = withResolvedNsuCredits(lab);
+    expect(resolved).not.toBe(lab);
+    expect(resolved.credits).toBe(1);
   });
 });

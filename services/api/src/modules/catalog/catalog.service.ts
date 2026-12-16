@@ -1,6 +1,12 @@
 import { Course, Section, AcademicRecord, availableSeats } from '../../domain/types';
 import { evaluateSelection, RuleResult, PlacedCourse, isAddable } from '../../domain/advising';
-import { applyPrerequisiteChains, programByCode, resolveProgram } from '../../domain/nsu-programs';
+import {
+  applyPrerequisiteChains,
+  programByCode,
+  resolveNsuCredits,
+  resolveProgram,
+  withResolvedNsuCredits
+} from '../../domain/nsu-programs';
 import {
   CourseRepository,
   SectionRepository,
@@ -61,7 +67,7 @@ export class CatalogService {
       this.courses.listCourses(),
       this.sections.listSections(termCode ? { termCode } : undefined)
     ]);
-    const allCourses = applyPrerequisiteChains(rawCourses);
+    const allCourses = applyPrerequisiteChains(rawCourses).map(withResolvedNsuCredits);
 
     return allCourses.map((course) => ({
       course,
@@ -73,13 +79,14 @@ export class CatalogService {
   }
 
   async listAllCourses(): Promise<Course[]> {
-    return applyPrerequisiteChains(await this.courses.listCourses());
+    return applyPrerequisiteChains(await this.courses.listCourses()).map(withResolvedNsuCredits);
   }
 
   async getCourse(code: string, termCode?: string): Promise<CourseWithSections> {
     const found = await this.courses.findCourse(code);
     if (!found) throw new NotFoundError(`Course ${code} not found.`);
-    const [course] = applyPrerequisiteChains([found]);
+    const [chain] = applyPrerequisiteChains([found]);
+    const course = withResolvedNsuCredits(chain);
 
     const sections = await this.sections.listSections({
       courseCode: course.code,
@@ -116,7 +123,7 @@ export class CatalogService {
       return {
         ...toSectionView(section),
         courseTitle: course?.title ?? section.courseCode,
-        credits: course?.credits ?? 3,
+        credits: resolveNsuCredits(section.courseCode, course?.credits ?? 3),
         department: course?.department ?? 'ECE / CSE',
         prerequisiteCodes: course?.prerequisiteCodes ?? [],
         minCreditsRequired: course?.minCreditsRequired
@@ -196,11 +203,11 @@ export class AdvisingService {
     return record;
   }
 
-  /** Loads a course with the registry prerequisite chain merged in. */
+  /** Loads a course with the registry prerequisite chain and NSU credits applied. */
   private async findCourseWithChain(courseCode: string): Promise<Course | null> {
     const course = await this.courses.findCourse(courseCode);
     if (!course) return null;
-    return applyPrerequisiteChains([course])[0];
+    return withResolvedNsuCredits(applyPrerequisiteChains([course])[0]);
   }
 
   private async placePlan(sectionIds: readonly string[]): Promise<PlacedCourse[]> {

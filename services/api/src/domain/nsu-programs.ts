@@ -6,7 +6,8 @@ import { Course } from './types';
  * NSU mints student IDs per program: the last two digits of a 10-digit ID
  * identify the degree program. This module is the single source of truth for
  * that mapping, the degree credit requirement behind it, the Course Radar tab
- * the program belongs to, and the course-code prefixes that count as its core.
+ * the program belongs to, the course-code prefixes that count as its core,
+ * each program's curriculum pool, the university GED pool and NSU credit rules.
  */
 
 export interface NsuProgram {
@@ -22,6 +23,10 @@ export interface NsuProgram {
   corePrefixes: readonly string[];
   /** Two-digit NSU student-ID suffixes that resolve to this program. */
   idSuffixes: readonly string[];
+  /** Course-code prefixes that belong to the program curriculum (all levels). */
+  curriculumPrefixes?: readonly string[];
+  /** Exact course codes that belong to the program curriculum. */
+  curriculumCodes?: readonly string[];
 }
 
 export const GENERAL_UNDERGRADUATE_PROGRAM: NsuProgram = {
@@ -30,8 +35,48 @@ export const GENERAL_UNDERGRADUATE_PROGRAM: NsuProgram = {
   department: 'All',
   requiredCredits: 130,
   corePrefixes: [],
+  curriculumPrefixes: [],
+  curriculumCodes: [],
   idSuffixes: []
 };
+
+/** University-wide GED / general education pool accepted by every program. */
+export const NSU_GED_COURSE_CODES: readonly string[] = Object.freeze([
+  'ENG 102',
+  'ENG 103',
+  'ENG 111',
+  'BEN 205',
+  'HIS 101',
+  'HIS 102',
+  'HIS 103',
+  'POL 101',
+  'POL 104',
+  'ECO 101',
+  'ECO 104',
+  'SOC 101',
+  'ANT 101',
+  'PHI 101',
+  'PHI 104',
+  'ENV 203',
+  'GEO 205'
+]);
+
+const MATH_SCIENCE_CODES: readonly string[] = [
+  'MAT 116',
+  'MAT 120',
+  'MAT 130',
+  'MAT 250',
+  'MAT 350',
+  'MAT 361',
+  'PHY 107',
+  'PHY 107L',
+  'PHY 108',
+  'PHY 108L',
+  'CHE 101',
+  'CHE 101L',
+  'BIO 103',
+  'BIO 103L'
+];
 
 /**
  * Every mapped NSU undergraduate program.
@@ -47,6 +92,13 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'CSE',
     requiredCredits: 130,
     corePrefixes: ['CSE', 'MAT', 'PHY'],
+    curriculumPrefixes: ['CSE'],
+    curriculumCodes: [
+      'EEE 141',
+      'EEE 141L',
+      'EEE 452',
+      ...MATH_SCIENCE_CODES
+    ],
     idSuffixes: ['42']
   },
   {
@@ -55,6 +107,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'EEE/ECE',
     requiredCredits: 130,
     corePrefixes: ['EEE', 'ECE', 'ETE', 'MAT', 'PHY'],
+    curriculumPrefixes: ['EEE', 'ECE', 'ETE'],
+    curriculumCodes: ['CSE 115', 'CSE 115L', 'CSE 173', 'CSE 231', 'CSE 231L', ...MATH_SCIENCE_CODES],
     idSuffixes: ['43']
   },
   {
@@ -63,6 +117,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'EEE/ECE',
     requiredCredits: 149,
     corePrefixes: ['CEE', 'MAT', 'PHY'],
+    curriculumPrefixes: ['CEE'],
+    curriculumCodes: ['CSE 115', 'EEE 141', 'EEE 141L', ...MATH_SCIENCE_CODES],
     idSuffixes: ['25']
   },
   {
@@ -71,6 +127,19 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'EEE/ECE',
     requiredCredits: 170,
     corePrefixes: ['ARCH', 'MAT', 'PHY'],
+    curriculumPrefixes: ['ARC', 'ARCH'],
+    curriculumCodes: [
+      'MAT 116',
+      'MAT 120',
+      'MAT 130',
+      'MAT 250',
+      'PHY 107',
+      'PHY 107L',
+      'PHY 108',
+      'PHY 108L',
+      'CHE 101',
+      'CHE 101L'
+    ],
     idSuffixes: ['10']
   },
   {
@@ -79,6 +148,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'BBA',
     requiredCredits: 120,
     corePrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS'],
+    curriculumPrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS', 'INB', 'HRM', 'SCM'],
+    curriculumCodes: ['MAT 116', 'MAT 120'],
     idSuffixes: ['30']
   },
   {
@@ -87,6 +158,15 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'BBA',
     requiredCredits: 120,
     corePrefixes: ['ECO', 'FIN', 'MAT', 'BBA'],
+    curriculumPrefixes: ['ECO', 'FIN', 'BBA', 'BUS', 'MAT'],
+    curriculumCodes: [
+      'MAT 116',
+      'MAT 120',
+      'MAT 130',
+      'MAT 250',
+      'MAT 350',
+      'MAT 361'
+    ],
     idSuffixes: ['20']
   },
   {
@@ -95,6 +175,21 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'MAT/PHY/CHE',
     requiredCredits: 160,
     corePrefixes: ['PHR', 'CHE', 'BIO', 'MAT', 'PHY'],
+    curriculumPrefixes: ['PHR'],
+    curriculumCodes: [
+      ...MATH_SCIENCE_CODES,
+      'BIO 201',
+      'BIO 201L',
+      'BIO 202',
+      'BIO 202L',
+      'CHE 201',
+      'CHE 202',
+      'CHE 202L',
+      'CHE 203',
+      'CHE 203L',
+      'MIC 201',
+      'MIC 202'
+    ],
     idSuffixes: ['46']
   },
   {
@@ -103,6 +198,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'MAT/PHY/CHE',
     requiredCredits: 120,
     corePrefixes: ['BBT', 'BIO', 'CHE', 'MAT', 'PHY'],
+    curriculumPrefixes: ['BBT', 'BIO', 'MIC', 'CHE', 'MAT', 'PHY'],
+    curriculumCodes: [],
     idSuffixes: ['47']
   },
   {
@@ -111,6 +208,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'MAT/PHY/CHE',
     requiredCredits: 120,
     corePrefixes: ['MIC', 'BIO', 'CHE', 'MAT', 'PHY'],
+    curriculumPrefixes: ['MIC', 'BIO', 'BBT', 'CHE', 'MAT', 'PHY'],
+    curriculumCodes: [],
     idSuffixes: ['48']
   },
   {
@@ -119,6 +218,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'MAT/PHY/CHE',
     requiredCredits: 130,
     corePrefixes: ['ENV', 'CHE', 'BIO', 'MAT', 'PHY'],
+    curriculumPrefixes: ['ENV', 'BIO', 'CHE', 'MAT', 'PHY', 'CEE'],
+    curriculumCodes: [],
     idSuffixes: ['26']
   },
   {
@@ -127,6 +228,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'EEE/ECE',
     requiredCredits: 130,
     corePrefixes: ['ETM', 'ENV', 'MAT', 'PHY'],
+    curriculumPrefixes: ['ETM', 'ENV', 'CEE', 'BIO', 'CHE', 'MAT', 'PHY'],
+    curriculumCodes: [],
     idSuffixes: ['27']
   },
   {
@@ -135,6 +238,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'MAT/PHY/CHE',
     requiredCredits: 130,
     corePrefixes: ['PBH', 'BIO', 'ENV', 'MAT', 'PHY'],
+    curriculumPrefixes: ['PBH', 'BIO', 'MIC', 'ENV', 'CHE', 'MAT', 'PHY'],
+    curriculumCodes: [],
     idSuffixes: ['18']
   },
   {
@@ -143,6 +248,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'ENG/GED',
     requiredCredits: 123,
     corePrefixes: ['ENG', 'BEN'],
+    curriculumPrefixes: ['ENG', 'BEN'],
+    curriculumCodes: [],
     idSuffixes: ['15']
   },
   {
@@ -151,6 +258,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'ENG/GED',
     requiredCredits: 130,
     corePrefixes: ['LAW'],
+    curriculumPrefixes: ['LAW', 'LLB'],
+    curriculumCodes: [],
     idSuffixes: ['11']
   },
   {
@@ -159,6 +268,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'ENG/GED',
     requiredCredits: 129,
     corePrefixes: ['MCJ', 'JMC', 'ENG'],
+    curriculumPrefixes: ['MCJ', 'JMC', 'ENG', 'BEN'],
+    curriculumCodes: [],
     idSuffixes: ['12']
   },
   {
@@ -167,6 +278,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'ENG/GED',
     requiredCredits: 128,
     corePrefixes: ['ANT', 'SOC', 'ENG'],
+    curriculumPrefixes: ['ANT', 'SOC', 'PSY'],
+    curriculumCodes: [],
     idSuffixes: ['13']
   },
   {
@@ -175,6 +288,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'ENG/GED',
     requiredCredits: 122,
     corePrefixes: ['SOC', 'ANT', 'ENG'],
+    curriculumPrefixes: ['SOC', 'ANT', 'PSY'],
+    curriculumCodes: [],
     idSuffixes: ['14']
   },
   {
@@ -183,6 +298,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     department: 'ENG/GED',
     requiredCredits: 120,
     corePrefixes: ['HIS', 'POL', 'PHI', 'ENG'],
+    curriculumPrefixes: ['HIS', 'POL', 'PHI'],
+    curriculumCodes: [],
     idSuffixes: ['16']
   }
 ];
@@ -197,10 +314,13 @@ const PROGRAM_BY_SUFFIX: Readonly<Record<string, NsuProgram>> = Object.freeze(
 );
 
 const PROGRAM_BY_CODE: Readonly<Record<string, NsuProgram>> = Object.freeze(
-  NSU_PROGRAMS.reduce<Record<string, NsuProgram>>((acc, program) => {
-    acc[program.code.toUpperCase()] = program;
-    return acc;
-  }, {})
+  NSU_PROGRAMS.reduce<Record<string, NsuProgram>>(
+    (acc, program) => {
+      acc[program.code.toUpperCase()] = program;
+      return acc;
+    },
+    { GEN: GENERAL_UNDERGRADUATE_PROGRAM }
+  )
 );
 
 /** Looks a program up by its badge code (e.g. persisted `CSE`), else null. */
@@ -231,6 +351,87 @@ export function resolveProgram(studentId: string | null | undefined): NsuProgram
 /** `CSE • 130 Cr` — the badge shown in the sidebar and clearance card. */
 export function programBadge(program: NsuProgram): string {
   return `${program.code} • ${program.requiredCredits} Cr`;
+}
+
+/** Canonicalises a course code (`cse327` / `CSE-327` -> `CSE 327`). */
+function normalizeCourseCode(code: string): string {
+  const primary = String(code ?? '').split('/')[0] ?? '';
+  const compact = primary.trim().toUpperCase().replace(/[-\s]+/g, ' ');
+  const match = compact.match(/^([A-Z]{2,4})\s*(\d{3,4}[A-Z]?)$/);
+  return match ? `${match[1]} ${match[2]}` : compact;
+}
+
+/** True for undergraduate course numbers (below the 500-level graduate band). */
+export function isUndergraduateCourseCode(courseCode: string): boolean {
+  const code = normalizeCourseCode(courseCode);
+  const match = code.match(/^[A-Z]{2,4}\s+(\d{3,4})/);
+  if (!match) return true;
+  return Number(match[1]) < 500;
+}
+
+const GED_CODE_SET: ReadonlySet<string> = new Set(
+  NSU_GED_COURSE_CODES.map((code) => code.toUpperCase())
+);
+
+/** True when the course is part of the university-wide NSU GED pool. */
+export function isNsuGedCourse(courseCode: string): boolean {
+  return GED_CODE_SET.has(normalizeCourseCode(courseCode));
+}
+
+function prefixMatches(courseCode: string, prefix: string): boolean {
+  const normalizedPrefix = prefix.trim().toUpperCase();
+  return normalizedPrefix.length > 0 && courseCode.startsWith(`${normalizedPrefix} `);
+}
+
+/**
+ * True when a course belongs to the student's NSU program curriculum or the
+ * university GED pool. Graduate (500+) courses are always excluded for
+ * undergraduate degree planning.
+ */
+export function isCourseInProgramCurriculum(
+  courseCode: string,
+  program: Pick<NsuProgram, 'code' | 'corePrefixes' | 'curriculumPrefixes' | 'curriculumCodes'>
+): boolean {
+  const code = normalizeCourseCode(courseCode);
+  if (!isUndergraduateCourseCode(code)) return false;
+  if (GED_CODE_SET.has(code)) return true;
+  if (program.code.toUpperCase() === 'GEN') return true;
+
+  const exactCodes = program.curriculumCodes ?? [];
+  if (exactCodes.some((entry) => normalizeCourseCode(entry) === code)) return true;
+
+  const prefixes =
+    program.curriculumPrefixes && program.curriculumPrefixes.length > 0
+      ? program.curriculumPrefixes
+      : program.corePrefixes;
+  return prefixes.some((prefix) => prefixMatches(code, prefix));
+}
+
+/**
+ * NSU credit resolver.
+ *
+ * RDS4 exports do not carry reliable credit values, so NSU rules are applied
+ * centrally:
+ *  - Labs (course code ending in `L`) are 1.0 Cr.
+ *  - Research/project `498R` is 1.0 Cr.
+ *  - Thesis `499A` / `499B` are 1.5 Cr each.
+ *  - Everything else keeps its supplied credits (defaulting to 3.0 Cr).
+ */
+export function resolveNsuCredits(courseCode: string, rawCredits?: number): number {
+  const code = normalizeCourseCode(courseCode);
+  if (code.endsWith('498R')) return 1;
+  if (/499[AB]$/.test(code)) return 1.5;
+  if (code.endsWith('L')) return 1;
+  const credits = Number(rawCredits);
+  return Number.isFinite(credits) && credits > 0 ? credits : 3;
+}
+
+/** Returns a course copy carrying the resolved NSU credits when they differ. */
+export function withResolvedNsuCredits<T extends { code: string; credits: number }>(
+  course: T
+): T {
+  const credits = resolveNsuCredits(course.code, course.credits);
+  return credits === course.credits ? course : { ...course, credits };
 }
 
 /**

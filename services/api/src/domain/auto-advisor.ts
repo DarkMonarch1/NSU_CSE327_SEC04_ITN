@@ -8,6 +8,12 @@ import {
 import { findClashes, ScheduledSection, TimePolicy } from './schedule';
 import { isPassingGrade } from './advising';
 import { totalCredits } from './advising';
+import {
+  isCourseInProgramCurriculum,
+  resolveNsuCredits,
+  resolveProgram,
+  NsuProgram
+} from './nsu-programs';
 
 export type AlgorithmName = 'milestone-first' | 'minimize-gaps';
 
@@ -76,7 +82,7 @@ function matchesDays(section: Section, days: AutoAdvisorPreferences['preferredDa
   const dayMap: Record<string, string[]> = {
     ST: ['Sun', 'Tue'],
     MW: ['Mon', 'Wed'],
-    RA: ['Thu']
+    RA: ['Thu', 'Sat']
   };
   const expected = dayMap[days];
   if (!expected) return true;
@@ -393,18 +399,39 @@ function minimizeGaps(
 /**
  * Run both auto-advisor algorithms and return side-by-side plans.
  *
- * `priorityPrefixes` are the course-code prefixes of the student's detected
- * NSU program; milestone-first always places those core courses first.
+ * Both algorithms are strictly scoped to the student's NSU program curriculum
+ * plus the university GED pool (graduate 500+ courses are never recommended),
+ * and every course carries its resolved NSU credit value (labs 1.0 Cr,
+ * 498R 1.0 Cr, 499A/499B 1.5 Cr).
  */
 export function generateSchedules(
   eligible: { section: Section; course: Course }[],
   record: AcademicRecord,
   allCourses: Course[],
   prefs: AutoAdvisorPreferences,
-  priorityPrefixes: readonly string[] = []
+  program?: NsuProgram | null
 ): GeneratedPlan[] {
+  const resolvedProgram = program ?? resolveProgram(record.studentId);
+
+  const scopedCourses = allCourses
+    .filter((course) => isCourseInProgramCurriculum(course.code, resolvedProgram))
+    .map((course) => ({
+      ...course,
+      credits: resolveNsuCredits(course.code, course.credits)
+    }));
+
+  const scopedEligible = eligible
+    .filter(({ course }) => isCourseInProgramCurriculum(course.code, resolvedProgram))
+    .map(({ section, course }) => ({
+      section,
+      course: {
+        ...course,
+        credits: resolveNsuCredits(course.code, course.credits)
+      }
+    }));
+
   return [
-    milestoneFirst(eligible, record, allCourses, prefs, priorityPrefixes),
-    minimizeGaps(eligible, record, allCourses, prefs)
+    milestoneFirst(scopedEligible, record, scopedCourses, prefs, resolvedProgram.corePrefixes),
+    minimizeGaps(scopedEligible, record, scopedCourses, prefs)
   ];
 }

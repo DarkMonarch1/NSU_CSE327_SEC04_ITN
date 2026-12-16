@@ -71,7 +71,7 @@ export const SEED_COURSES: readonly Course[] = [
   {
     code: 'CSE 498R',
     title: 'Special Research / Project',
-    credits: 3,
+    credits: 1,
     department: 'ECE / CSE',
     prerequisiteCodes: []
   }
