@@ -54,6 +54,9 @@ Thumbs.db
 *.sln
 *.sw?
 
+# AI
+AGENTS.md
+
 # Testing and coverage
 coverage/
 .nyc_output/

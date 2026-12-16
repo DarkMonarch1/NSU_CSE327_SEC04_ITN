@@ -41,40 +41,48 @@ export default function StudentSchedulePage() {
     }
   };
 
-  // Days list
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+  // Days list (Full 7-day NSU schedule including Friday & Saturday labs)
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-  // Time slots grid definition
+  // Time slots grid definition (continuous NSU class slots without recess break row)
   const slots = [
-    { label: '08:00 AM - 09:30 AM', id: '08:00 AM - 09:30 AM' },
-    { label: '09:40 AM - 11:10 AM', id: '09:40 AM - 11:10 AM' },
-    { label: '11:20 AM - 12:50 PM', id: '11:20 AM - 12:50 PM' },
-    { label: '12:50 PM - 01:20 PM', id: 'recess', isRecess: true },
-    { label: '01:20 PM - 02:50 PM', id: '01:20 PM - 02:50 PM' },
-    { label: '02:40 PM - 04:10 PM', id: '02:40 PM - 04:10 PM' },
-    { label: '04:20 PM - 05:50 PM', id: '04:20 PM - 05:50 PM' }
+    { label: '08:00 AM - 09:30 AM', id: '08:00 AM - 09:30 AM', aliases: ['08:00 AM - 09:30 AM'] },
+    { label: '09:40 AM - 11:10 AM', id: '09:40 AM - 11:10 AM', aliases: ['09:40 AM - 11:10 AM'] },
+    { label: '11:20 AM - 12:50 PM', id: '11:20 AM - 12:50 PM', aliases: ['11:20 AM - 12:50 PM'] },
+    {
+      label: '01:00 PM - 02:30 PM',
+      id: '01:00 PM - 02:30 PM',
+      aliases: ['01:00 PM - 02:30 PM', '01:20 PM - 02:50 PM']
+    },
+    { label: '02:40 PM - 04:10 PM', id: '02:40 PM - 04:10 PM', aliases: ['02:40 PM - 04:10 PM'] },
+    { label: '04:20 PM - 05:50 PM', id: '04:20 PM - 05:50 PM', aliases: ['04:20 PM - 05:50 PM'] }
   ];
 
   // Helper to match section with day and time slot
-  const getSectionForSlot = (day: string, slotId: string): CourseSection | undefined => {
+  const getSectionForSlot = (day: string, slotAliases: string[]): CourseSection | undefined => {
     const dayCharMap: Record<string, string> = {
       Sunday: 'S',
       Monday: 'M',
       Tuesday: 'T',
       Wednesday: 'W',
-      Thursday: 'R'
+      Thursday: 'R',
+      Friday: 'F',
+      Saturday: 'A'
     };
     const char = dayCharMap[day] ?? '';
 
     return stagedSections.find((sec) => {
-      if (sec.days === 'Thu' || sec.isLab) {
-        if (day === 'Thursday' && (slotId === '09:40 AM - 11:10 AM' || slotId === '11:20 AM - 12:50 PM')) {
+      if (sec.days === 'Thu' || (sec.isLab && String(sec.days).toUpperCase().includes('THU'))) {
+        if (
+          day === 'Thursday' &&
+          (slotAliases.includes('09:40 AM - 11:10 AM') || slotAliases.includes('11:20 AM - 12:50 PM'))
+        ) {
           return true;
         }
       }
       const d = String(sec.days).toUpperCase();
       if (char && d.includes(char)) {
-        return sec.timeSlot === slotId;
+        return slotAliases.includes(sec.timeSlot);
       }
       return false;
     });
@@ -122,11 +130,11 @@ export default function StudentSchedulePage() {
                   Weekly Timetable Planner
                 </h1>
                 <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  Spring 2025
+                  Spring 2027 (Term 271)
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Five-Day Schedule Grid &bull; Conflict-free optimization engine
+                Seven-Day Schedule Grid (Sun&ndash;Sat) &bull; Conflict-free optimization engine
               </p>
             </div>
 
@@ -189,10 +197,10 @@ export default function StudentSchedulePage() {
             </div>
           </div>
 
-          {/* Full 5-Day Weekly Timetable Grid */}
+          {/* Full 7-Day Weekly Timetable Grid */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left min-w-[760px]">
+              <table className="w-full border-collapse text-left min-w-[980px]">
                 <thead>
                   <tr className="bg-slate-100/80 text-slate-700 text-xs font-bold uppercase tracking-wider border-b border-slate-200">
                     <th className="py-3 px-4 w-32 border-r border-slate-200 text-slate-500 font-mono text-[11px]">
@@ -206,25 +214,7 @@ export default function StudentSchedulePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-xs">
-                  {slots.map((slot) => {
-                    // Render Recess Row
-                    if (slot.isRecess) {
-                      return (
-                        <tr key={slot.id} className="bg-amber-50/70 border-y border-amber-200">
-                          <td className="py-2.5 px-4 font-mono font-semibold text-[11px] text-amber-800 border-r border-amber-200">
-                            {slot.label}
-                          </td>
-                          <td
-                            colSpan={5}
-                            className="py-2.5 px-4 text-center text-xs font-bold tracking-wide text-amber-900 uppercase"
-                          >
-                            &bull;&bull;&bull; CAMPUS LUNCH &amp; ZUHR PRAYER RECESS (30 MINUTES NO CONFLICTS) &bull;&bull;&bull;
-                          </td>
-                        </tr>
-                      );
-                    }
-
-                    return (
+                  {slots.map((slot) => (
                       <tr key={slot.id} className="hover:bg-slate-50/50 transition-colors">
                         {/* Time Slot Label */}
                         <td className="py-3.5 px-4 font-mono font-medium text-[11px] text-slate-500 border-r border-slate-200 whitespace-nowrap bg-slate-50/30">
@@ -233,7 +223,7 @@ export default function StudentSchedulePage() {
 
                         {/* Day Columns */}
                         {days.map((day) => {
-                          const sec = getSectionForSlot(day, slot.id);
+                          const sec = getSectionForSlot(day, slot.aliases);
 
                           return (
                             <td
@@ -274,8 +264,7 @@ export default function StudentSchedulePage() {
                           );
                         })}
                       </tr>
-                    );
-                  })}
+                  ))}
                 </tbody>
               </table>
             </div>

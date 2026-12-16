@@ -113,7 +113,8 @@ export class AuthService {
     const email = assertNsuEmail(rawEmail);
     const code = generateOtp();
     const now = this.clock();
-    const expiresAt = new Date(now.getTime() + this.config.otpTtlMs);
+    const ttlMs = this.config?.otpTtlMs ?? DEFAULT_AUTH_CONFIG.otpTtlMs;
+    const expiresAt = new Date(now.getTime() + ttlMs);
     const requestId = randomBytes(16).toString('hex');
 
     const challenge: OtpChallenge = {

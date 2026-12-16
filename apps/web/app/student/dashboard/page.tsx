@@ -57,6 +57,7 @@ export default function StudentDashboardPage() {
     clashes,
     stageSection,
     unstageSection,
+    registerPlan,
     advisingBanner,
     clearAdvisingBanner,
     catalogRevision,
@@ -203,14 +204,20 @@ export default function StudentDashboardPage() {
   const handleAutoExecute = async (plan: any) => {
     if (!session?.token) return;
 
-    const sectionIds = plan.sections.map((s: any) => s.id);
+    const courseByCode = new Map<string, any>();
+    for (const course of plan.courses ?? []) {
+      courseByCode.set(course.code, course);
+    }
+    const planSections = (plan.sections ?? []).map((section: any) =>
+      toCourseSection(section, courseByCode.get(section.courseCode))
+    );
+
     setExecutingPlan(plan.algorithm);
     try {
-      await api.register(session.studentId, '271', sectionIds, session.token);
-      // Refresh will happen via SSE or manual refresh
-      setShowComparisonModal(null);
-    } catch (err) {
-      console.error('Failed to execute plan:', err);
+      // registerPlan stages the plan, persists it, opens the receipt modal and
+      // bumps catalogRevision so the seat radar refetches immediately.
+      const receipt = await registerPlan(planSections);
+      if (receipt) setShowComparisonModal(null);
     } finally {
       setExecutingPlan(null);
     }
@@ -234,6 +241,10 @@ export default function StudentDashboardPage() {
     const planDesc = isMilestone 
       ? 'Prioritizes core courses that unlock the deepest prerequisite chains'
       : 'Optimizes for tightest back-to-back timetable with minimum idle gaps';
+    const courseCreditsMap = new Map<string, number>();
+    for (const c of plan.courses ?? []) {
+      courseCreditsMap.set(c.code, c.credits);
+    }
 
     return (
       <div key={index} className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col">
@@ -274,7 +285,9 @@ export default function StudentDashboardPage() {
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 font-mono text-slate-600">Sec {sec.sectionNo}</span>
-                      <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">{sec.credits?.toFixed(1) ?? '3.0'} Cr</span>
+                      <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">
+                        {(courseCreditsMap.get(sec.courseCode) ?? sec.credits ?? 3).toFixed(1)} Cr
+                      </span>
                     </div>
                     <span className="text-[10px] font-mono text-slate-500">
                       {sec.meetings?.[0] ? formatTimeRange(sec.meetings[0].startMinutes, sec.meetings[0].endMinutes) : 'TBA'}
@@ -645,7 +658,7 @@ export default function StudentDashboardPage() {
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <div>
                       <h2 className="font-bold text-sm text-slate-900 tracking-tight">My Selection</h2>
-                      <p className="text-[11px] text-slate-500">Spring 2025 Draft Plan</p>
+                      <p className="text-[11px] text-slate-500">Spring 2027 (Term 271)</p>
                     </div>
                     {clashes.length > 0 ? (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1 animate-pulse">

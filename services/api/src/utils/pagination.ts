@@ -78,15 +78,25 @@ export function paginate<T>(items: T[], params: PaginationParams): PaginationRes
       'English & Mod. Lang': ['ENG', 'BEN', 'HIS', 'PHI', 'POL', 'SOC']
     };
 
-    const deptPrefixes = deptMap[department] || [department];
-    if (deptPrefixes.length > 0) {
+    const mappedPrefixes = deptMap[department];
+    if (mappedPrefixes && mappedPrefixes.length > 0) {
+      // Match strictly by course code prefix so shared RDS4 department labels (e.g. 'ECE / CSE') never leak unrelated courses like ACT 201 into CSE
       filtered = filtered.filter((item) => {
         const entry = item as any;
-        const code = String(entry.courseCode || entry.course?.code || entry.code || '').toUpperCase();
+        const code = String(entry.courseCode || entry.course?.code || entry.code || '')
+          .trim()
+          .toUpperCase();
+        return mappedPrefixes.some((prefix) => code.startsWith(prefix.toUpperCase()));
+      });
+    } else if (department.length > 0) {
+      const needle = department.toUpperCase();
+      filtered = filtered.filter((item) => {
+        const entry = item as any;
+        const code = String(entry.courseCode || entry.course?.code || entry.code || '')
+          .trim()
+          .toUpperCase();
         const dept = String(entry.department || entry.courseDepartment || entry.course?.department || '').toUpperCase();
-        return deptPrefixes.some(
-          (prefix) => code.startsWith(prefix.toUpperCase()) || dept.includes(prefix.toUpperCase())
-        );
+        return code.startsWith(needle) || dept.includes(needle);
       });
     }
   }

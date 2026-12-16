@@ -10,9 +10,14 @@ import {
   InMemoryAuthChallengeRepository,
   InMemoryAuthSessionRepository
 } from '../../adapters/auth-in-memory';
-import { ValidationError } from '../../ports';
+import { ValidationError, StudentRepository } from '../../ports';
 
 const NOW = new Date('2026-12-14T12:00:00.000Z');
+
+const mockStudents: StudentRepository = {
+  findAcademicRecord: async () => null,
+  upsertAcademicRecord: async () => {}
+};
 
 const buildService = (exposeDemoCode = true) => {
   const sender = new MockOtpSender();
@@ -22,6 +27,7 @@ const buildService = (exposeDemoCode = true) => {
     sender,
     challenges,
     sessions,
+    mockStudents,
     () => NOW,
     undefined,
     exposeDemoCode

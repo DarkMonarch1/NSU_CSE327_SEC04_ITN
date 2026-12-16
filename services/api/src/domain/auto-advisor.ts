@@ -136,19 +136,26 @@ function computeIdleGapMinutes(sections: Section[]): number {
   }
 
   let totalIdle = 0;
-  for (const daySections of Object.values(byDay)) {
-    daySections.sort((a, b) => {
-      const aStart = Math.min(...a.meetings.filter((m) => m.days.some((d) => byDayKeys(daySections, d))).map((m) => m.startMinutes));
-      const bStart = Math.min(...b.meetings.filter((m) => m.days.some((d) => byDayKeys(daySections, d))).map((m) => m.startMinutes));
-      return aStart - bStart;
-    });
+  for (const [day, daySections] of Object.entries(byDay)) {
+    const startForDay = (section: Section) => {
+      const times = section.meetings
+        .filter((m) => m.days.includes(day as any))
+        .map((m) => m.startMinutes);
+      return times.length > 0 ? Math.min(...times) : Infinity;
+    };
+    const endForDay = (section: Section) => {
+      const times = section.meetings
+        .filter((m) => m.days.includes(day as any))
+        .map((m) => m.endMinutes);
+      return times.length > 0 ? Math.max(...times) : 0;
+    };
+
+    daySections.sort((a, b) => startForDay(a) - startForDay(b));
 
     for (let i = 1; i < daySections.length; i += 1) {
-      const prev = daySections[i - 1];
-      const curr = daySections[i];
-      const prevEnd = Math.max(...prev.meetings.map((m) => m.endMinutes));
-      const currStart = Math.min(...curr.meetings.map((m) => m.startMinutes));
-      if (currStart > prevEnd) {
+      const prevEnd = endForDay(daySections[i - 1]);
+      const currStart = startForDay(daySections[i]);
+      if (currStart > prevEnd && currStart < Infinity) {
         totalIdle += currStart - prevEnd;
       }
     }
@@ -157,25 +164,37 @@ function computeIdleGapMinutes(sections: Section[]): number {
   return totalIdle;
 }
 
-function byDayKeys(sections: Section[], day: string): boolean {
-  return sections.some((s) => s.meetings.some((m) => m.days.includes(day as any)));
-}
-
-/** Compute downstream courses unlocked by completing the given course codes. */
+/**
+ * Compute downstream courses that become newly unlocked specifically because
+ * at least one course in `plannedCodes` is in their explicit `prerequisiteCodes`.
+ */
 function computeUnlockedCourses(
-  completed: Set<string>,
+  passed: Set<string>,
+  plannedCodes: Set<string>,
   allCourses: Course[]
 ): string[] {
+  if (plannedCodes.size === 0) return [];
+
+  const completedAfterPlan = new Set<string>([...passed, ...plannedCodes]);
   const unlocked = new Set<string>();
+
   for (const course of allCourses) {
-    if (completed.has(course.code)) continue;
-    const missing = course.prerequisiteCodes.filter(
-      (p) => !completed.has(p.trim().toUpperCase())
-    );
-    if (missing.length === 0) {
+    const normalizedCode = course.code.trim().toUpperCase();
+    if (completedAfterPlan.has(normalizedCode)) continue;
+    if (!course.prerequisiteCodes || course.prerequisiteCodes.length === 0) continue;
+
+    const prereqs = course.prerequisiteCodes.map((p) => p.trim().toUpperCase()).filter(Boolean);
+    if (prereqs.length === 0) continue;
+
+    const touchesPlan = prereqs.some((p) => plannedCodes.has(p));
+    if (!touchesPlan) continue;
+
+    const allSatisfied = prereqs.every((p) => completedAfterPlan.has(p));
+    if (allSatisfied) {
       unlocked.add(course.code);
     }
   }
+
   return Array.from(unlocked).sort();
 }
 
@@ -197,19 +216,19 @@ function milestoneFirst(
       .map((c) => c.code.trim().toUpperCase())
   );
 
-  // Compute how many downstream courses each eligible course unlocks
+  // Compute how many downstream courses each eligible course directly unlocks
   const unlockCount = new Map<string, number>();
   for (const { course } of eligible) {
-    const newlyCompleted = new Set(passed);
-    newlyCompleted.add(course.code.trim().toUpperCase());
-    const unlocked = computeUnlockedCourses(newlyCompleted, allCourses);
-    unlockCount.set(course.code, unlocked.length);
+    const codeUpper = course.code.trim().toUpperCase();
+    if (unlockCount.has(codeUpper)) continue;
+    const unlocked = computeUnlockedCourses(passed, new Set([codeUpper]), allCourses);
+    unlockCount.set(codeUpper, unlocked.length);
   }
 
   // Sort by: unlock count (desc), then preference score (desc)
   const sorted = [...eligible].sort((a, b) => {
-    const aUnlocks = unlockCount.get(a.course.code) ?? 0;
-    const bUnlocks = unlockCount.get(b.course.code) ?? 0;
+    const aUnlocks = unlockCount.get(a.course.code.trim().toUpperCase()) ?? 0;
+    const bUnlocks = unlockCount.get(b.course.code.trim().toUpperCase()) ?? 0;
     if (bUnlocks !== aUnlocks) return bUnlocks - aUnlocks;
     return (
       preferenceScoreForSection(b.section, prefs) -
@@ -219,9 +238,13 @@ function milestoneFirst(
 
   const placed: { section: Section; course: Course }[] = [];
   const placedIds = new Set<string>();
+  const selectedCourseCodes = new Set<string>();
   const targetCredits = Math.min(prefs.targetCredits, 15);
 
   for (const candidate of sorted) {
+    const courseUpper = candidate.course.code.trim().toUpperCase();
+    if (passed.has(courseUpper)) continue;
+    if (selectedCourseCodes.has(courseUpper)) continue;
     if (placedIds.has(candidate.section.id)) continue;
     if (totalCredits(placed.map(p => ({ section: p.section, credits: p.course.credits }))) + candidate.course.credits > targetCredits) continue;
 
@@ -234,6 +257,7 @@ function milestoneFirst(
 
     placed.push(candidate);
     placedIds.add(candidate.section.id);
+    selectedCourseCodes.add(courseUpper);
   }
 
   const sections = placed.map((p) => p.section);
@@ -246,9 +270,7 @@ function milestoneFirst(
     placed.reduce((sum, p) => sum + preferenceScoreForSection(p.section, prefs), 0) /
       Math.max(placed.length, 1)
   );
-  const newlyCompleted = new Set(passed);
-  for (const c of courses) newlyCompleted.add(c.code.trim().toUpperCase());
-  const unlocked = computeUnlockedCourses(newlyCompleted, allCourses);
+  const unlocked = computeUnlockedCourses(passed, selectedCourseCodes, allCourses);
 
   return {
     algorithm: 'milestone-first',
@@ -281,42 +303,55 @@ function minimizeGaps(
       .map((c) => c.code.trim().toUpperCase())
   );
 
-  // Sort by: preference score (desc), then credits (asc) to pack tightly
+  // Sort by: preference score (desc), then credits (desc) to prefer full 3-cr core courses first
   const sorted = [...eligible].sort((a, b) => {
     const aScore = preferenceScoreForSection(a.section, prefs);
     const bScore = preferenceScoreForSection(b.section, prefs);
     if (bScore !== aScore) return bScore - aScore;
-    return a.course.credits - b.course.credits;
+    return b.course.credits - a.course.credits;
   });
 
   const placed: { section: Section; course: Course }[] = [];
+  const selectedCourseCodes = new Set<string>();
   const targetCredits = Math.min(prefs.targetCredits, 15);
 
-  // Greedy: try adding sections that minimize idle gaps
-  for (const candidate of sorted) {
-    if (
-      totalCredits(
-        placed.map((p) => ({ section: p.section, credits: p.course.credits }))
-      ) + candidate.course.credits >
-      targetCredits
-    ) {
-      continue;
-    }
-
-    const trial = [...placed, candidate];
-    const clashes = findClashes(
-      trial.map((p) => toScheduled(p.section)),
-      { minTransitionMinutes: 0 }
+  // Greedy: repeatedly pick the non-clashing candidate (unique courseCode) that adds minimal idle gap
+  while (true) {
+    const currentCredits = totalCredits(
+      placed.map((p) => ({ section: p.section, credits: p.course.credits }))
     );
-    if (clashes.length > 0) continue;
-
-    // Check if adding this section reduces or maintains idle gaps
     const currentIdle = computeIdleGapMinutes(placed.map((p) => p.section));
-    const trialIdle = computeIdleGapMinutes(trial.map((p) => p.section));
-    if (trialIdle <= currentIdle + 60) {
-      // Allow up to 60 min increase per section added
-      placed.push(candidate);
+
+    let bestCandidate: { section: Section; course: Course } | null = null;
+    let bestScore = -Infinity;
+
+    for (const candidate of sorted) {
+      const courseUpper = candidate.course.code.trim().toUpperCase();
+      if (passed.has(courseUpper)) continue;
+      if (selectedCourseCodes.has(courseUpper)) continue;
+      if (currentCredits + candidate.course.credits > targetCredits) continue;
+
+      const trial = [...placed, candidate];
+      const clashes = findClashes(
+        trial.map((p) => toScheduled(p.section)),
+        { minTransitionMinutes: 0 }
+      );
+      if (clashes.length > 0) continue;
+
+      const trialIdle = computeIdleGapMinutes(trial.map((p) => p.section));
+      const gapPenalty = trialIdle - currentIdle;
+      const pref = preferenceScoreForSection(candidate.section, prefs);
+      // Lower gap increase and higher preference win
+      const score = pref * 2 - gapPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCandidate = candidate;
+      }
     }
+
+    if (!bestCandidate) break;
+    placed.push(bestCandidate);
+    selectedCourseCodes.add(bestCandidate.course.code.trim().toUpperCase());
   }
 
   const sections = placed.map((p) => p.section);
@@ -329,9 +364,7 @@ function minimizeGaps(
     placed.reduce((sum, p) => sum + preferenceScoreForSection(p.section, prefs), 0) /
       Math.max(placed.length, 1)
   );
-  const newlyCompleted = new Set(passed);
-  for (const c of courses) newlyCompleted.add(c.code.trim().toUpperCase());
-  const unlocked = computeUnlockedCourses(newlyCompleted, allCourses);
+  const unlocked = computeUnlockedCourses(passed, selectedCourseCodes, allCourses);
 
   return {
     algorithm: 'minimize-gaps',

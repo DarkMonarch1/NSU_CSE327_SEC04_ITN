@@ -147,7 +147,7 @@ export default function CompletedCoursesPage() {
     setCompletedCourses(prev => [...prev, {
       code: section.courseCode,
       grade: selectedGrade,
-      credits: section.credits
+      credits: Number(section.credits ?? 3)
     }]);
   };
 
@@ -180,7 +180,7 @@ export default function CompletedCoursesPage() {
   };
 
   // Calculate totals
-  const totalCompletedCredits = completedCourses.reduce((sum, c) => sum + c.credits, 0);
+  const totalCompletedCredits = completedCourses.reduce((sum, c) => sum + Number(c.credits ?? 3), 0);
   const totalCredits = student.creditsTotal;
   const firstName = student.name.split(' ')[0] || 'Student';
 
@@ -289,7 +289,7 @@ export default function CompletedCoursesPage() {
                     <div className="flex items-center gap-2">
                       <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
                       <h2 className="font-bold text-sm text-slate-900 tracking-tight">
-                        NSU Catalog \u2022 Term 271
+                        NSU Catalog &bull; Term 271
                       </h2>
                     </div>
                     <div className="flex items-center gap-3">
@@ -423,9 +423,8 @@ export default function CompletedCoursesPage() {
                                       </select>
                                       <button
                                         type="button"
-                                        disabled={isFull}
                                         onClick={() => handleAddCourse(sec)}
-                                        className="px-3 py-1.5 rounded-lg bg-nsu-navy hover:bg-nsu-teal disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1 cursor-pointer"
+                                        className="px-3 py-1.5 rounded-lg bg-nsu-navy hover:bg-nsu-teal text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1 cursor-pointer"
                                       >
                                         <Plus className="w-3.5 h-3.5" />
                                         <span>Add</span>
@@ -477,7 +476,7 @@ export default function CompletedCoursesPage() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-bold text-sm text-slate-900 tracking-tight">Your Transcript</h3>
                     <span className="text-xs font-mono text-slate-500 tabular-nums">
-                      {completedCourses.length} courses \u2022 {completedCourses.reduce((sum, c) => sum + c.credits, 0)} Cr
+                      {completedCourses.length} courses &bull; {totalCompletedCredits.toFixed(1)} Cr
                     </span>
                   </div>
 
@@ -499,7 +498,7 @@ export default function CompletedCoursesPage() {
                             <div className="flex items-center gap-2">
                               <span className="font-bold text-xs text-slate-900 truncate">{course.code}</span>
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 font-mono text-slate-600">
-                                {course.credits.toFixed(1)} Cr
+                                {Number(course.credits ?? 3).toFixed(1)} Cr
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500">Grade: {course.grade}</div>
@@ -533,19 +532,19 @@ export default function CompletedCoursesPage() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Total Completed Credits</span>
                       <span className="font-bold text-slate-800 tabular-nums">
-                        {completedCourses.reduce((sum, c) => sum + c.credits, 0).toFixed(1)}
+                        {totalCompletedCredits.toFixed(1)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Degree Progress</span>
                       <span className="font-bold text-slate-800 tabular-nums">
-                        {(completedCourses.reduce((sum, c) => sum + c.credits, 0) / totalCredits * 100).toFixed(1)}%
+                        {(totalCompletedCredits / totalCredits * 100).toFixed(1)}%
                       </span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                       <div
                         className="bg-indigo-600 h-2 rounded-full"
-                        style={{ width: `${Math.min(100, completedCourses.reduce((sum, c) => sum + c.credits, 0) / totalCredits * 100)}%` }}
+                        style={{ width: `${Math.min(100, totalCompletedCredits / totalCredits * 100)}%` }}
                       ></div>
                     </div>
                   </div>
@@ -557,7 +556,7 @@ export default function CompletedCoursesPage() {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <span className="text-xs text-slate-500">Completed Credits</span>
-                      <span className="font-bold text-slate-800 tabular-nums">{completedCourses.reduce((sum, c) => sum + c.credits, 0).toFixed(1)}</span>
+                      <span className="font-bold text-slate-800 tabular-nums">{totalCompletedCredits.toFixed(1)}</span>
                     </div>
                     <div>
                       <span className="text-xs text-slate-500">Target Credits</span>
@@ -568,16 +567,16 @@ export default function CompletedCoursesPage() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Progress</span>
                       <span className="font-bold text-slate-800 tabular-nums">
-                        {(completedCourses.reduce((sum, c) => sum + c.credits, 0) / totalCredits * 100).toFixed(1)}%
+                        {(totalCompletedCredits / totalCredits * 100).toFixed(1)}%
                       </span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                       <div
                         className="bg-indigo-600 h-2 rounded-full"
-                        style={{ width: `${Math.min(100, completedCourses.reduce((sum, c) => sum + c.credits, 0) / totalCredits * 100)}%` }}
+                        style={{ width: `${Math.min(100, totalCompletedCredits / totalCredits * 100)}%` }}
                       ></div>
                     </div>
-                    <div className="text-[10px] text-slate-400">Graduation window: Fall 2025 \u2022 Systems Track</div>
+                    <div className="text-[10px] text-slate-400">Spring 2027 (Term 271) &bull; Systems Track</div>
                   </div>
                 </div>
               </div>

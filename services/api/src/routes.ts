@@ -198,8 +198,25 @@ export function buildRouter(services: AppServices): Router {
         res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
         return;
       }
-      const record = await services.advising.getStudentRecord(session.studentId);
-      res.json({ record });
+      const [record, allCourses] = await Promise.all([
+        services.advising.getStudentRecord(session.studentId),
+        services.catalog.listAllCourses()
+      ]);
+      const creditMap = new Map<string, number>();
+      for (const course of allCourses) {
+        creditMap.set(course.code.trim().toUpperCase(), course.credits);
+      }
+      const enrichedCompleted = record.completedCourses.map((c) => ({
+        code: c.code,
+        grade: c.grade,
+        credits: creditMap.get(c.code.trim().toUpperCase()) ?? 3
+      }));
+      res.json({
+        record: {
+          ...record,
+          completedCourses: enrichedCompleted
+        }
+      });
     })
   );
 
@@ -216,67 +233,35 @@ export function buildRouter(services: AppServices): Router {
       if (!Array.isArray(completedCourses)) {
         throw new ValidationError('completedCourses must be an array.');
       }
-      const creditsCompleted = completedCourses.reduce((sum: number, c: any) => {
-        return sum + Number(c?.credits ?? 0);
-      }, 0);
+      const allCourses = await services.catalog.listAllCourses();
+      const creditMap = new Map<string, number>();
+      for (const course of allCourses) {
+        creditMap.set(course.code.trim().toUpperCase(), course.credits);
+      }
+      const normalized = completedCourses.map((c: any) => {
+        const code = String(c.code).trim().toUpperCase();
+        const credits = Number(c?.credits ?? creditMap.get(code) ?? 3);
+        return {
+          code,
+          grade: String(c.grade ?? 'A'),
+          credits
+        };
+      });
+      const creditsCompleted = normalized.reduce((sum, c) => sum + c.credits, 0);
       const cgpa = 0; // placeholder until real grade-point mapping is added
       const record: AcademicRecord = {
         studentId: session.studentId,
-        completedCourses: completedCourses.map((c: any) => ({
-          code: String(c.code).trim().toUpperCase(),
-          grade: String(c.grade ?? 'A')
-        })),
+        completedCourses: normalized.map(({ code, grade }) => ({ code, grade })),
         creditsCompleted,
         cgpa
       };
       await services.advising.saveStudentRecord(record);
-      res.json({ record });
-    })
-  );
-
-  // ---- Student Completed Courses (GET/PUT academic record) ----
-  router.get(
-    '/api/student/completed-courses',
-    asyncHandler(async (req, res) => {
-      const token = bearerToken(req);
-      const session = token ? await services.auth.authenticate(token) : null;
-      if (!session) {
-        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
-        return;
-      }
-      const record = await services.advising.getStudentRecord(session.studentId);
-      res.json({ record });
-    })
-  );
-
-  router.put(
-    '/api/student/completed-courses',
-    asyncHandler(async (req, res) => {
-      const token = bearerToken(req);
-      const session = token ? await services.auth.authenticate(token) : null;
-      if (!session) {
-        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
-        return;
-      }
-      const { completedCourses } = req.body ?? {};
-      if (!Array.isArray(completedCourses)) {
-        throw new ValidationError('completedCourses must be an array.');
-      }
-      const creditsCompleted = completedCourses.reduce((sum: number, c: any) => {
-        return sum + Number(c?.credits ?? 0);
-      }, 0);
-      const cgpa = 0; // placeholder until real grade-point mapping is added
-      const record: AcademicRecord = {
-        studentId: session.studentId,
-        completedCourses: completedCourses.map((c: any) => ({
-          code: String(c.code).trim().toUpperCase(),
-          grade: String(c.grade ?? 'A')
-        })),
-        creditsCompleted,
-        cgpa
-      };
-      await services.advising.saveStudentRecord(record);
-      res.json({ record });
+      res.json({
+        record: {
+          ...record,
+          completedCourses: normalized
+        }
+      });
     })
   );
 
@@ -338,6 +323,8 @@ export function buildRouter(services: AppServices): Router {
       const eligible: { section: Section; course: Course }[] = [];
       for (const [code, { course, sections }] of courseMap) {
         if (sections.length === 0) continue;
+        // Skip courses the student has already passed
+        if (passed.has(code.trim().toUpperCase())) continue;
         // Check if all sections for this course are archived
         const allArchived = sections.every((s) => s.isArchived);
         if (allArchived) continue;

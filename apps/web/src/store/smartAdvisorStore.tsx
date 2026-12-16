@@ -450,6 +450,7 @@ interface SmartAdvisorContextType {
   stageSection: (sectionOrId: string | CourseSection) => boolean;
   unstageSection: (sectionId: string) => void;
   confirmSchedule: () => Promise<ScheduleReceipt | null>;
+  registerPlan: (planSections: CourseSection[]) => Promise<ScheduleReceipt | null>;
   approveException: (caseId: string) => void;
   rejectException: (caseId: string) => void;
   flagException: (caseId: string) => void;
@@ -986,6 +987,145 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     }
   }, [stagedSectionIds, clashes.length, student, session?.token, stagedCache, stagedSections, openModal]);
 
+  /**
+   * Register an auto-advisor plan directly.
+   *
+   * Unlike `confirmSchedule`, the caller passes the generated plan sections,
+   * which are not staged yet. On success the plan becomes the authoritative
+   * staged cart, the receipt modal opens with the confirmed sections, and the
+   * live seat counts are reconciled from the server response without a reload.
+   */
+  const registerPlan = useCallback(
+    async (planSections: CourseSection[]): Promise<ScheduleReceipt | null> => {
+      const uniqueSections = planSections.filter(
+        (section, index, all) => all.findIndex((s) => s.id === section.id) === index
+      );
+
+      if (uniqueSections.length === 0) {
+        setAdvisingBanner({
+          type: 'error',
+          message: 'The generated plan contains no sections to register.'
+        });
+        return null;
+      }
+
+      const sectionIds = uniqueSections.map((section) => section.id);
+
+      try {
+        const serverReceipt = await api.register(student.id, '271', sectionIds, session?.token);
+
+        // Reconcile authoritative seat counts from the server receipt.
+        const freshById = new Map(serverReceipt.sections.map((section) => [section.id, section]));
+        const registeredSections: CourseSection[] = uniqueSections.map((section) => {
+          const fresh = freshById.get(section.id);
+          return fresh
+            ? {
+                ...section,
+                capacity: fresh.capacity,
+                enrolled: fresh.enrolled,
+                waitlisted: fresh.waitlisted
+              }
+            : section;
+        });
+
+        const nextCache = { ...stagedCache };
+        for (const section of registeredSections) {
+          nextCache[section.id] = section;
+        }
+
+        setStagedSectionIds(sectionIds);
+        setStagedCache(nextCache);
+        setSections((prev) =>
+          prev.map((section) => {
+            const fresh = freshById.get(section.id);
+            return fresh
+              ? {
+                  ...section,
+                  capacity: fresh.capacity,
+                  enrolled: fresh.enrolled,
+                  waitlisted: fresh.waitlisted
+                }
+              : section;
+          })
+        );
+
+        const authoritative: ScheduleReceipt = {
+          transactionId: serverReceipt.transactionId,
+          studentId: student.id,
+          cartToken: student.cartToken,
+          timestamp: new Date(serverReceipt.issuedAt).toLocaleString(),
+          totalCredits: serverReceipt.totalCredits,
+          sections: registeredSections,
+          digitalSignature: `SHA256:rds-${serverReceipt.transactionId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`
+        };
+
+        setReceipt(authoritative);
+        setDataSource('live');
+        setApiNotice(null);
+
+        const confirmedSummary = registeredSections
+          .map((section) => `${section.courseCode} Sec ${section.sectionNumber}`)
+          .join(', ');
+        setAdvisingBanner({
+          type: 'success',
+          message: `Registration confirmed (${serverReceipt.transactionId}): ${confirmedSummary}. ${serverReceipt.totalCredits.toFixed(
+            1
+          )} Cr locked and seat counts synced.`
+        });
+        openModal('receipt', authoritative);
+
+        const logItem: AuditLogItem = {
+          id: `log-${Date.now()}`,
+          timestamp: new Date().toLocaleTimeString(),
+          actor: student.name,
+          action: 'Auto-Execute Advising',
+          details: `Registered ${registeredSections.length} section(s) for ${serverReceipt.totalCredits.toFixed(
+            1
+          )} Cr (${serverReceipt.transactionId})`,
+          badgeType: 'emerald'
+        };
+        const nextLog = [logItem, ...auditLog];
+        setAuditLog(nextLog);
+
+        broadcastState({
+          stagedSectionIds: sectionIds,
+          stagedCache: nextCache,
+          exceptions,
+          bypassRules,
+          auditLog: nextLog,
+          metrics,
+          escalations,
+          receipt: authoritative
+        });
+
+        // Re-fetch the active paginated catalog page so the seat radar reflects
+        // the newly enrolled counts immediately (no manual reload needed).
+        setCatalogRevision((revision) => revision + 1);
+
+        return authoritative;
+      } catch (error) {
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : 'Registration could not be saved to the backend API.';
+        setAdvisingBanner({ type: 'error', message: `Auto-Execute failed: ${message}` });
+        return null;
+      }
+    },
+    [
+      student,
+      session?.token,
+      stagedCache,
+      openModal,
+      auditLog,
+      exceptions,
+      bypassRules,
+      metrics,
+      escalations,
+      broadcastState
+    ]
+  );
+
   // Faculty: Approve exception
   const approveException = useCallback((caseId: string) => {
     let targetCase = exceptions.find((e) => e.id === caseId);
@@ -1388,6 +1528,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     stageSection,
     unstageSection,
     confirmSchedule,
+    registerPlan,
     approveException,
     rejectException,
     flagException,
