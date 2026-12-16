@@ -27,7 +27,8 @@ import {
   Calendar,
   User,
   Check,
-  ArrowRight
+  ArrowRight,
+  GraduationCap
 } from 'lucide-react';
 
 const DEPARTMENT_TABS = [
@@ -405,6 +406,13 @@ export default function StudentDashboardPage() {
                   </h1>
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                     {student.standing}
+                  </span>
+                  <span
+                    title={student.program}
+                    className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    {student.programCode} &bull; {student.creditsTotal} Cr
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1.5 flex-wrap">
@@ -895,7 +903,11 @@ export default function StudentDashboardPage() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Degree Progress:</span>
                       <span className="font-bold text-slate-800 tabular-nums">
-                        {student.creditsCompleted} / {student.creditsTotal} Cr (73.8%)
+                        {student.creditsCompleted} / {student.creditsTotal} Cr (
+                        {student.creditsTotal > 0
+                          ? ((student.creditsCompleted / student.creditsTotal) * 100).toFixed(1)
+                          : '0.0'}
+                        %)
                       </span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -905,7 +917,7 @@ export default function StudentDashboardPage() {
                       ></div>
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Graduation window: Fall 2025 &bull; Systems Track
+                      {student.program} &bull; {student.creditsTotal} Cr required
                     </div>
                   </div>
                 </div>
