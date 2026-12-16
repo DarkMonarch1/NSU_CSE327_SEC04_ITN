@@ -1,0 +1,69 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**/.*
+      - apps/mobile/**
+      - .github/workflows/build-unsigned-ipa.yml
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    working-directory: apps/mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run npx expo prebuild --platform ios --clean
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Locate Xcode workspace and scheme
+        id: locate
+        run: |
+          # Find the .xcworkspace file
+          WORKSPACE=$(find ios -name '*.xcworkspace' -maxdepth 1 | head -1)
+          # Find the Xcode project/scheme
+          PROJECT=$(find ios -name '*.xcodeproj' -maxdepth 1 | head -1)
+          # Extract scheme name from the project (fallback to project name)
+          SCHEME=$(basename "$PROJECT" .xcodeproj)
+          echo "workspace=$WORKSPACE" >> $GITHUB_OUTPUT
+          echo "scheme=$SCHEME" >> $GITHUB_OUTPUT
+          echo "Found workspace: $WORKSPACE"
+          echo "Found scheme: $SCHEME"
+
+      - name: Archive with Xcode (unsigned)
+        run: |
+          WORKSPACE="${{ steps.locate.outputs.workspace }}"
+          SCHEME="${{ steps.locate.outputs.scheme }}"
+          mkdir -p build
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath build/SmartAdvisor.xcarchive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Extract .app from archive
+        run: |
+          mkdir -p Payload
+          cp -R "build/SmartAdvisor.xcarchive/Products/Applications/SmartAdvisor.app" Payload/SmartAdvisor.app
+
+      - name: Create unsigned IPA
+        run: |
+          cd build
+          zip -r SmartAdvisor-unsigned.ipa Payload/
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartAdvisor-unsigned-ipa
+          path: build/SmartAdvisor-unsigned.ipa
