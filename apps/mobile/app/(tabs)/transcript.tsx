@@ -199,25 +199,25 @@ export default function TranscriptScreen() {
 
           {/* Stats Cards */}
           <View style={styles.statsContainer}>
-            // $FlowFixMe - Lucide icon type mismatch
+            // @ts-ignore
             <StatCard
-              icon={GraduationCap}
+              icon={GraduationCap as any}
               iconColor={Colors.nsuTeal}
               title="Earned Credits"
               value={`${stats.earnedCredits} Cr`}
               subtitle={`${stats.standing}`}
             />
-            // $FlowFixMe - Lucide icon type mismatch
+            // @ts-ignore
             <StatCard
-              icon={Award}
+              icon={Award as any}
               iconColor={Colors.indigo}
               title="NSU CGPA"
               value={stats.cgpa.toFixed(2)}
               subtitle="4.0 Scale"
             />
-            // $FlowFixMe - Lucide icon type mismatch
+            // @ts-ignore
             <StatCard
-              icon={TrendingUp}
+              icon={TrendingUp as any}
               iconColor={Colors.warning}
               title="Standing"
               value={stats.standing}

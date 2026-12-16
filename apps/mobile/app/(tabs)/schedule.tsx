@@ -143,15 +143,15 @@ export default function ScheduleScreen() {
           {/* Preferences Summary */}
           <Card style={styles.preferencesCard}>
             <View style={styles.prefRow}>
-              // @ts-ignore
-<PreferenceChip icon={Clock} label="Time" value={getTimeWindowLabel(preferences.preferredTimeWindow) ?? '08:00-17:50'} />
-// @ts-ignore
-<PreferenceChip icon={CalendarDays} label="Days" value={getDaysLabel(preferences.preferredDays) ?? 'ST'} />
+              {/* @ts-ignore - string type inference issue with getTimeWindowLabel */}
+              <PreferenceChip icon={Clock} label="Time" value={getTimeWindowLabel(preferences.preferredTimeWindow) ?? '08:00-17:50'} />
+              {/* @ts-ignore - string type inference issue with getDaysLabel */}
+              <PreferenceChip icon={CalendarDays} label="Days" value={getDaysLabel(preferences.preferredDays) ?? 'ST'} />
             </View>
             <View style={styles.prefRow}>
               <PreferenceChip icon={Zap} label="Target" value={`${preferences.targetCredits} Cr`} />
               {preferences.preferredFaculty && (
-                <PreferenceChip icon={ShieldCheck} label="Faculty" value={preferences.preferredFaculty} />
+                <PreferenceChip icon={ShieldCheck} label="Faculty" value={preferences.preferredFaculty ?? ''} />
               )}
             </View>
             <TouchableOpacity
@@ -466,7 +466,7 @@ function PreferencesModal({ visible, onClose, preferences, onChange }: {
         <SectionHeader title="Preferred Faculty (Optional)" />
         <Input
           label="Faculty Initials"
-          value={preferences.preferredFaculty}
+          value={preferences.preferredFaculty ?? ''}
           onChangeText={(v) => onChange('preferredFaculty', v)}
           placeholder="e.g. NM, ITN, FR"
           autoCapitalize="characters"

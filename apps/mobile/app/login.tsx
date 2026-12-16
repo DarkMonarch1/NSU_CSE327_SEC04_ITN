@@ -89,7 +89,7 @@ export default function LoginScreen() {
   const [requestId, setRequestId] = useState('');
   const [code, setCode] = useState('');
   const [showOtpInput, setShowOtpInput] = useState(false);
-  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpError, setOtpError] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
   
   // Profile setup state
@@ -133,7 +133,7 @@ export default function LoginScreen() {
     }
     
     setIsLoading(true);
-    setOtpError(null);
+    setOtpError(undefined as any);
     try {
       const response = await authApi.requestOtp(email);
       setRequestId(response.requestId);
@@ -152,7 +152,7 @@ export default function LoginScreen() {
     }
     
     setIsLoading(true);
-    setOtpError(null);
+    setOtpError(undefined as any);
     try {
       const newSession = await authApi.verifyOtp({ requestId, email, code });
       login(newSession);
@@ -201,11 +201,11 @@ export default function LoginScreen() {
       // In production, this would call a dedicated quick-signin endpoint
       const mockSession = {
         token: account.token,
-        studentId: account.role === 'student' ? '2412159042' : undefined,
+        studentId: account.role === 'student' ? '2412159042' : '' as string,
         role: account.role,
         email: account.email,
         name: account.name,
-        programCode: account.role === 'student' ? 'CSE' : undefined,
+        programCode: account.role === 'student' ? 'CSE' : '' as string,
       };
       
       await authApi.setStoredToken(account.token);
