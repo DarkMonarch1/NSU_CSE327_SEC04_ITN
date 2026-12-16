@@ -62,8 +62,8 @@ const QUICK_ACCOUNTS = [
   },
   {
     token: QUICK_SIGN_IN_TOKENS.facultyEce,
-    name: 'Dr. Farhana Rahman',
-    email: 'faculty.ece@northsouth.edu',
+    name: 'Dr. Nova Ahmed [NvA]',
+    email: 'nova.ahmed@northsouth.edu',
     role: 'faculty' as const,
     icon: Users,
     color: Colors.warning,

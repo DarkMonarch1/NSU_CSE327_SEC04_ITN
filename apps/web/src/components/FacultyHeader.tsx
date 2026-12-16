@@ -18,11 +18,11 @@ export function FacultyHeader() {
   const { session } = useAuth();
 
   const isItn = session?.email === 'intisar.naheen@northsouth.edu';
-  const facultyName = isItn ? 'Intisar Tahmid Naheen [ITN]' : 'Dr. Farhana Rahman';
+  const facultyName = isItn ? 'Intisar Tahmid Naheen [ITN]' : 'Dr. Nova Ahmed [NvA]';
   const facultyTitle = isItn
     ? 'Dept. of ECE • Course Supervisor (ITN)'
     : 'Dept. of ECE • Advising Committee';
-  const facultyInitials = isItn ? 'ITN' : 'FR';
+  const facultyInitials = isItn ? 'ITN' : 'NvA';
 
   const pendingCount = exceptions.filter((e) => e.status === 'pending').length;
 

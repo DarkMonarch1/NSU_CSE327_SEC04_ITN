@@ -475,7 +475,7 @@ export function buildRouter(services: AppServices): Router {
         if (email === 'intisar.naheen@northsouth.edu') {
           return inst.includes('intisar') || inst.includes('itn') || inst.includes('naheen') || s.isArchived;
         }
-        if (email === 'faculty.ece@northsouth.edu') {
+        if (email === 'faculty.ece@northsouth.edu' || email === 'nova.ahmed@northsouth.edu') {
           return !s.isArchived && (s.courseCode.startsWith('CSE') || s.courseCode.startsWith('ECE') || s.courseCode.startsWith('EEE'));
         }
         const local = email.split('@')[0] ?? '';

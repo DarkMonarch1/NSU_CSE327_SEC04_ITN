@@ -72,7 +72,7 @@ export function studentIdFromEmail(email: string): string | null {
 function inferRole(email: string): AuthSession['role'] {
   const normalized = normalizeEmail(email);
   if (normalized === 'intisar.naheen@northsouth.edu') return 'faculty';
-  if (normalized === 'faculty.ece@northsouth.edu') return 'faculty';
+  if (normalized === 'faculty.ece@northsouth.edu' || normalized === 'nova.ahmed@northsouth.edu') return 'faculty';
   if (normalized === 'admin.registrar@northsouth.edu') return 'admin';
   if (normalized === 'jihanur.ratul.241@northsouth.edu') return 'student';
 

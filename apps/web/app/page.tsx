@@ -684,7 +684,7 @@ export default function LoginPage() {
                 onClick={() => handleQuickAccountSignIn('faculty-ece-session')}
                 className="py-2 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
               >
-                <div className="font-bold">Dr. Farhana Rahman</div>
+                <div className="font-bold">Dr. Nova Ahmed [NvA]</div>
                 <div className="text-[10px] text-emerald-600 font-mono">Faculty &bull; ECE</div>
               </button>
               <button

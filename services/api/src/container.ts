@@ -205,7 +205,7 @@ function seedAuthSessions(authRepo: any): void {
     {
       token: 'faculty-ece-session',
       studentId: '',
-      email: 'faculty.ece@northsouth.edu',
+      email: 'nova.ahmed@northsouth.edu',
       role: 'faculty' as const,
       issuedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
