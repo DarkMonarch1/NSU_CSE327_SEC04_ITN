@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
+import { api, toCourseSection, resolveNsuCredits, formatTimeRange, EnrichedApiSection } from '@/lib/api';
 import { CourseSection } from '@/types';
 import {
   CalendarDays,
@@ -18,19 +19,120 @@ import {
   Printer,
   Sparkles,
   ShieldCheck,
-  Zap
+  Zap,
+  Search,
+  Plus,
+  X,
+  Loader2
 } from 'lucide-react';
+
+interface SlotDef {
+  label: string;
+  id: string;
+  aliases: string[];
+}
+
+// Days list (Full 7-day NSU schedule including Friday & Saturday labs)
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const DAY_TO_API_DAY: Record<string, string> = {
+  Sunday: 'Sun',
+  Monday: 'Mon',
+  Tuesday: 'Tue',
+  Wednesday: 'Wed',
+  Thursday: 'Thu',
+  Friday: 'Fri',
+  Saturday: 'Sat'
+};
+
+// Time slots grid definition (continuous NSU class slots without recess break row)
+const SLOTS: SlotDef[] = [
+  { label: '08:00 AM - 09:30 AM', id: '08:00 AM - 09:30 AM', aliases: ['08:00 AM - 09:30 AM'] },
+  { label: '09:40 AM - 11:10 AM', id: '09:40 AM - 11:10 AM', aliases: ['09:40 AM - 11:10 AM'] },
+  { label: '11:20 AM - 12:50 PM', id: '11:20 AM - 12:50 PM', aliases: ['11:20 AM - 12:50 PM'] },
+  {
+    label: '01:00 PM - 02:30 PM',
+    id: '01:00 PM - 02:30 PM',
+    aliases: ['01:00 PM - 02:30 PM', '01:20 PM - 02:50 PM']
+  },
+  { label: '02:40 PM - 04:10 PM', id: '02:40 PM - 04:10 PM', aliases: ['02:40 PM - 04:10 PM'] },
+  { label: '04:20 PM - 05:50 PM', id: '04:20 PM - 05:50 PM', aliases: ['04:20 PM - 05:50 PM'] }
+];
+
+function clockLabelToMinutes(label: string): number | null {
+  const match = label.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return null;
+  let hours = Number(match[1]) % 12;
+  if (/pm/i.test(match[3])) hours += 12;
+  return hours * 60 + Number(match[2]);
+}
+
+function slotTimeRanges(slot: SlotDef): { start: number; end: number }[] {
+  return [slot.label, ...slot.aliases]
+    .map((label) => {
+      const parts = label.split(/\s*-\s*/);
+      if (parts.length !== 2) return null;
+      const start = clockLabelToMinutes(parts[0]);
+      const end = clockLabelToMinutes(parts[1]);
+      return start !== null && end !== null ? { start, end } : null;
+    })
+    .filter((range): range is { start: number; end: number } => Boolean(range));
+}
+
+function matchesSlotCell(section: EnrichedApiSection, day: string, slot: SlotDef): boolean {
+  const apiDay = DAY_TO_API_DAY[day];
+  if (!apiDay) return false;
+  const ranges = slotTimeRanges(slot);
+
+  return (section.meetings ?? []).some((meeting) => {
+    const meetsOnDay = (meeting.days ?? []).some((d) => {
+      const value = String(d).trim().toLowerCase();
+      return value === apiDay.toLowerCase() || value.startsWith(apiDay.toLowerCase());
+    });
+    if (!meetsOnDay) return false;
+    return ranges.some(
+      (range) => meeting.startMinutes === range.start && meeting.endMinutes === range.end
+    );
+  });
+}
+
+async function fetchAllTermSections(): Promise<EnrichedApiSection[]> {
+  const all: EnrichedApiSection[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const res = await api.listSectionsPaginated({
+      term: '271',
+      page,
+      limit: 500,
+      includeArchived: false
+    });
+    all.push(...(res.items ?? []));
+    totalPages = Math.max(1, res.totalPages ?? 1);
+    page += 1;
+  } while (page <= totalPages && page <= 20);
+  return all;
+}
 
 export default function StudentSchedulePage() {
   const {
+    student,
     stagedSections,
     totalCredits,
     clashes,
+    stageSection,
     confirmSchedule,
     advisingBanner
   } = useSmartAdvisor();
 
   const [submitting, setSubmitting] = useState(false);
+
+  // Interactive slot picker state
+  const [slotModal, setSlotModal] = useState<{ day: string; slot: SlotDef } | null>(null);
+  const [slotSectionsPool, setSlotSectionsPool] = useState<EnrichedApiSection[] | null>(null);
+  const [slotLoading, setSlotLoading] = useState(false);
+  const [slotError, setSlotError] = useState<string | null>(null);
+  const loadingPoolRef = useRef(false);
 
   const handleConfirm = async () => {
     setSubmitting(true);
@@ -41,22 +143,54 @@ export default function StudentSchedulePage() {
     }
   };
 
-  // Days list (Full 7-day NSU schedule including Friday & Saturday labs)
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const openSlotPicker = (day: string, slot: SlotDef) => {
+    setSlotModal({ day, slot });
+    setSlotError(null);
+    if (slotSectionsPool || loadingPoolRef.current) return;
 
-  // Time slots grid definition (continuous NSU class slots without recess break row)
-  const slots = [
-    { label: '08:00 AM - 09:30 AM', id: '08:00 AM - 09:30 AM', aliases: ['08:00 AM - 09:30 AM'] },
-    { label: '09:40 AM - 11:10 AM', id: '09:40 AM - 11:10 AM', aliases: ['09:40 AM - 11:10 AM'] },
-    { label: '11:20 AM - 12:50 PM', id: '11:20 AM - 12:50 PM', aliases: ['11:20 AM - 12:50 PM'] },
-    {
-      label: '01:00 PM - 02:30 PM',
-      id: '01:00 PM - 02:30 PM',
-      aliases: ['01:00 PM - 02:30 PM', '01:20 PM - 02:50 PM']
-    },
-    { label: '02:40 PM - 04:10 PM', id: '02:40 PM - 04:10 PM', aliases: ['02:40 PM - 04:10 PM'] },
-    { label: '04:20 PM - 05:50 PM', id: '04:20 PM - 05:50 PM', aliases: ['04:20 PM - 05:50 PM'] }
-  ];
+    loadingPoolRef.current = true;
+    setSlotLoading(true);
+    void (async () => {
+      try {
+        const items = await fetchAllTermSections();
+        setSlotSectionsPool(items);
+      } catch (err) {
+        setSlotError(err instanceof Error ? err.message : 'Could not load Term 271 sections.');
+      } finally {
+        loadingPoolRef.current = false;
+        setSlotLoading(false);
+      }
+    })();
+  };
+
+  const clearedCodes = useMemo(
+    () => new Set(student.clearedCourses.map((c) => c.code.toUpperCase())),
+    [student.clearedCourses]
+  );
+
+  const slotMatches = useMemo(() => {
+    if (!slotModal || !slotSectionsPool) return [];
+    return slotSectionsPool
+      .filter((sec) => {
+        if (sec.isArchived) return false;
+        const seats = sec.availableSeats ?? sec.capacity - sec.enrolled;
+        if (seats <= 0) return false;
+        return matchesSlotCell(sec, slotModal.day, slotModal.slot);
+      })
+      .sort(
+        (a, b) =>
+          a.courseCode.localeCompare(b.courseCode) || a.sectionNo.localeCompare(b.sectionNo)
+      );
+  }, [slotModal, slotSectionsPool]);
+
+  const handleStageFromSlot = (sec: EnrichedApiSection) => {
+    const mapped = toCourseSection(sec);
+    const staged = stageSection(mapped);
+    if (staged) setSlotModal(null);
+  };
+
+  const days = DAYS;
+  const slots = SLOTS;
 
   // Helper to match section with day and time slot
   const getSectionForSlot = (day: string, slotAliases: string[]): CourseSection | undefined => {
@@ -256,9 +390,19 @@ export default function StudentSchedulePage() {
                                   </div>
                                 </div>
                               ) : (
-                                <div className="h-14 rounded-lg border border-dashed border-slate-200/60 flex items-center justify-center text-[10px] text-slate-300">
-                                  &mdash;
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openSlotPicker(day, slot)}
+                                  title={`Browse ${day} ${slot.label} sections`}
+                                  aria-label={`Browse available sections for ${day} ${slot.label}`}
+                                  className="group w-full h-14 rounded-lg border border-dashed border-slate-200/70 hover:border-nsu-teal hover:bg-teal-50/60 transition-colors flex items-center justify-center text-[10px] text-slate-300 hover:text-teal-700 cursor-pointer"
+                                >
+                                  <span className="group-hover:hidden">&mdash;</span>
+                                  <span className="hidden group-hover:flex items-center gap-1 font-semibold">
+                                    <Search className="w-3 h-3" />
+                                    Browse Slot
+                                  </span>
+                                </button>
                               )}
                             </td>
                           );
@@ -271,6 +415,145 @@ export default function StudentSchedulePage() {
           </div>
         </div>
       </main>
+
+      {/* Slot Picker Modal */}
+      {slotModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          onClick={() => setSlotModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-xl max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4 text-nsu-teal" />
+                  {slotModal.day} &bull; {slotModal.slot.label}
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Available Term 271 sections in this exact slot (open seats only)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSlotModal(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Close slot picker"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1 space-y-2.5">
+              {slotLoading ? (
+                <div className="py-10 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
+                  <Loader2 className="w-5 h-5 animate-spin text-nsu-teal" />
+                  Loading Term 271 sections...
+                </div>
+              ) : slotError ? (
+                <div className="py-8 text-center text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-4">
+                  {slotError}
+                </div>
+              ) : slotMatches.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No open-seat sections are scheduled in this exact day and time slot.
+                </div>
+              ) : (
+                slotMatches.map((sec) => {
+                  const missingPrereqs = (sec.prerequisiteCodes ?? []).filter(
+                    (code) => !clearedCodes.has(code.toUpperCase())
+                  );
+                  const available = sec.availableSeats ?? Math.max(0, sec.capacity - sec.enrolled);
+                  const credits = resolveNsuCredits(sec.courseCode, sec.credits);
+                  const isStaged = stagedSections.some((s) => s.id === sec.id);
+                  const meeting = sec.meetings?.[0];
+                  const scheduleLabel = meeting
+                    ? `${meeting.days.join('/')} ${formatTimeRange(meeting.startMinutes, meeting.endMinutes)}`
+                    : 'TBA';
+
+                  return (
+                    <div
+                      key={sec.id}
+                      className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${
+                        isStaged
+                          ? 'border-teal-200 bg-teal-50/40'
+                          : 'border-slate-200 bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                            Sec {sec.sectionNo}
+                          </span>
+                          <span className="text-[10px] font-semibold text-indigo-700 tabular-nums">
+                            {credits.toFixed(1)} Cr
+                          </span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            {sec.department}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate">{sec.courseTitle}</div>
+                        <div className="text-[10px] text-slate-500 flex items-center gap-2 flex-wrap font-mono">
+                          <span>{sec.instructor || 'TBA'}</span>
+                          <span>&bull;</span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3" />
+                            {meeting?.room || 'TBA'}
+                          </span>
+                          <span>&bull;</span>
+                          <span>{scheduleLabel}</span>
+                          <span>&bull;</span>
+                          <span className="text-emerald-700 font-semibold">{available} seats open</span>
+                        </div>
+                        {missingPrereqs.length > 0 ? (
+                          <div className="text-[10px] font-semibold text-amber-800 inline-flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3" />
+                            Missing prerequisite{missingPrereqs.length > 1 ? 's' : ''}:{' '}
+                            {missingPrereqs.join(', ')}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Prerequisites met
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={missingPrereqs.length > 0 || isStaged}
+                        onClick={() => handleStageFromSlot(sec)}
+                        className={`shrink-0 px-3 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 ${
+                          isStaged
+                            ? 'bg-teal-100 text-teal-800 cursor-default'
+                            : missingPrereqs.length > 0
+                            ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                            : 'bg-nsu-navy hover:bg-nsu-teal text-white cursor-pointer shadow-sm'
+                        }`}
+                      >
+                        {isStaged ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Staged
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5" />
+                            Stage
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </AuthGuard>
   );

@@ -472,7 +472,7 @@ export function GlobalModals() {
                   >
                     <option value="MW">MW (Mon/Wed)</option>
                     <option value="ST">ST (Sun/Tue)</option>
-                    <option value="RA">RA (Thu Lab)</option>
+                    <option value="RA">RA (Thu/Sat)</option>
                   </select>
                 </div>
                 <div>

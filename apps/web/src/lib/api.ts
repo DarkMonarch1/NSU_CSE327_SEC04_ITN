@@ -393,18 +393,55 @@ export const auth = {
 
 // ---------- Mapping helpers ----------
 
+/**
+ * Mirrors the API's NSU credit resolver so lab cards and staged sections always
+ * show true NSU credits even if an older backend payload omitted them:
+ * labs 1.0 Cr, 498R 1.0 Cr, 499A/499B 1.5 Cr, otherwise the supplied credits.
+ */
+export function resolveNsuCredits(courseCode: string, rawCredits?: number): number {
+  const compact = String(courseCode ?? '').replace(/[-\s]+/g, '').toUpperCase();
+  if (compact.endsWith('498R')) return 1;
+  if (/499[AB]$/.test(compact)) return 1.5;
+  if (compact.endsWith('L')) return 1;
+  const credits = Number(rawCredits);
+  return Number.isFinite(credits) && credits > 0 ? credits : 3;
+}
+
+const API_DAY_CODES: Record<string, string> = {
+  Sun: 'S',
+  Mon: 'M',
+  Tue: 'T',
+  Wed: 'W',
+  Thu: 'R',
+  Fri: 'F',
+  Sat: 'A'
+};
+
+/** Encodes API meeting day names (`['Mon', 'Wed']`) into NSU day codes (`MW`). */
+function encodeMeetingDays(days: string[]): string {
+  const codes = days.map((day) => API_DAY_CODES[day]).filter(Boolean);
+  const unique = new Set(codes);
+  if (unique.size === 2) {
+    if (unique.has('S') && unique.has('T')) return 'ST';
+    if (unique.has('M') && unique.has('W')) return 'MW';
+    if (unique.has('R') && unique.has('A')) return 'RA';
+  }
+  return codes.join('');
+}
+
 /** Converts an API section into the UI's CourseSection shape. */
 export function toCourseSection(section: ApiSection | EnrichedApiSection, course?: ApiCourse): CourseSection {
   const meeting = section.meetings[0];
-  const dayPattern = meeting ? meeting.days.map((d) => d[0]).join('') : '';
+  const dayPattern = meeting ? encodeMeetingDays(meeting.days) : '';
   const enriched = section as Partial<EnrichedApiSection>;
+  const rawCredits = course?.credits ?? enriched.credits ?? 3;
 
   return {
     id: section.id,
     courseCode: section.courseCode,
     courseTitle: course?.title ?? enriched.courseTitle ?? section.courseCode,
     department: ((course?.department ?? enriched.department) as CourseSection['department']) ?? 'ECE / CSE',
-    credits: course?.credits ?? enriched.credits ?? 3,
+    credits: resolveNsuCredits(section.courseCode, rawCredits),
     sectionNumber: section.sectionNo,
     faculty: section.instructor,
     days: dayPattern as CourseSection['days'],

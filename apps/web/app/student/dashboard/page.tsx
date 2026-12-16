@@ -6,7 +6,7 @@ import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
-import { api, toCourseSection } from '@/lib/api';
+import { api, toCourseSection, resolveNsuCredits } from '@/lib/api';
 import { CourseSection } from '@/types';
 import {
   Search,
@@ -302,7 +302,10 @@ export default function StudentDashboardPage() {
                       <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 font-mono text-slate-600">Sec {sec.sectionNo}</span>
                       <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">
-                        {(courseCreditsMap.get(sec.courseCode) ?? sec.credits ?? 3).toFixed(1)} Cr
+                        {resolveNsuCredits(
+                          sec.courseCode,
+                          courseCreditsMap.get(sec.courseCode) ?? sec.credits ?? 3
+                        ).toFixed(1)} Cr
                       </span>
                     </div>
                     <span className="text-[10px] font-mono text-slate-500">
@@ -784,7 +787,7 @@ export default function StudentDashboardPage() {
                         >
                           {DAYS_OPTIONS.map(d => (
                             <option key={d} value={d}>
-                              {d === 'Any' ? 'Any Days' : d === 'ST' ? 'Sun/Tue' : d === 'MW' ? 'Mon/Wed' : 'Thu Only'}
+                              {d === 'Any' ? 'Any Days' : d === 'ST' ? 'Sun/Tue' : d === 'MW' ? 'Mon/Wed' : 'Thu/Sat (RA)'}
                             </option>
                           ))}
                         </select>
