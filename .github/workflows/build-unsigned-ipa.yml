@@ -33,6 +33,9 @@ jobs:
         run: |
           for f in assets/*.png; do sips -s format png "$f" --out "$f"; done
 
+      - name: Verify Metro bundling (fails fast in 10s)
+        run: npx expo export --platform ios --output-dir dist-check && rm -rf dist-check
+
       - name: Run npx expo prebuild --platform ios --clean
         run: npx expo prebuild --platform ios --clean
 
@@ -55,7 +58,7 @@ jobs:
           WORKSPACE="${{ steps.locate.outputs.workspace }}"
           SCHEME="${{ steps.locate.outputs.scheme }}"
           mkdir -p build
-          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath build/SmartAdvisor.xcarchive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath build/SmartAdvisor.xcarchive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ENABLE_USER_SCRIPT_SANDBOXING=NO archive
 
       - name: Extract .app from archive
         run: |
