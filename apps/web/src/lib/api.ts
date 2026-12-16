@@ -8,7 +8,35 @@
 
 import type { CourseSection, StudentProfile } from '@/types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? (typeof window !== 'undefined' && window.location.hostname !== 'localhost' ? 'https://onrender.com' : (typeof window !== 'undefined' && window.location.hostname !== 'localhost' ? 'https://nsu-smartadvisor-api.onrender.com' : 'http://localhost:4000'));
+const PRODUCTION_API_BASE = 'https://nsu-smartadvisor-api.onrender.com';
+const LOCAL_API_BASE = 'http://localhost:4000';
+
+/**
+ * Resolves the API base URL.
+ *
+ * 1. `NEXT_PUBLIC_API_BASE_URL` always wins when set.
+ * 2. In the browser, localhost/127.0.0.1 talks to the local API; every other
+ *    hostname (Vercel preview/production, custom domains) uses Render.
+ * 3. During server rendering / build there is no `window`: local development
+ *    falls back to localhost while a deployed build (Vercel, NODE_ENV=production)
+ *    uses the Render backend so it never targets localhost in production.
+ */
+function resolveApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+    return isLocalHost ? LOCAL_API_BASE : PRODUCTION_API_BASE;
+  }
+
+  return process.env.NODE_ENV === 'production' || process.env.VERCEL
+    ? PRODUCTION_API_BASE
+    : LOCAL_API_BASE;
+}
+
+const API_BASE = resolveApiBase();
 
 export class ApiError extends Error {
   constructor(
