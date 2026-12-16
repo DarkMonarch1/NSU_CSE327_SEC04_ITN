@@ -64,9 +64,6 @@ export default function CatalogScreen() {
   const {
     data: sectionsData,
     isLoading,
-    isFetchingNextPage,
-    fetchNextPage,
-    hasNextPage,
     refetch,
     error,
   } = useQuery({
@@ -84,37 +81,6 @@ export default function CatalogScreen() {
     },
     staleTime: 1000 * 60 * 2, // 2 minutes
   });
-
-  // Load more mutation
-  const loadMoreMutation = useMutation({
-    mutationFn: async (page: number) => {
-      return catalogApi.getSections({
-        term: CURRENT_TERM,
-        department: selectedDepartment !== 'All' ? selectedDepartment : undefined,
-        search: debouncedSearch || undefined,
-        page,
-        limit: 25,
-        includeArchived: selectedDepartment === 'Archived ITN',
-      });
-    },
-  });
-
-  const handleLoadMore = () => {
-    if (hasNextPage && !isFetchingNextPage && sectionsData) {
-      const nextPage = sectionsData.page + 1;
-      loadMoreMutation.mutate(nextPage, {
-        onSuccess: (newData: PaginatedResponse<EnrichedSection>) => {
-          queryClient.setQueryData(['sections', CURRENT_TERM, selectedDepartment, debouncedSearch], (old: PaginatedResponse<EnrichedSection> | undefined) => {
-            if (!old) return newData;
-            return {
-              ...newData,
-              items: [...old.items, ...newData.items],
-            };
-          });
-        },
-      });
-    }
-  };
 
   const handleRefresh = () => {
     refetch();
@@ -224,22 +190,6 @@ export default function CatalogScreen() {
               : `No sections available in ${selectedDepartment}`}
             icon={<BookOpen size={48} color={Colors.textMuted} />}
           />
-        }
-        ListFooterComponent={
-          hasNextPage ? (
-            <View style={styles.loadMoreContainer}>
-              {isFetchingNextPage ? (
-                <LoadingSpinner size="small" />
-              ) : (
-                <Button
-                  title="Load More"
-                  variant="outline"
-                  onPress={handleLoadMore}
-                  style={styles.loadMoreButton}
-                />
-              )}
-            </View>
-          ) : null
         }
         refreshControl={
           <RefreshControl

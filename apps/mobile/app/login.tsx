@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Alert, TouchableOpacity } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { authApi, studentApi, catalogApi, calculateEarnedCredits, calculateCgpa, calculateStanding, resolveNsuCredits } from '@/lib/api';
 import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';

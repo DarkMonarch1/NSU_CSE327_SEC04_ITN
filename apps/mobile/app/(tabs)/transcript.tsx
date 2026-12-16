@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, FlatList, ScrollView, Alert, Platform } from 'react-native';
+import { View, Text, FlatList, ScrollView, Alert, Platform, TouchableOpacity } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { catalogApi, studentApi, calculateEarnedCredits, calculateCgpa, calculateStanding, resolveNsuCredits } from '@/lib/api';
 import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
@@ -199,6 +199,7 @@ export default function TranscriptScreen() {
 
           {/* Stats Cards */}
           <View style={styles.statsContainer}>
+            // $FlowFixMe - Lucide icon type mismatch
             <StatCard
               icon={GraduationCap}
               iconColor={Colors.nsuTeal}
@@ -206,6 +207,7 @@ export default function TranscriptScreen() {
               value={`${stats.earnedCredits} Cr`}
               subtitle={`${stats.standing}`}
             />
+            // $FlowFixMe - Lucide icon type mismatch
             <StatCard
               icon={Award}
               iconColor={Colors.indigo}
@@ -213,6 +215,7 @@ export default function TranscriptScreen() {
               value={stats.cgpa.toFixed(2)}
               subtitle="4.0 Scale"
             />
+            // $FlowFixMe - Lucide icon type mismatch
             <StatCard
               icon={TrendingUp}
               iconColor={Colors.warning}

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, RefreshControl, Alert } from 'react-native';
+import { View, Text, FlatList, RefreshControl, Alert, TouchableOpacity } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
 import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';

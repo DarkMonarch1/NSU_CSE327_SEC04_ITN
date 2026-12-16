@@ -472,7 +472,7 @@ export function Modal({
   return (
     <View style={styles.modalOverlay} onStartShouldSetResponder={() => true}>
       <View style={styles.modalContainer}>
-        {(title || onClose) && (
+        {title && (
           <View style={styles.modalHeader}>
             {title && <Text style={styles.modalTitle}>{title}</Text>}
             {onClose && (

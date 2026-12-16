@@ -330,3 +330,5 @@ export function calculateEarnedCredits(courses: CompletedCourse[]): number {
 }
 
 export { ApiError };
+
+export type { AuthSession };
