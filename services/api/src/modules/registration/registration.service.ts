@@ -1,5 +1,6 @@
 import { Section, Course } from '../../domain/types';
 import { evaluateSelection, isAddable, PlacedCourse } from '../../domain/advising';
+import { applyPrerequisiteChains } from '../../domain/nsu-programs';
 import {
   CourseRepository,
   SectionRepository,
@@ -71,12 +72,10 @@ export class RegistrationService {
     const resolved = await this.requireSections(request.sectionIds, request.termCode);
 
     // ---- Phase 1: validate everything, mutate nothing ----
-    const placed: PlacedCourse[] = [];
-    for (const { section } of resolved) {
-      const course = await this.courses.findCourse(section.courseCode);
-      if (!course) throw new NotFoundError(`Course ${section.courseCode} not found.`);
-      placed.push({ section, credits: course.credits });
-    }
+    const placed: PlacedCourse[] = resolved.map(({ section, course }) => ({
+      section,
+      credits: course.credits
+    }));
 
     for (let i = 0; i < resolved.length; i += 1) {
       const { section, course } = resolved[i];
@@ -177,7 +176,9 @@ export class RegistrationService {
       const course = await this.courses.findCourse(section.courseCode);
       if (!course) throw new NotFoundError(`Course ${section.courseCode} not found.`);
 
-      out.push({ section, course });
+      // Merge the NSU registry prerequisite chain so registration enforces the
+      // same requirements the catalog and advisor display.
+      out.push({ section, course: applyPrerequisiteChains([course])[0] });
     }
 
     return out;
