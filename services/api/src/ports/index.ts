@@ -104,6 +104,8 @@ export interface AuthChallengeRepository {
 export interface AuthSessionRepository {
   save(session: AuthSession): Promise<void>;
   findByToken(token: string): Promise<AuthSession | null>;
+  /** Most recent session for an email, used to remember a chosen NSU student ID. */
+  findByEmail(email: string): Promise<AuthSession | null>;
 }
 /** Raised when a seat mutation would violate capacity or an invariant. */
 export class CapacityError extends Error {
