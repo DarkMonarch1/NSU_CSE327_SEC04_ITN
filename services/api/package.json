@@ -7,13 +7,13 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "tsx watch --env-file=.env src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "sync": "tsx --env-file=.env src/catalog/sync.cli.ts",
-    "smoke:live": "tsx --env-file=.env src/smoke.live.ts",
-    "db:migrate": "tsx --env-file=.env src/db/migrate.cli.ts"
+    "sync": "tsx --env-file-if-exists=.env src/catalog/sync.cli.ts",
+    "smoke:live": "tsx --env-file-if-exists=.env src/smoke.live.ts",
+    "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.cli.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
