@@ -208,13 +208,21 @@ function milestoneFirst(
   eligible: { section: Section; course: Course }[],
   record: AcademicRecord,
   allCourses: Course[],
-  prefs: AutoAdvisorPreferences
+  prefs: AutoAdvisorPreferences,
+  priorityPrefixes: readonly string[] = []
 ): GeneratedPlan {
   const passed = new Set(
     record.completedCourses
       .filter((c) => isPassingGrade(c.grade))
       .map((c) => c.code.trim().toUpperCase())
   );
+
+  // Course codes belonging to the student's detected program are treated as
+  // core/required and always considered before electives from other departments.
+  const isCore = (course: Course): boolean => {
+    const code = course.code.trim().toUpperCase();
+    return priorityPrefixes.some((prefix) => code.startsWith(prefix.trim().toUpperCase()));
+  };
 
   // Compute how many downstream courses each eligible course directly unlocks
   const unlockCount = new Map<string, number>();
@@ -225,8 +233,12 @@ function milestoneFirst(
     unlockCount.set(codeUpper, unlocked.length);
   }
 
-  // Sort by: unlock count (desc), then preference score (desc)
+  // Sort by: program core (desc), unlock count (desc), then preference score (desc)
   const sorted = [...eligible].sort((a, b) => {
+    const aCore = isCore(a.course) ? 1 : 0;
+    const bCore = isCore(b.course) ? 1 : 0;
+    if (aCore !== bCore) return bCore - aCore;
+
     const aUnlocks = unlockCount.get(a.course.code.trim().toUpperCase()) ?? 0;
     const bUnlocks = unlockCount.get(b.course.code.trim().toUpperCase()) ?? 0;
     if (bUnlocks !== aUnlocks) return bUnlocks - aUnlocks;
@@ -380,15 +392,19 @@ function minimizeGaps(
 
 /**
  * Run both auto-advisor algorithms and return side-by-side plans.
+ *
+ * `priorityPrefixes` are the course-code prefixes of the student's detected
+ * NSU program; milestone-first always places those core courses first.
  */
 export function generateSchedules(
   eligible: { section: Section; course: Course }[],
   record: AcademicRecord,
   allCourses: Course[],
-  prefs: AutoAdvisorPreferences
+  prefs: AutoAdvisorPreferences,
+  priorityPrefixes: readonly string[] = []
 ): GeneratedPlan[] {
   return [
-    milestoneFirst(eligible, record, allCourses, prefs),
+    milestoneFirst(eligible, record, allCourses, prefs, priorityPrefixes),
     minimizeGaps(eligible, record, allCourses, prefs)
   ];
 }
