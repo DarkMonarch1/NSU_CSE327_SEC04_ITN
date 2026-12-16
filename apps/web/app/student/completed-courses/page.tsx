@@ -41,6 +41,7 @@ export default function CompletedCoursesPage() {
   const {
     student,
     sections: fallbackSections,
+    refreshAcademicRecord,
     catalogRevision,
     dataSource
   } = useSmartAdvisor();
@@ -168,6 +169,9 @@ export default function CompletedCoursesPage() {
     setSaveStatus('saving');
     try {
       await api.saveStudentTranscript(session.token, completedCourses);
+      // Immediately re-fetch the authoritative transcript so the sidebar
+      // standing, CGPA and earned credits update without a page reload.
+      await refreshAcademicRecord();
       setSaveStatus('success');
       setTimeout(() => setSaveStatus('idle'), 2000);
     } catch (err) {
