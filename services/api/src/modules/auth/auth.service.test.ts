@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { AuthService, assertNsuEmail, studentIdFromEmail } from './auth.service';
+import { AuthService, assertNsuEmail, inferRole, studentIdFromEmail } from './auth.service';
 import {
   ConsoleOtpSender,
   MockOtpSender,
@@ -52,7 +52,13 @@ describe('NSU email rule', () => {
 
   it('derives student id from a 10-digit local part', () => {
     expect(studentIdFromEmail('2412159042@northsouth.edu')).toBe('2412159042');
+    expect(studentIdFromEmail('md.junayed.241@northsouth.edu')).toBe('2412159142');
     expect(studentIdFromEmail('rahim@northsouth.edu')).toBeNull();
+  });
+
+  it('maps seeded student emails to the student role', () => {
+    expect(inferRole('md.junayed.241@northsouth.edu')).toBe('student');
+    expect(inferRole('jihanur.ratul.241@northsouth.edu')).toBe('student');
   });
 });
 
