@@ -32,6 +32,7 @@ export const ENDPOINTS = {
 
 export const QUICK_SIGN_IN_TOKENS = {
   student: 'student-ratul-session',
+  studentJunayed: 'student-junayed-session',
   facultyItn: 'itn-faculty-session',
   facultyEce: 'faculty-ece-session',
   admin: 'admin-registrar-session',
@@ -48,17 +49,19 @@ export const DEPARTMENT_FILTERS = [
 ] as const;
 
 export const GRADE_OPTIONS = [
-  'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F', 'P'
+  'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F', 'P',
 ] as const;
 
 export const PREFERRED_DAYS_OPTIONS = [
-  { value: 'ST', label: 'Sun/Tue' },
-  { value: 'MW', label: 'Mon/Wed' },
-  { value: 'RA', label: 'Thu/Sat (RA)' },
+  { value: 'Any', label: 'Any Days' },
+  { value: 'ST', label: 'Sun / Tue (ST)' },
+  { value: 'MW', label: 'Mon / Wed (MW)' },
+  { value: 'RA', label: 'Thu / Sat (RA)' },
 ] as const;
 
 export const TIME_WINDOWS = [
-  { value: '08:00-12:50', label: 'Morning (08:00-12:50)' },
-  { value: '13:00-17:50', label: 'Afternoon (13:00-17:50)' },
-  { value: '08:00-17:50', label: 'Full Day (08:00-17:50)' },
+  { value: 'Any', label: 'Any Time' },
+  { value: 'Morning', label: 'Morning (08:00-11:10)' },
+  { value: 'Midday', label: 'Midday (11:20-02:30)' },
+  { value: 'Afternoon', label: 'Afternoon (02:40-05:50)' },
 ] as const;
