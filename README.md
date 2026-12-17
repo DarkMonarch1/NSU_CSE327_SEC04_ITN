@@ -43,32 +43,30 @@
 
 ---
 
-## 1. Executive Summary & Core Engineering Pillars
+## ✨ Overview & Engineering Pillars
 
-**SmartAdvisor NSU** is an autonomous, high-concurrency course advising and registration platform engineered for North South University. The system is designed to completely eliminate launch-minute seat contention, timetable clashes, prerequisite violations, and manual faculty approval bottlenecks during peak enrollment periods.
+**SmartAdvisor NSU** is an autonomous, high-concurrency course advising and registration platform built for **North South University**. It eliminates launch-minute seat contention, timetable clashes, prerequisite violations, and manual advisor approval bottlenecks across Web, Android, and iOS.
+
+> [!NOTE]
+> SmartAdvisor runs in a **dual-mode storage architecture**: PostgreSQL 16 + Redis 7 in production/Docker, and a zero-dependency in-memory adapter with identical concurrency and advising semantics for local development and headless Vitest CI runs.
 
 ### Core Engineering Pillars
 
-1. **Autonomous DAG Prerequisite & Senate Rule Engine**
-   - Validates multi-tier curriculum prerequisite trees through an in-memory Directed Acyclic Graph (DAG).
-   - Enforces North South University Academic Council policies automatically:
-     - `RULE-4.2`: Senior Standing Credit Floor (strictly requires $\ge 100$ earned credits before allowing 400-level courses such as `CSE 425`).
-     - `RULE-2.1`: Prerequisite Co-Registration Exemption (permits concurrent enrollment in theory and prerequisite lab for graduating seniors).
-     - `RULE-6.3`: Consecutive Exam Load Rebalancer (detects and flags 3 consecutive final examinations within a 24-hour window).
-     - `RULE-8.4`: Department Chair $+10$ Seat Override (authorizes emergency capacity expansion up to physical room fire-code safety ceilings).
+- **Autonomous DAG Prerequisite & Senate Rule Engine** — Validates multi-tier prerequisite graphs in memory while enforcing NSU Academic Council policies before any seat is staged or locked.
+- **Dual-Algorithm Auto-Advisor (`POST /api/student/auto-advise`)** — Generates ranked, clash-free schedules up to `18` credits using weighted scoring across prerequisite priority (`weightPrereq`), timetable gap minimization (`weightGaps`), and preferred days/time windows/faculty (`weightPreference`).
+- **Zero Double-Booking via PostgreSQL 16 ACID Transactions** — Uses row-level pessimistic locking (`SELECT ... FOR UPDATE`) during registration to prevent race conditions and overbooking under concurrent load.
+- **Sub-500ms Real-Time State Synchronization** — Streams live seat and roster mutations over Server-Sent Events (`GET /api/events`) backed by Redis 7 Pub/Sub (`smartadvisor-sync`) and browser `BroadcastChannel` tab federation.
+- **Live NSU RDS4 Catalog Parser & BullMQ Worker** — Parses institutional RDS4 offerings via `npm run sync` (`services/api`) and processes background enrollment receipts with deterministic `SHA-256` verification signatures (`services/rds-worker`).
 
-2. **Zero Double-Booking via PostgreSQL 16 ACID Transactions**
-   - Eliminates race conditions and overbooking across thousands of concurrent enrollment requests.
-   - Implements strict PostgreSQL row-level pessimistic locking (`SELECT ... FOR UPDATE`) on target section records.
-   - Dual-mode architecture seamlessly provides automatic in-memory locking fallbacks with identical concurrency semantics during CI/CD headless test runs.
+### NSU Academic Senate Rules & Policy Matrix
 
-3. **Sub-500ms Cross-Platform State Synchronization**
-   - Instantaneous state dissemination across Web, Mobile, and Staff consoles via Server-Sent Events (`GET /api/v1/events`), backed by Redis 7 Pub/Sub channel `smartadvisor-sync`.
-   - Client-side tab federation via browser `BroadcastChannel` and `localStorage` storage events ensures instant reactive updates in $\le 500\text{ ms}$.
-
-4. **Headless NSU RDS Queue Execution**
-   - Decoupled asynchronous background execution via BullMQ on `rds-enrollment-queue`.
-   - Deterministic SHA-256 cryptographic verification tokens (`SHA256:...`) and receipt transaction numbers (`#RDS-TXN-2025-XXXXX`) generated upon atomic seat commitment.
+| Rule / Mechanism | Scope | Enforcement & Automated Behavior |
+| :--- | :--- | :--- |
+| **`RULE-4.2`** | Senior Standing Credit Floor | Requires `≥ 100` earned credits before allowing 400-level courses (e.g., `CSE 425`); routes blocked cases to advisor petition review. |
+| **`RULE-2.1`** | Co-Registration Exemption | Permits concurrent enrollment in theory and prerequisite lab courses for eligible graduating seniors. |
+| **`RULE-6.3`** | Consecutive Exam Load Rebalancer | Detects and flags 3 consecutive final examinations falling inside a 24-hour window. |
+| **`RULE-8.4`** | Department Chair Seat Override | Authorizes controlled capacity expansion up to physical classroom fire-code safety limits. |
+| **Program Registry** | `/api/nsu-programs` | Resolves degree program, department, and required credit ceiling automatically from a student's 10-digit NSU ID. |
 
 ---
 
