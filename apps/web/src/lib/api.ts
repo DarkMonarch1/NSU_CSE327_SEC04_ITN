@@ -1,0 +1,473 @@
+/**
+ * Typed API client.
+ *
+ * This is the single seam between the Next.js app and the backend. Every screen
+ * goes through here, so swapping the transport (or adding caching/auth later)
+ * touches one file instead of dozens of components.
+ */
+
+import type { CourseSection, StudentProfile } from '@/types';
+
+const PRODUCTION_API_BASE = 'https://nsu-smartadvisor-api.onrender.com';
+const LOCAL_API_BASE = 'http://localhost:4000';
+
+/**
+ * Resolves the API base URL.
+ *
+ * 1. `NEXT_PUBLIC_API_BASE_URL` always wins when set.
+ * 2. In the browser, localhost/127.0.0.1 talks to the local API; every other
+ *    hostname (Vercel preview/production, custom domains) uses Render.
+ * 3. During server rendering / build there is no `window`: local development
+ *    falls back to localhost while a deployed build (Vercel, NODE_ENV=production)
+ *    uses the Render backend so it never targets localhost in production.
+ */
+function resolveApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+    return isLocalHost ? LOCAL_API_BASE : PRODUCTION_API_BASE;
+  }
+
+  return process.env.NODE_ENV === 'production' || process.env.VERCEL
+    ? PRODUCTION_API_BASE
+    : LOCAL_API_BASE;
+}
+
+const API_BASE = resolveApiBase();
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      cache: 'no-store'
+    });
+  } catch {
+    throw new ApiError(
+      `Cannot reach the SmartAdvisor API at ${API_BASE}. Is the backend running?`,
+      0,
+      'network_error'
+    );
+  }
+
+  if (!response.ok) {
+    let message = `Request failed with status ${response.status}`;
+    let code: string | undefined;
+
+    try {
+      const body = await response.json();
+      if (typeof body?.message === 'string') message = body.message;
+      if (typeof body?.error === 'string') code = body.error;
+    } catch {
+      // Non-JSON error body; keep the status-based message.
+    }
+
+    throw new ApiError(message, response.status, code);
+  }
+
+  return (await response.json()) as T;
+}
+
+// ---------- Wire shapes (mirror the API responses) ----------
+
+export interface ApiMeeting {
+  days: string[];
+  startMinutes: number;
+  endMinutes: number;
+  room: string;
+}
+
+export interface ApiSection {
+  id: string;
+  courseCode: string;
+  sectionNo: string;
+  termCode: string;
+  instructor: string;
+  capacity: number;
+  enrolled: number;
+  waitlisted: number;
+  meetings: ApiMeeting[];
+  availableSeats: number;
+  isFull: boolean;
+  isArchived?: boolean;
+  archivedNote?: string;
+}
+
+export interface ApiCourse {
+  code: string;
+  title: string;
+  credits: number;
+  department: string;
+  minCreditsRequired?: number;
+  prerequisiteCodes: string[];
+}
+
+export interface ApiCourseWithSections {
+  course: ApiCourse;
+  sections: ApiSection[];
+}
+
+export interface ApiRuleFinding {
+  code: string;
+  severity: 'blocking' | 'warning';
+  message: string;
+  courseCode: string;
+}
+
+export interface ApiEvaluation {
+  section: ApiSection;
+  findings: ApiRuleFinding[];
+  addable: boolean;
+}
+
+export interface ApiReceipt {
+  transactionId: string;
+  studentId: string;
+  termCode: string;
+  totalCredits: number;
+  sections: ApiSection[];
+  issuedAt: string;
+}
+
+export interface EnrichedApiSection extends ApiSection {
+  courseTitle: string;
+  credits: number;
+  department: string;
+  prerequisiteCodes: string[];
+  minCreditsRequired?: number;
+}
+
+export interface PaginatedSectionsResponse {
+  items: EnrichedApiSection[];
+  sections: EnrichedApiSection[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface CatalogInfoResponse {
+  termCode: string;
+  source: string;
+  file?: string;
+  courses: number;
+  sections: number;
+  archivedSections: number;
+}
+
+export interface FacultySectionsResponse {
+  sections: ApiSection[];
+  total: number;
+}
+
+export interface AdminHealthResponse {
+  status: string;
+  termCode: string;
+  catalogInfo?: CatalogInfoResponse;
+  services: string[];
+}
+
+export interface SectionListParams {
+  term?: string;
+  department?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+  includeArchived?: boolean;
+}
+
+export interface ApiAcademicRecord {
+  studentId: string;
+  name?: string | null;
+  programCode?: string;
+  programName?: string;
+  department?: string;
+  requiredCredits?: number;
+  completedCourses: Array<{ code: string; grade: string; credits: number }>;
+  creditsCompleted: number;
+  cgpa: number;
+}
+
+/** Mirror of the API's NSU program registry (GET /api/nsu-programs). */
+export interface NsuProgram {
+  code: string;
+  name: string;
+  department: string;
+  requiredCredits: number;
+  corePrefixes: string[];
+  idSuffixes: string[];
+}
+
+export interface NsuProgramRegistry {
+  programs: NsuProgram[];
+  fallback: NsuProgram;
+}
+
+// ---------- Endpoints ----------
+
+export const api = {
+  listCourses(term?: string): Promise<{ courses: ApiCourseWithSections[] }> {
+    const query = term ? `?term=${encodeURIComponent(term)}` : '';
+    return request(`/api/courses${query}`);
+  },
+
+  listSectionsPaginated(params: SectionListParams = {}): Promise<PaginatedSectionsResponse> {
+    const qs = new URLSearchParams();
+    if (params.term) qs.set('term', params.term);
+    if (params.department && params.department !== 'All') qs.set('department', params.department);
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    qs.set('page', String(params.page ?? 1));
+    qs.set('limit', String(params.limit ?? 25));
+    qs.set('includeArchived', String(params.includeArchived ?? true));
+    return request(`/api/sections?${qs.toString()}`);
+  },
+
+  getCatalogInfo(): Promise<CatalogInfoResponse> {
+    return request('/api/catalog-info');
+  },
+
+  /** Read-only NSU program registry (ID suffix -> program + credit total). */
+  listNsuPrograms(): Promise<NsuProgramRegistry> {
+    return request('/api/nsu-programs');
+  },
+
+  getCourse(code: string, term?: string): Promise<ApiCourseWithSections> {
+    const query = term ? `?term=${encodeURIComponent(term)}` : '';
+    return request(`/api/courses/${encodeURIComponent(code)}${query}`);
+  },
+
+  evaluate(
+    studentId: string,
+    sectionId: string,
+    planSectionIds: string[] = []
+  ): Promise<ApiEvaluation> {
+    return request('/api/advising/evaluate', {
+      method: 'POST',
+      body: JSON.stringify({ studentId, sectionId, planSectionIds })
+    });
+  },
+
+  register(
+    studentId: string,
+    termCode: string,
+    sectionIds: string[],
+    token?: string
+  ): Promise<ApiReceipt> {
+    return request('/api/registration', {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: JSON.stringify({ studentId, termCode, sectionIds })
+    });
+  },
+
+  getFacultySections(token: string): Promise<FacultySectionsResponse> {
+    return request('/api/faculty/my-sections', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  getAdminHealth(token: string): Promise<AdminHealthResponse> {
+    return request('/api/admin/health', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  // ---------- Student Transcript & Profile ----------
+  getStudentTranscript(token: string): Promise<{ record: ApiAcademicRecord }> {
+    return request('/api/student/completed-courses', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  saveStudentTranscript(
+    token: string,
+    completedCourses: Array<{ code: string; grade: string; credits: number }>
+  ): Promise<{ record: ApiAcademicRecord }> {
+    return request('/api/student/completed-courses', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ completedCourses })
+    });
+  },
+
+  updateProfile(
+    token: string,
+    profile: { studentId: string; name: string }
+  ): Promise<{ session: AuthSession; record: ApiAcademicRecord; profile: { studentId: string; name: string } }> {
+    return request('/api/auth/profile', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(profile)
+    });
+  },
+
+  // ---------- Auto-Advisor ----------
+  autoAdvise(
+    token: string,
+    prefs: {
+      timeWindow?: 'Any' | 'Morning' | 'Midday' | 'Afternoon';
+      preferredDays?: 'Any' | 'ST' | 'MW' | 'RA';
+      preferredFacultyInitials?: string[];
+      targetCredits?: number;
+      weightPrereq?: number;
+      weightGaps?: number;
+      weightPreference?: number;
+    }
+  ): Promise<{ plans: Array<{
+    algorithm: 'milestone-first' | 'minimize-gaps';
+    sections: any[];
+    courses: any[];
+    totalCredits: number;
+    totalIdleGapMinutes: number;
+    preferenceScore: number;
+    coursesUnlocked: string[];
+    clashes: any[];
+  }> }> {
+    return request('/api/student/auto-advise', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(prefs)
+    });
+  },
+
+  health(): Promise<{ status: string; service: string }> {
+    return request('/health');
+  }
+};
+
+// ---------- Auth (OTP) ----------
+
+export interface OtpRequestResult {
+  requestId: string;
+  email: string;
+  expiresAt: string;
+  demoCode?: string;
+}
+
+export interface AuthSession {
+  token: string;
+  studentId: string;
+  email: string;
+  role: 'student' | 'faculty' | 'admin';
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export const auth = {
+  requestOtp(email: string): Promise<OtpRequestResult> {
+    return request('/api/auth/otp/request', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
+  },
+
+  verifyOtp(email: string, requestId: string, code: string): Promise<{ session: AuthSession }> {
+    return request('/api/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, requestId, code })
+    });
+  },
+
+  getMe(token: string): Promise<{ session: AuthSession }> {
+    return request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  }
+};
+
+// ---------- Mapping helpers ----------
+
+/**
+ * Mirrors the API's NSU credit resolver so lab cards and staged sections always
+ * show true NSU credits even if an older backend payload omitted them:
+ * labs 1.0 Cr, 498R 1.0 Cr, 499A/499B 1.5 Cr, otherwise the supplied credits.
+ */
+export function resolveNsuCredits(courseCode: string, rawCredits?: number): number {
+  const compact = String(courseCode ?? '').replace(/[-\s]+/g, '').toUpperCase();
+  if (compact.endsWith('498R')) return 1;
+  if (/499[AB]$/.test(compact)) return 1.5;
+  if (compact.endsWith('L')) return 1;
+  const credits = Number(rawCredits);
+  return Number.isFinite(credits) && credits > 0 ? credits : 3;
+}
+
+const API_DAY_CODES: Record<string, string> = {
+  Sun: 'S',
+  Mon: 'M',
+  Tue: 'T',
+  Wed: 'W',
+  Thu: 'R',
+  Fri: 'F',
+  Sat: 'A'
+};
+
+/** Encodes API meeting day names (`['Mon', 'Wed']`) into NSU day codes (`MW`). */
+function encodeMeetingDays(days: string[]): string {
+  const codes = days.map((day) => API_DAY_CODES[day]).filter(Boolean);
+  const unique = new Set(codes);
+  if (unique.size === 2) {
+    if (unique.has('S') && unique.has('T')) return 'ST';
+    if (unique.has('M') && unique.has('W')) return 'MW';
+    if (unique.has('R') && unique.has('A')) return 'RA';
+  }
+  return codes.join('');
+}
+
+/** Converts an API section into the UI's CourseSection shape. */
+export function toCourseSection(section: ApiSection | EnrichedApiSection, course?: ApiCourse): CourseSection {
+  const meeting = section.meetings[0];
+  const dayPattern = meeting ? encodeMeetingDays(meeting.days) : '';
+  const enriched = section as Partial<EnrichedApiSection>;
+  const rawCredits = course?.credits ?? enriched.credits ?? 3;
+
+  return {
+    id: section.id,
+    courseCode: section.courseCode,
+    courseTitle: course?.title ?? enriched.courseTitle ?? section.courseCode,
+    department: ((course?.department ?? enriched.department) as CourseSection['department']) ?? 'ECE / CSE',
+    credits: resolveNsuCredits(section.courseCode, rawCredits),
+    sectionNumber: section.sectionNo,
+    faculty: section.instructor,
+    days: dayPattern as CourseSection['days'],
+    timeSlot: meeting ? formatTimeRange(meeting.startMinutes, meeting.endMinutes) : '',
+    room: meeting?.room ?? '',
+    capacity: section.capacity,
+    enrolled: section.enrolled,
+    waitlisted: section.waitlisted,
+    minCreditsRequired: course?.minCreditsRequired ?? enriched.minCreditsRequired,
+    prerequisites: course?.prerequisiteCodes ?? enriched.prerequisiteCodes ?? [],
+    isArchived: section.isArchived,
+    archivedNote: section.archivedNote
+  };
+}
+
+export function formatClockTime(minutes: number): string {
+  const hours24 = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  const suffix = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  return `${String(hours12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatTimeRange(start: number, end: number): string {
+  return `${formatClockTime(start)} - ${formatClockTime(end)}`;
+}
+
+export const API_BASE_URL = API_BASE;
+export type { StudentProfile };

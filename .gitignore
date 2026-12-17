@@ -8,6 +8,7 @@ dist/
 build/
 .next/
 out/
+*.tsbuildinfo
 
 # Flutter / Dart
 .dart_tool/
@@ -52,6 +53,9 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# AI
+AGENTS.md
 
 # Testing and coverage
 coverage/

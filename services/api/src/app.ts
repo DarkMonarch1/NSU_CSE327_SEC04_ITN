@@ -1,35 +1,54 @@
 import express, { Request, Response } from 'express';
 import cors from 'cors';
-import { bootstrapRouter } from './routes/bootstrap';
-import { sseRouter } from './events/sseHub';
-import { studentRouter } from './routes/student';
-import { facultyRouter } from './routes/faculty';
-import { adminRouter } from './routes/admin';
-import { demoRouter } from './routes/demo';
+import { createContainer, AppServices } from './container';
+import { buildRouter, apiNotFound, apiErrorHandler } from './routes';
 
-export const app = express();
+export interface CreateAppOptions {
+  services?: AppServices;
+}
 
-app.use(cors());
-app.use(express.json());
+/**
+ * Builds the Express application.
+ *
+ * Accepts injected services so tests can supply a fresh in-memory container
+ * per test without touching module-level state.
+ */
+export function createApp(options: CreateAppOptions = {}) {
+  if (!(options.services as AppServices | undefined)) {
+    throw new Error('createApp requires injected services; use await appPromise or createAppAsync.');
+  }
+  const services = options.services as AppServices;
+  const app = express();
 
-app.use('/api/v1', bootstrapRouter);
-app.use('/api/v1', sseRouter);
-app.use('/api/v1/student', studentRouter);
-app.use('/api/v1/faculty', facultyRouter);
-app.use('/api/v1/admin', adminRouter);
-app.use('/api/v1/demo', demoRouter);
+  app.use(cors());
+  app.use(express.json({ limit: '1mb' }));
 
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'smartadvisor-api'
+  app.get('/health', (_req: Request, res: Response) => {
+    res.status(200).json({
+      status: 'ok',
+      service: 'smartadvisor-api'
+    });
   });
-});
 
-app.get('/', (_req: Request, res: Response) => {
-  res.status(200).json({
-    message: 'Welcome to SmartAdvisor NSU API',
-    course: 'CSE 327 Sec 04',
-    supervisor: 'Intisar Tahmeed (ITN)'
+  app.get('/', (_req: Request, res: Response) => {
+    res.status(200).json({
+      message: 'Welcome to SmartAdvisor NSU API',
+      course: 'CSE 327 Sec 04',
+      supervisor: 'Intisar Tahmid Naheen [ITN]'
+    });
   });
-});
+
+  app.use(buildRouter(services));
+
+  app.use(apiNotFound);
+  app.use(apiErrorHandler);
+
+  return app;
+}
+
+export async function createAppAsync(options: CreateAppOptions = {}) {
+  const services = options.services ?? (await createContainer());
+  return createApp({ services });
+}
+
+export const appPromise = createAppAsync();

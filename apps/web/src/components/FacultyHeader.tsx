@@ -4,20 +4,25 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useAuth } from '@/hooks/useAuth';
 import {
   Users,
   FileCheck2,
   BookOpen,
-  Sliders,
-  History,
-  CheckCircle2,
-  Server,
-  UserCheck
+  Sliders
 } from 'lucide-react';
 
 export function FacultyHeader() {
   const pathname = usePathname();
   const { exceptions } = useSmartAdvisor();
+  const { session } = useAuth();
+
+  const isItn = session?.email === 'intisar.naheen@northsouth.edu';
+  const facultyName = isItn ? 'Intisar Tahmid Naheen [ITN]' : 'Dr. Nova Ahmed [NvA]';
+  const facultyTitle = isItn
+    ? 'Dept. of ECE • Course Supervisor (ITN)'
+    : 'Dept. of ECE • Advising Committee';
+  const facultyInitials = isItn ? 'ITN' : 'NvA';
 
   const pendingCount = exceptions.filter((e) => e.status === 'pending').length;
 
@@ -55,11 +60,11 @@ export function FacultyHeader() {
           {/* Right Faculty Profile */}
           <div className="flex items-center gap-3">
             <div className="text-right hidden sm:block">
-              <div className="font-bold text-xs text-slate-900">Dr. Nova Ahmed</div>
-              <div className="text-[10px] text-slate-500 font-mono">Chair &bull; ECE Advising Comm.</div>
+              <div className="font-bold text-xs text-slate-900">{facultyName}</div>
+              <div className="text-[10px] text-slate-500 font-mono">{facultyTitle}</div>
             </div>
             <div className="w-9 h-9 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center justify-center shadow-sm">
-              NA
+              {facultyInitials}
             </div>
           </div>
         </div>

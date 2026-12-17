@@ -1,0 +1,136 @@
+import { Course, Section, AcademicRecord } from '../domain/types';
+
+/**
+ * Ports (hexagonal architecture).
+ *
+ * These interfaces define what the application layer needs. Adapters
+ * (in-memory for tests, Postgres for production) implement them. No module
+ * may import an adapter directly — only the composition root wires them.
+ */
+
+export interface CourseRepository {
+  listCourses(): Promise<Course[]>;
+  findCourse(code: string): Promise<Course | null>;
+  upsertCourses(courses: readonly Course[]): Promise<{ inserted: number; updated: number }>;
+}
+
+export interface SectionRepository {
+  listSections(filter?: { termCode?: string; courseCode?: string }): Promise<Section[]>;
+  findSection(id: string): Promise<Section | null>;
+  upsertSections(sections: readonly Section[]): Promise<{ inserted: number; updated: number }>;
+  /** Returns the section after applying the delta, or null if it does not exist. */
+  adjustEnrollment(id: string, delta: number): Promise<Section | null>;
+}
+
+/** Resolved NSU program persisted with a student's academic record. */
+export interface StudentProgram {
+  programCode: string;
+  programName: string;
+  department: string;
+  requiredCredits: number;
+}
+
+/** Display profile stored alongside an academic record. */
+export interface StudentProfile {
+  studentId: string;
+  /** Null for records that only exist to carry a resolved program. */
+  name: string | null;
+  /** Absent on rows written before program resolution existed. */
+  program?: StudentProgram;
+}
+
+export interface StudentRepository {
+  findAcademicRecord(studentId: string): Promise<AcademicRecord | null>;
+  upsertAcademicRecord(record: AcademicRecord): Promise<void>;
+  findStudentProfile(studentId: string): Promise<StudentProfile | null>;
+  upsertStudentProfile(profile: StudentProfile): Promise<void>;
+}
+
+/** Append-only record of seat changes; the audit trail for contention. */
+export interface SeatEvent {
+  sectionId: string;
+  delta: number;
+  reason: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface SeatEventRepository {
+  record(event: SeatEvent): Promise<void>;
+  listForSection(sectionId: string): Promise<SeatEvent[]>;
+}
+
+/**
+ * Outbound port for one-time-passcode delivery.
+ *
+ * Implementations may be Brevo (HTTPS email), a local console logger, or an
+ * in-memory mock for tests. The auth module depends only on this interface.
+ */
+export interface OtpDelivery {
+  to: string;
+  code: string;
+  expiresAt: string;
+  requestId: string;
+}
+
+export interface OtpSender {
+  sendOtp(delivery: OtpDelivery): Promise<void>;
+}
+
+/** Persistent store for auth challenges and sessions. */
+export interface OtpChallenge {
+  requestId: string;
+  email: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  consumedAt?: string;
+}
+
+export interface AuthSession {
+  token: string;
+  studentId: string;
+  email: string;
+  role: 'student' | 'faculty' | 'admin';
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export interface AuthChallengeRepository {
+  save(challenge: OtpChallenge): Promise<void>;
+  findById(requestId: string): Promise<OtpChallenge | null>;
+}
+
+export interface AuthSessionRepository {
+  save(session: AuthSession): Promise<void>;
+  findByToken(token: string): Promise<AuthSession | null>;
+  /** Most recent session for an email, used to remember a chosen NSU student ID. */
+  findByEmail(email: string): Promise<AuthSession | null>;
+}
+/** Raised when a seat mutation would violate capacity or an invariant. */
+export class CapacityError extends Error {
+  constructor(
+    message: string,
+    readonly sectionId: string
+  ) {
+    super(message);
+    this.name = 'CapacityError';
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotFoundError';
+  }
+}
+
+export class ValidationError extends Error {
+  constructor(
+    message: string,
+    readonly details?: unknown
+  ) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}

@@ -29,6 +29,7 @@ jobs:
           npm ci
           npm run typecheck
           npm test
+          npm run smoke:live
 
       - name: Test & Typecheck RDS Worker
         working-directory: services/rds-worker
@@ -64,29 +65,26 @@ jobs:
         run: npm run build
 
   mobile-ci:
-    name: Mobile App CI (Flutter)
+    name: Mobile App CI (Expo/React Native)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
         with:
-          channel: 'stable'
-          cache: true
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: apps/mobile/package-lock.json
 
-      - name: Get packages
+      - name: Install dependencies
         working-directory: apps/mobile
-        run: flutter pub get
+        run: npm ci
 
-      - name: Analyze Flutter codebase
+      - name: Typecheck mobile application
         working-directory: apps/mobile
-        run: flutter analyze --no-fatal-infos
-
-      - name: Run Flutter tests
-        working-directory: apps/mobile
-        run: flutter test
+        run: npx tsc --noEmit
 
   docker-smoke-test:
     name: Docker Smoke Test

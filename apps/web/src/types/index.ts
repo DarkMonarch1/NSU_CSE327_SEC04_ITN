@@ -4,7 +4,9 @@ export interface StudentProfile {
   id: string; // 2412159042
   name: string; // Rahim Ahmed
   email: string;
-  program: string; // B.Sc in Computer Science and Engineering
+  program: string; // BS in Computer Science & Engineering (CSE)
+  programCode: string; // CSE
+  department: string; // Course Radar tab, e.g. CSE
   standing: string; // Senior Standing
   creditsCompleted: number; // 96
   creditsTotal: number; // 130
@@ -34,6 +36,8 @@ export interface CourseSection {
   minCreditsRequired?: number; // 100 for CSE 425
   prerequisites: string[]; // ["CSE 215"]
   isLab?: boolean;
+  isArchived?: boolean; // Archived reference section (not current semester)
+  archivedNote?: string;
 }
 
 export interface StagedSection {
@@ -123,3 +127,6 @@ export interface ScheduleReceipt {
   sections: CourseSection[];
   digitalSignature: string;
 }
+
+/** Where the current data came from, surfaced in the header. */
+export type DataSource = 'demo' | 'live';

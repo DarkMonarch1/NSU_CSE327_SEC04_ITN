@@ -22,6 +22,7 @@ import {
 
 export function GlobalModals() {
   const {
+    student,
     activeModal,
     modalPayload,
     closeModal,
@@ -106,7 +107,7 @@ export function GlobalModals() {
               </div>
               <div className="flex items-center gap-2 text-slate-600">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Standing Exception case <strong>#EX-2025-0841</strong> is logged with Dr. Nova Ahmed</span>
+                <span>Standing Exception case <strong>#EX-2025-0841</strong> is logged with ECE Advising Comm.</span>
               </div>
             </div>
 
@@ -354,11 +355,11 @@ export function GlobalModals() {
             <div className="flex items-center justify-between text-xs pb-3 border-b border-slate-100">
               <div>
                 <span className="text-slate-500">Student:</span>{' '}
-                <strong className="text-slate-900">Rahim Ahmed (2412159042)</strong>
+                <strong className="text-slate-900">{student.name} ({student.id})</strong>
               </div>
               <div>
                 <span className="text-slate-500">Semester:</span>{' '}
-                <strong className="text-slate-900">Spring 2025</strong>
+                <strong className="text-slate-900">Spring 2027 (271)</strong>
               </div>
             </div>
 
@@ -471,7 +472,7 @@ export function GlobalModals() {
                   >
                     <option value="MW">MW (Mon/Wed)</option>
                     <option value="ST">ST (Sun/Tue)</option>
-                    <option value="RA">RA (Thu Lab)</option>
+                    <option value="RA">RA (Thu/Sat)</option>
                   </select>
                 </div>
                 <div>

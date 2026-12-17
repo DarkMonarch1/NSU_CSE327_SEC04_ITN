@@ -1,0 +1,266 @@
+import { describe, it, expect } from 'vitest';
+import {
+  evaluateSelection,
+  isAddable,
+  blockingFindings,
+  completedCourseCodes,
+  totalCredits,
+  isPassingGrade,
+  summarizeTranscript,
+  DEFAULT_ADVISING_POLICY,
+  PlacedCourse
+} from './advising';
+import { AcademicRecord, Course, Section, Meeting } from './types';
+
+const meeting = (days: Meeting['days'], start: number, end: number, room = 'SAC 101'): Meeting => ({
+  days,
+  startMinutes: start,
+  endMinutes: end,
+  room
+});
+
+const section = (overrides: Partial<Section> = {}): Section => ({
+  id: 'CSE327-01',
+  courseCode: 'CSE 327',
+  sectionNo: '01',
+  termCode: 'SPRING2025',
+  instructor: 'Dr. Nabeel Mohammed',
+  capacity: 40,
+  enrolled: 28,
+  waitlisted: 0,
+  meetings: [meeting(['Sun', 'Tue'], 680, 770, 'SAC 502')],
+  ...overrides
+});
+
+const course = (overrides: Partial<Course> = {}): Course => ({
+  code: 'CSE 327',
+  title: 'Software Engineering',
+  credits: 3,
+  department: 'ECE / CSE',
+  prerequisiteCodes: ['CSE 215'],
+  ...overrides
+});
+
+const record = (overrides: Partial<AcademicRecord> = {}): AcademicRecord => ({
+  studentId: '2412159042',
+  completedCourses: [
+    { code: 'CSE 215', grade: 'A' },
+    { code: 'CSE 311', grade: 'A-' }
+  ],
+  creditsCompleted: 96,
+  cgpa: 3.64,
+  ...overrides
+});
+
+const placed = (overrides: Partial<PlacedCourse> = {}): PlacedCourse => ({
+  section: section(),
+  credits: 3,
+  ...overrides
+});
+
+describe('isPassingGrade', () => {
+  it('accepts passing grades and rejects failing ones', () => {
+    expect(isPassingGrade('A')).toBe(true);
+    expect(isPassingGrade('a-')).toBe(true);
+    expect(isPassingGrade('C')).toBe(true);
+    expect(isPassingGrade('D')).toBe(true);
+    expect(isPassingGrade('F')).toBe(false);
+    expect(isPassingGrade('W')).toBe(false);
+    expect(isPassingGrade('I')).toBe(false);
+  });
+});
+
+describe('summarizeTranscript', () => {
+  it('earns credits for every non-F grade and ignores F', () => {
+    const summary = summarizeTranscript([
+      { code: 'CSE 115', grade: 'A', credits: 3 },
+      { code: 'CSE 231', grade: 'F', credits: 3 },
+      { code: 'PHY 107', grade: 'P', credits: 1 }
+    ]);
+
+    expect(summary.creditsCompleted).toBe(4);
+  });
+
+  it('computes the NSU 4.0 CGPA from graded credits only', () => {
+    const summary = summarizeTranscript([
+      { code: 'CSE 115', grade: 'A', credits: 3 }, // 4.0 * 3 = 12.0
+      { code: 'CSE 173', grade: 'A-', credits: 3 }, // 3.7 * 3 = 11.1
+      { code: 'CSE 231', grade: 'B+', credits: 3 }, // 3.3 * 3 = 9.9
+      { code: 'PHY 107', grade: 'P', credits: 1 } // ungraded, excluded
+    ]);
+
+    expect(summary.creditsCompleted).toBe(10);
+    expect(summary.cgpa).toBe(3.67);
+  });
+
+  it('returns a zero CGPA when no grade carries points', () => {
+    expect(summarizeTranscript([]).cgpa).toBe(0);
+    expect(summarizeTranscript([{ code: 'PHY 107', grade: 'P', credits: 1 }]).cgpa).toBe(0);
+  });
+});
+
+describe('completedCourseCodes', () => {
+  it('counts only passing grades and normalises codes', () => {
+    const codes = completedCourseCodes(
+      record({
+        completedCourses: [
+          { code: 'cse 215', grade: 'A' },
+          { code: 'CSE 311', grade: 'F' },
+          { code: 'MAT 361', grade: 'B+' }
+        ]
+      })
+    );
+
+    expect(codes.has('CSE 215')).toBe(true);
+    expect(codes.has('MAT 361')).toBe(true);
+    expect(codes.has('CSE 311')).toBe(false);
+  });
+});
+
+describe('totalCredits', () => {
+  it('sums credits across placed courses', () => {
+    expect(totalCredits([])).toBe(0);
+    expect(totalCredits([placed(), placed({ credits: 1 })])).toBe(4);
+  });
+});
+
+describe('evaluateSelection', () => {
+  it('returns no findings for a clean, eligible selection', () => {
+    const findings = evaluateSelection(record(), [], placed(), course());
+    expect(blockingFindings(findings)).toHaveLength(0);
+    expect(isAddable(findings)).toBe(true);
+  });
+
+  it('blocks when a prerequisite is missing', () => {
+    const findings = evaluateSelection(
+      record({ completedCourses: [] }),
+      [],
+      placed(),
+      course()
+    );
+
+    expect(isAddable(findings)).toBe(false);
+    expect(findings.map((f) => f.code)).toContain('PREREQUISITE_MISSING');
+  });
+
+  it('passes a prerequisite earned with the lowest passing grade', () => {
+    const findings = evaluateSelection(
+      record({ completedCourses: [{ code: 'CSE 215', grade: 'D' }] }),
+      [],
+      placed(),
+      course()
+    );
+
+    expect(isAddable(findings)).toBe(true);
+  });
+
+  it('blocks entry to a course below the credit floor', () => {
+    const findings = evaluateSelection(
+      record({ creditsCompleted: 96 }),
+      [],
+      placed({ section: section({ courseCode: 'CSE 425', id: 'CSE425-01' }) }),
+      course({ code: 'CSE 425', minCreditsRequired: 100, prerequisiteCodes: [] })
+    );
+
+    expect(isAddable(findings)).toBe(false);
+    const floor = findings.find((f) => f.code === 'CREDIT_FLOOR');
+    expect(floor?.message).toContain('100');
+    expect(floor?.message).toContain('96');
+  });
+
+  it('allows a course at or above the credit floor', () => {
+    const findings = evaluateSelection(
+      record({ creditsCompleted: 100 }),
+      [],
+      placed(),
+      course({ minCreditsRequired: 100, prerequisiteCodes: [] })
+    );
+
+    expect(isAddable(findings)).toBe(true);
+  });
+
+  it('blocks a full section', () => {
+    const findings = evaluateSelection(
+      record(),
+      [],
+      placed({ section: section({ enrolled: 40, capacity: 40 }) }),
+      course()
+    );
+
+    expect(isAddable(findings)).toBe(false);
+    expect(findings.map((f) => f.code)).toContain('SECTION_FULL');
+  });
+
+  it('warns but does not block when few seats remain', () => {
+    const findings = evaluateSelection(
+      record(),
+      [],
+      placed({ section: section({ enrolled: 37, capacity: 40 }) }),
+      course()
+    );
+
+    expect(isAddable(findings)).toBe(true);
+    const few = findings.find((f) => f.code === 'FEW_SEATS_LEFT');
+    expect(few?.severity).toBe('warning');
+  });
+
+  it('blocks a timetable clash with the existing plan', () => {
+    const findings = evaluateSelection(
+      record(),
+      [
+        placed({
+          section: section({
+            id: 'CSE311-03',
+            courseCode: 'CSE 311',
+            meetings: [meeting(['Sun'], 720, 810, 'NAC 408')]
+          })
+        })
+      ],
+      placed(),
+      course()
+    );
+
+    expect(isAddable(findings)).toBe(false);
+    expect(findings.map((f) => f.code)).toContain('TIMETABLE_CLASH');
+  });
+
+  it('blocks when the projected credit total exceeds the cap', () => {
+    const findings = evaluateSelection(
+      record(),
+      [placed({ credits: 12 }), placed({ credits: 3 })],
+      placed({ credits: 3 }),
+      course()
+    );
+
+    expect(isAddable(findings)).toBe(false);
+    const overload = findings.find((f) => f.code === 'CREDIT_OVERLOAD');
+    expect(overload?.message).toContain('18');
+    expect(overload?.message).toContain(String(DEFAULT_ADVISING_POLICY.maxCreditsPerTerm));
+  });
+
+  it('blocks re-taking an already completed course', () => {
+    const findings = evaluateSelection(
+      record({ completedCourses: [{ code: 'CSE 327', grade: 'B' }] }),
+      [],
+      placed(),
+      course({ prerequisiteCodes: [] })
+    );
+
+    expect(isAddable(findings)).toBe(false);
+    expect(findings.map((f) => f.code)).toContain('ALREADY_COMPLETED');
+  });
+
+  it('reports every independent violation at once', () => {
+    const findings = evaluateSelection(
+      record({ completedCourses: [], creditsCompleted: 10 }),
+      [],
+      placed({ section: section({ enrolled: 40, capacity: 40 }) }),
+      course({ minCreditsRequired: 100 })
+    );
+
+    const codes = findings.map((f) => f.code);
+    expect(codes).toContain('PREREQUISITE_MISSING');
+    expect(codes).toContain('CREDIT_FLOOR');
+    expect(codes).toContain('SECTION_FULL');
+  });
+});

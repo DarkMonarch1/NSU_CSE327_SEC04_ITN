@@ -4,7 +4,7 @@ import { Providers } from './providers';
 
 export const metadata: Metadata = {
   title: 'SmartAdvisor NSU | Autonomous Advising & Registration Engine',
-  description: 'CSE 327 Sec 04 (Spring 2026) | Supervised by Intisar Tahmeed Sir (ITN)',
+  description: 'CSE 327 Sec 04 (Spring 2026) | Supervised by Intisar Tahmid Naheen [ITN]',
 };
 
 export default function RootLayout({

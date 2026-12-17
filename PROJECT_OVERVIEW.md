@@ -50,10 +50,17 @@ NSU_CSE327_SEC04_ITN/
 │   ├── web/                      # Next.js App Router + TypeScript + Tailwind CSS web portal
 │   └── mobile/                   # Flutter cross-platform mobile client for students
 ├── services/
-│   ├── api/                      # Core Express + TypeScript REST API (`GET /health`)
+│   ├── api/                      # Express + TypeScript API: domain, ports, adapters, REST routes
 │   └── rds-worker/               # BullMQ + TypeScript background queue worker
 ├── infrastructure/
 │   └── docker-compose.yml        # PostgreSQL 16, Redis 7, and API container orchestration
+├── data/
+│   ├── examples/                 # Sample RDS4-style CSV export
+│   └── inbox/                    # Drop-zone for human-saved RDS4 course exports (see inbox/README.md)
+├── docs/
+│   ├── BUILD_ROADMAP.md          # Phased build plan, gap analysis, architecture & resume protocol
+│   ├── DEMO_RUNBOOK.md           # Beginner's step-by-step for the faculty demo
+│   └── PROGRESS_ADDENDUM.md      # Verified implementation state and remaining scope
 ├── PROJECT_OVERVIEW.md           # System documentation, monorepo guide & team roster
 └── README.md                     # Original repository README
 ```
@@ -94,7 +101,7 @@ npm run dev
 ```bash
 cd apps/mobile
 flutter pub get
-flutter analyze --no-fatal-infos
+flutter analyze
 flutter test
 ```
 

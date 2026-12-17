@@ -1,309 +1,395 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { app } from './app';
-import { backendStore } from './store/backendStore';
-import { checkCreditFloor, detectScheduleClashes } from './services/ruleValidator';
-import { INITIAL_STUDENT, INITIAL_SECTIONS } from './seedData';
-import { CourseSection, ExceptionCase, BypassRule, EscalationItem } from './types';
+import { createApp } from './app';
+import { createTestServices } from './container';
+import { SEED_TERM } from './seed/catalog';
 
-describe('SmartAdvisor API Health Check', () => {
-  it('GET /health should return 200 and ok status', async () => {
-    const res = await request(app).get('/health');
+/** Fresh app + isolated in-memory store per test, so mutations never leak. */
+const freshApp = () => createApp({ services: createTestServices() });
+
+describe('health and root', () => {
+  it('GET /health returns ok', async () => {
+    const res = await request(freshApp()).get('/health');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      status: 'ok',
-      service: 'smartadvisor-api'
-    });
+    expect(res.body).toEqual({ status: 'ok', service: 'smartadvisor-api' });
   });
 
-  it('GET / should return welcome message with course information', async () => {
-    const res = await request(app).get('/');
+  it('GET / returns course information', async () => {
+    const res = await request(freshApp()).get('/');
     expect(res.status).toBe(200);
     expect(res.body.course).toBe('CSE 327 Sec 04');
-    expect(res.body.supervisor).toBe('Intisar Tahmeed (ITN)');
+    expect(res.body.supervisor).toBe('Intisar Tahmid Naheen [ITN]');
   });
 });
 
-describe('SmartAdvisor Bootstrap & Rule Validator', () => {
-  it('GET /api/v1/bootstrap returns 200 with complete initial state and derived values', async () => {
-    const res = await request(app).get('/api/v1/bootstrap');
-    expect(res.status).toBe(200);
-    expect(res.body.student.id).toBe('2412159042');
-    expect(res.body.sections).toHaveLength(9);
-    expect(res.body.stagedSectionIds).toHaveLength(4);
-    expect(res.body.totalCredits).toBe(10);
-    expect(res.body.exceptions).toHaveLength(3);
-    expect(res.body.bypassRules).toHaveLength(4);
+describe('OTP authentication API', () => {
+  it('rejects non-NSU email domains', async () => {
+    const res = await request(freshApp()).post('/api/auth/otp/request').send({ email: 'rahim@gmail.com' });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('validation_failed');
   });
 
-  it('checkCreditFloor blocks CSE425-01 under Rule 4.2 and passes CSE327-01', () => {
-    const cse425 = INITIAL_SECTIONS.find((s) => s.id === 'CSE425-01')!;
-    const cse327 = INITIAL_SECTIONS.find((s) => s.id === 'CSE327-01')!;
+  it('requests, verifies and authenticates through the shared API', async () => {
+    const app = freshApp();
+    const requestOtp = await request(app)
+      .post('/api/auth/otp/request')
+      .send({ email: '2412159042@northsouth.edu' });
 
-    const result425 = checkCreditFloor(cse425, INITIAL_STUDENT);
-    expect(result425.passed).toBe(false);
-    expect(result425.ruleCode).toBe('RULE-4.2');
-    expect(result425.studentCredits).toBe(96);
-    expect(result425.requiredCredits).toBe(100);
+    expect(requestOtp.status).toBe(200);
+    expect(requestOtp.body.email).toBe('2412159042@northsouth.edu');
+    expect(requestOtp.body.requestId).toMatch(/^[a-f0-9]{32}$/);
+    expect(requestOtp.body.demoCode).toMatch(/^\d{6}$/);
 
-    const result327 = checkCreditFloor(cse327, INITIAL_STUDENT);
-    expect(result327.passed).toBe(true);
-    expect(result327.ruleCode).toBe('RULE-4.2');
-  });
+    const verify = await request(app).post('/api/auth/otp/verify').send({
+      email: '2412159042@northsouth.edu',
+      requestId: requestOtp.body.requestId,
+      code: requestOtp.body.demoCode
+    });
 
-  it('detectScheduleClashes detects a clash when two sections share overlapping days and timeSlot', () => {
-    const sectionA: CourseSection = {
-      ...INITIAL_SECTIONS[0],
-      days: 'ST',
-      timeSlot: '11:20 AM - 12:50 PM'
-    };
-    const sectionB: CourseSection = {
-      ...INITIAL_SECTIONS[1],
-      days: 'Sun',
-      timeSlot: '11:20 AM - 12:50 PM'
-    };
+    expect(verify.status).toBe(200);
+    expect(verify.body.session.studentId).toBe('2412159042');
+    expect(verify.body.session.role).toBe('student');
+    expect(verify.body.session.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    const clashes = detectScheduleClashes([sectionA, sectionB]);
-    expect(clashes).toHaveLength(1);
-    expect(clashes[0].sectionA.id).toBe(sectionA.id);
-    expect(clashes[0].sectionB.id).toBe(sectionB.id);
-    expect(clashes[0].day).toBe('ST');
-    expect(clashes[0].time).toBe('11:20 AM - 12:50 PM');
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${verify.body.session.token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.session.email).toBe('2412159042@northsouth.edu');
+
+    const unauthorized = await request(app).get('/api/auth/me');
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body.error).toBe('unauthorized');
   });
 });
 
-describe('Student Portal Advising & ACID Enrollment Routes', () => {
-  beforeEach(() => {
-    backendStore.resetState();
+describe('PUT /api/auth/profile', () => {
+  const signIn = async (app: ReturnType<typeof freshApp>, email: string) => {
+    const otp = await request(app).post('/api/auth/otp/request').send({ email });
+    const verify = await request(app).post('/api/auth/otp/verify').send({
+      email,
+      requestId: otp.body.requestId,
+      code: otp.body.demoCode
+    });
+    return verify.body.session as { token: string; studentId: string };
+  };
+
+  it('persists a real 10-digit NSU ID and display name', async () => {
+    const app = freshApp();
+    const session = await signIn(app, 'new.student@northsouth.edu');
+    expect(session.studentId).toBe('new.student@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '2412000001', name: 'New Student' });
+
+    expect(profile.status).toBe(200);
+    expect(profile.body.session.studentId).toBe('2412000001');
+    expect(profile.body.profile).toEqual({
+      studentId: '2412000001',
+      name: 'New Student',
+      program: {
+        programCode: 'GEN',
+        programName: 'General Undergraduate',
+        department: 'All',
+        requiredCredits: 130
+      }
+    });
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${profile.body.session.token}`);
+
+    expect(transcript.status).toBe(200);
+    expect(transcript.body.record.studentId).toBe('2412000001');
+    expect(transcript.body.record.name).toBe('New Student');
+    expect(transcript.body.record.programCode).toBe('GEN');
+    expect(transcript.body.record.requiredCredits).toBe(130);
   });
 
-  it('POST /api/v1/student/cart/stage with { sectionId: "CSE331-01" } returns 200 and adds CSE331-01 to stagedSectionIds', async () => {
-    const res = await request(app)
-      .post('/api/v1/student/cart/stage')
-      .send({ sectionId: 'CSE331-01' });
+  it('auto-detects the CSE program from a 10-digit ID ending in 42', async () => {
+    const app = freshApp();
+    const session = await signIn(app, '2412159042@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '2412159042', name: 'Jihanur Rahman Ratul' });
+
+    expect(profile.body.profile.program).toEqual({
+      programCode: 'CSE',
+      programName: 'BS in Computer Science & Engineering (CSE)',
+      department: 'CSE',
+      requiredCredits: 130
+    });
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${profile.body.session.token}`);
+
+    expect(transcript.body.record.programCode).toBe('CSE');
+    expect(transcript.body.record.programName).toBe('BS in Computer Science & Engineering (CSE)');
+    expect(transcript.body.record.department).toBe('CSE');
+    expect(transcript.body.record.requiredCredits).toBe(130);
+  });
+
+  it('rejects IDs that are not exactly 10 digits', async () => {
+    const app = freshApp();
+    const session = await signIn(app, 'new.student@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '241200', name: 'New Student' });
+
+    expect(profile.status).toBe(422);
+    expect(profile.body.message).toMatch(/10 digits/);
+  });
+
+  it('requires a valid bearer token', async () => {
+    const res = await request(freshApp())
+      .put('/api/auth/profile')
+      .send({ studentId: '2412000001', name: 'New Student' });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('GET /api/nsu-programs', () => {
+  it('exposes the full NSU program registry with credit requirements', async () => {
+    const res = await request(freshApp()).get('/api/nsu-programs');
 
     expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.state.stagedSectionIds).toContain('CSE331-01');
+    expect(res.body.programs.length).toBeGreaterThanOrEqual(18);
+
+    const cse = res.body.programs.find((program: { code: string }) => program.code === 'CSE');
+    expect(cse).toMatchObject({ department: 'CSE', requiredCredits: 130, idSuffixes: ['42'] });
+
+    const architecture = res.body.programs.find(
+      (program: { code: string }) => program.code === 'ARCH'
+    );
+    expect(architecture.requiredCredits).toBe(170);
+
+    expect(res.body.fallback).toMatchObject({ code: 'GEN', requiredCredits: 130 });
+  });
+});
+
+describe('PUT /api/student/completed-courses', () => {
+  const studentSession = async (app: ReturnType<typeof freshApp>) => {
+    const otp = await request(app)
+      .post('/api/auth/otp/request')
+      .send({ email: '2412159042@northsouth.edu' });
+    const verify = await request(app).post('/api/auth/otp/verify').send({
+      email: '2412159042@northsouth.edu',
+      requestId: otp.body.requestId,
+      code: otp.body.demoCode
+    });
+    return verify.body.session.token as string;
+  };
+
+  it('stores earned credits and a computed CGPA', async () => {
+    const app = freshApp();
+    const token = await studentSession(app);
+
+    const saved = await request(app)
+      .put('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        completedCourses: [
+          { code: 'CSE 115', grade: 'A', credits: 3 },
+          { code: 'CSE 173', grade: 'A-', credits: 3 },
+          { code: 'CSE 231', grade: 'F', credits: 3 }
+        ]
+      });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body.record.creditsCompleted).toBe(6);
+    // A + A- earn 6 credits; F earns none but still counts as 0.0 quality points.
+    expect(saved.body.record.cgpa).toBe(2.57);
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(transcript.body.record.creditsCompleted).toBe(6);
+    expect(transcript.body.record.cgpa).toBe(2.57);
+  });
+});
+
+describe('GET /api/courses', () => {
+  it('lists every seeded course with sections and seat counts', async () => {
+    const res = await request(freshApp()).get(`/api/courses?term=${SEED_TERM}`);
+
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.courses)).toBe(true);
+
+    const cse327 = res.body.courses.find((c: { course: { code: string } }) => c.course.code === 'CSE 327');
+    expect(cse327.sections).toHaveLength(5);
+
+    const sec01 = cse327.sections.find((s: { sectionNo: string }) => s.sectionNo === '01');
+    expect(sec01.availableSeats).toBe(12);
+    expect(sec01.isFull).toBe(false);
   });
 
-  it('POST /api/v1/student/cart/stage with { sectionId: "CSE425-01" } returns 422 with modal: "rule_alert" and payload.ruleCode === "RULE-4.2"', async () => {
-    const res = await request(app)
-      .post('/api/v1/student/cart/stage')
-      .send({ sectionId: 'CSE425-01' });
+  it("includes ITN sir's courses and his CSE 327 section", async () => {
+    const res = await request(freshApp()).get(`/api/courses?term=${SEED_TERM}`);
+
+    const codes = res.body.courses.map((c: { course: { code: string } }) => c.course.code);
+    for (const code of ['CSE 173', 'CSE 299', 'CSE 498R']) {
+      expect(codes).toContain(code);
+    }
+
+    const cse327 = res.body.courses.find((c: { course: { code: string } }) => c.course.code === 'CSE 327');
+    const sec05 = cse327.sections.find((s: { sectionNo: string }) => s.sectionNo === '05');
+    expect(sec05.instructor).toContain('Intisar Tahmid Naheen');
+    expect(sec05.availableSeats).toBe(16);
+  });
+
+  it('returns an empty list for a term with no offerings', async () => {
+    const res = await request(freshApp()).get('/api/courses?term=FALL2025');
+    expect(res.status).toBe(200);
+    expect(res.body.courses.every((c: { sections: unknown[] }) => c.sections.length === 0)).toBe(true);
+  });
+});
+
+describe('GET /api/courses/:code', () => {
+  it('returns one course with sorted sections', async () => {
+    const res = await request(freshApp()).get(`/api/courses/CSE%20327?term=${SEED_TERM}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.course.title).toBe('Software Engineering');
+    expect(res.body.sections.map((s: { sectionNo: string }) => s.sectionNo)).toEqual(['01', '02', '03', '04', '05']);
+  });
+
+  it('returns 404 for an unknown course', async () => {
+    const res = await request(freshApp()).get('/api/courses/CSE%20999');
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('not_found');
+  });
+});
+
+describe('GET /api/sections', () => {
+  it('filters by course code', async () => {
+    const res = await request(freshApp()).get('/api/sections?course=CSE%20327');
+    expect(res.status).toBe(200);
+    expect(res.body.sections).toHaveLength(5);
+  });
+
+  it('returns all sections when unfiltered', async () => {
+    const res = await request(freshApp()).get('/api/sections');
+    expect(res.status).toBe(200);
+    expect(res.body.sections.length).toBeGreaterThan(0);
+  });
+});
+
+describe('POST /api/advising/evaluate', () => {
+  it('approves an eligible section', async () => {
+    const res = await request(freshApp())
+      .post('/api/advising/evaluate')
+      .send({ studentId: '2412159042', sectionId: 'CSE327-01' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.addable).toBe(true);
+  });
+
+  it('explains why CSE 425 is blocked', async () => {
+    const res = await request(freshApp())
+      .post('/api/advising/evaluate')
+      .send({ studentId: '2412159042', sectionId: 'CSE425-01' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.addable).toBe(false);
+    expect(res.body.findings.map((f: { code: string }) => f.code)).toContain('CREDIT_FLOOR');
+  });
+
+  it('detects a clash against the supplied plan', async () => {
+    const res = await request(freshApp()).post('/api/advising/evaluate').send({
+      studentId: '2412159042',
+      sectionId: 'CSE327-03',
+      planSectionIds: ['MAT361-04']
+    });
+
+    expect(res.body.findings.map((f: { code: string }) => f.code)).toContain('TIMETABLE_CLASH');
+  });
+
+  it('rejects a request with no studentId', async () => {
+    const res = await request(freshApp()).post('/api/advising/evaluate').send({ sectionId: 'CSE327-01' });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('validation_failed');
+  });
+
+  it('returns 404 for an unknown student', async () => {
+    const res = await request(freshApp())
+      .post('/api/advising/evaluate')
+      .send({ studentId: '0000000000', sectionId: 'CSE327-01' });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /api/registration', () => {
+  it('registers an eligible plan and returns a receipt', async () => {
+    const res = await request(freshApp()).post('/api/registration').send({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-01']
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.transactionId).toMatch(/^#RDS-TXN-/);
+    expect(res.body.totalCredits).toBe(3);
+    expect(res.body.sections[0].enrolled).toBe(29);
+  });
+
+  it('rejects a full section with 422', async () => {
+    const res = await request(freshApp()).post('/api/registration').send({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-03']
+    });
 
     expect(res.status).toBe(422);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.modal).toBe('rule_alert');
-    expect(res.body.payload.ruleCode).toBe('RULE-4.2');
-    expect(res.body.payload.studentCredits).toBe(96);
-    expect(res.body.payload.requiredCredits).toBe(100);
+    expect(res.body.message).toMatch(/full/i);
   });
 
-  it('POST /api/v1/student/cart/stage with { sectionId: "CSE327-03" } (40/40 full) returns 409 with modal: "section_full" and non-empty payload.alternatives', async () => {
-    const res = await request(app)
-      .post('/api/v1/student/cart/stage')
-      .send({ sectionId: 'CSE327-03' });
-
-    expect(res.status).toBe(409);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.modal).toBe('section_full');
-    expect(res.body.payload.fullSection.id).toBe('CSE327-03');
-    expect(res.body.payload.alternatives.length).toBeGreaterThan(0);
-    expect(
-      res.body.payload.alternatives.every(
-        (alt: CourseSection) => alt.courseCode === 'CSE 327' && alt.capacity - alt.enrolled > 0
-      )
-    ).toBe(true);
+  it('validates required fields', async () => {
+    const res = await request(freshApp()).post('/api/registration').send({ studentId: '2412159042' });
+    expect(res.status).toBe(422);
   });
 
-  it('DELETE /api/v1/student/cart/MAT361-04 returns 200 and removes MAT361-04 from stagedSectionIds', async () => {
-    expect(backendStore.getState().stagedSectionIds).toContain('MAT361-04');
-
-    const res = await request(app).delete('/api/v1/student/cart/MAT361-04');
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.state.stagedSectionIds).not.toContain('MAT361-04');
-  });
-
-  it('POST /api/v1/student/enroll/confirm returns 200, increments enrolled on staged sections, and returns a ScheduleReceipt whose digitalSignature starts with "SHA256:"', async () => {
-    const preConfirmState = backendStore.getState();
-    const cse327Before = preConfirmState.sections.find((s) => s.id === 'CSE327-01')!;
-
-    const res = await request(app).post('/api/v1/student/enroll/confirm');
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.receipt).toBeDefined();
-    expect(res.body.receipt.digitalSignature.startsWith('SHA256:')).toBe(true);
-    expect(res.body.receipt.transactionId).toMatch(/^#RDS-TXN-2025-\d{5}$/);
-    expect(res.body.receipt.totalCredits).toBe(10);
-
-    const cse327After = res.body.state.sections.find((s: CourseSection) => s.id === 'CSE327-01')!;
-    expect(cse327After.enrolled).toBe(cse327Before.enrolled + 1);
+  it('rejects an empty sectionIds array', async () => {
+    const res = await request(freshApp())
+      .post('/api/registration')
+      .send({ studentId: '2412159042', termCode: SEED_TERM, sectionIds: [] });
+    expect(res.status).toBe(422);
   });
 });
 
-describe('Faculty Portal Exception & Rule Routes', () => {
-  beforeEach(() => {
-    backendStore.resetState();
+describe('GET /api/sections/:id/seat-events', () => {
+  it('records the seat ledger after a registration', async () => {
+    const app = freshApp();
+
+    await request(app).post('/api/registration').send({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-01']
+    });
+
+    const res = await request(app).get('/api/sections/CSE327-01/seat-events');
+    expect(res.status).toBe(200);
+    expect(res.body.events).toHaveLength(1);
+    expect(res.body.events[0].delta).toBe(1);
   });
 
-  it('POST /api/v1/faculty/exceptions/decision approving "CASE #EX-2025-0841" sets status to "approved" and increments CSE425-01 capacity and enrolled count', async () => {
-    const preState = backendStore.getState();
-    const cse425Before = preState.sections.find((s) => s.id === 'CSE425-01')!;
-
-    const res = await request(app)
-      .post('/api/v1/faculty/exceptions/decision')
-      .send({ caseId: 'CASE #EX-2025-0841', action: 'approve' });
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-
-    const updatedCase = res.body.state.exceptions.find((e: ExceptionCase) => e.id === 'CASE #EX-2025-0841');
-    expect(updatedCase?.status).toBe('approved');
-    expect(updatedCase?.facultyDecisionBy).toBe('Dr. Nova Ahmed');
-
-    const cse425After = res.body.state.sections.find((s: CourseSection) => s.id === 'CSE425-01')!;
-    expect(cse425After.capacity).toBe(cse425Before.capacity + 1);
-    expect(cse425After.enrolled).toBe(cse425Before.enrolled + 1);
-  });
-
-  it('POST /api/v1/faculty/exceptions/decision rejecting "CASE #EX-2025-0839" sets status to "rejected"', async () => {
-    const res = await request(app)
-      .post('/api/v1/faculty/exceptions/decision')
-      .send({ caseId: 'CASE #EX-2025-0839', action: 'reject' });
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-
-    const updatedCase = res.body.state.exceptions.find((e: ExceptionCase) => e.id === 'CASE #EX-2025-0839');
-    expect(updatedCase?.status).toBe('rejected');
-    expect(updatedCase?.facultyDecisionBy).toBe('Dr. Nova Ahmed');
-  });
-
-  it('POST /api/v1/faculty/sections/expand-capacity with { sectionId: "CSE327-01", delta: 10 } increases capacity from 40 to 50', async () => {
-    const preState = backendStore.getState();
-    const secBefore = preState.sections.find((s) => s.id === 'CSE327-01')!;
-    expect(secBefore.capacity).toBe(40);
-
-    const res = await request(app)
-      .post('/api/v1/faculty/sections/expand-capacity')
-      .send({ sectionId: 'CSE327-01', delta: 10 });
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-
-    const secAfter = res.body.state.sections.find((s: CourseSection) => s.id === 'CSE327-01')!;
-    expect(secAfter.capacity).toBe(50);
-  });
-
-  it('POST /api/v1/faculty/rules/toggle with { ruleId: "rule-6-3" } toggles enabled from false to true', async () => {
-    const preState = backendStore.getState();
-    const ruleBefore = preState.bypassRules.find((r) => r.id === 'rule-6-3')!;
-    expect(ruleBefore.enabled).toBe(false);
-
-    const res = await request(app)
-      .post('/api/v1/faculty/rules/toggle')
-      .send({ ruleId: 'rule-6-3' });
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-
-    const ruleAfter = res.body.state.bypassRules.find((r: BypassRule) => r.id === 'rule-6-3')!;
-    expect(ruleAfter?.enabled).toBe(true);
+  it('returns an empty ledger for an untouched section', async () => {
+    const res = await request(freshApp()).get('/api/sections/CSE327-02/seat-events');
+    expect(res.body.events).toEqual([]);
   });
 });
 
-describe('Admin Operations & Classroom Demo Routes', () => {
-  beforeEach(() => {
-    backendStore.resetState();
-  });
-
-  it('POST /api/v1/demo/surge sets surgeSpikeActive: true and p95LatencyMs: 275', async () => {
-    const res = await request(app).post('/api/v1/demo/surge');
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.state.metrics.surgeSpikeActive).toBe(true);
-    expect(res.body.state.metrics.p95LatencyMs).toBe(275);
-    expect(res.body.state.metrics.requestsPerSec).toBe(3450);
-  });
-
-  it('POST /api/v1/admin/scale increments apiNodes from 6 to 8 and drops p95LatencyMs to 138', async () => {
-    expect(backendStore.getState().metrics.apiNodes).toBe(6);
-
-    const res = await request(app).post('/api/v1/admin/scale');
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.state.metrics.apiNodes).toBe(8);
-    expect(res.body.state.metrics.p95LatencyMs).toBe(138);
-  });
-
-  it('POST /api/v1/admin/acknowledge sets surgeSpikeActive: false', async () => {
-    await request(app).post('/api/v1/demo/surge');
-    expect(backendStore.getState().metrics.surgeSpikeActive).toBe(true);
-
-    const res = await request(app).post('/api/v1/admin/acknowledge');
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.state.metrics.surgeSpikeActive).toBe(false);
-  });
-
-  it('POST /api/v1/admin/sections/emergency with { courseCode: "CSE 327" } creates CSE327-05 and sets escalation status to "Mitigated"', async () => {
-    const res = await request(app)
-      .post('/api/v1/admin/sections/emergency')
-      .send({ courseCode: 'CSE 327' });
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-
-    const createdSec = res.body.state.sections.find((s: CourseSection) => s.id === 'CSE327-05');
-    expect(createdSec).toBeDefined();
-    expect(createdSec.courseCode).toBe('CSE 327');
-    expect(createdSec.sectionNumber).toBe('05');
-    expect(createdSec.capacity).toBe(40);
-    expect(createdSec.enrolled).toBe(0);
-
-    const esc = res.body.state.escalations.find((e: EscalationItem) => e.courseCode === 'CSE 327');
-    expect(esc).toBeDefined();
-    expect(esc.status).toBe('Mitigated');
-  });
-
-  it('POST /api/v1/admin/courses/add-seats with { courseCode: "CSE 425", count: 10 } resolves the CSE 425 escalation', async () => {
-    const res = await request(app)
-      .post('/api/v1/admin/courses/add-seats')
-      .send({ courseCode: 'CSE 425', count: 10 });
-
-    expect(res.status).toBe(200);
-    expect(res.body.ok).toBe(true);
-
-    const esc = res.body.state.escalations.find((e: EscalationItem) => e.courseCode === 'CSE 425');
-    expect(esc).toBeDefined();
-    expect(esc.status).toBe('Resolved');
-  });
-
-  it('POST /api/v1/demo/section-full with { sectionId: "CSE327-01" } sets enrolled === capacity, and POST /api/v1/demo/reset restores CSE327-01 back to 28 enrolled', async () => {
-    const resFull = await request(app)
-      .post('/api/v1/demo/section-full')
-      .send({ sectionId: 'CSE327-01' });
-
-    expect(resFull.status).toBe(200);
-    expect(resFull.body.ok).toBe(true);
-
-    const secFull = resFull.body.state.sections.find((s: CourseSection) => s.id === 'CSE327-01');
-    expect(secFull.enrolled).toBe(secFull.capacity);
-
-    const resReset = await request(app).post('/api/v1/demo/reset');
-
-    expect(resReset.status).toBe(200);
-    expect(resReset.body.ok).toBe(true);
-
-    const secReset = resReset.body.state.sections.find((s: CourseSection) => s.id === 'CSE327-01');
-    expect(secReset.enrolled).toBe(28);
-    expect(secReset.capacity).toBe(40);
+describe('unknown routes', () => {
+  it('returns JSON 404 rather than an HTML error page', async () => {
+    const res = await request(freshApp()).get('/api/does-not-exist');
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('not_found');
   });
 });

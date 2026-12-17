@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useAuth } from '@/hooks/useAuth';
+import { AuthGuard } from '@/components/AuthGuard';
 import { AdminSidebar } from '@/components/AdminSidebar';
+import { api, AdminHealthResponse } from '@/lib/api';
 import {
   Activity,
   Zap,
@@ -27,10 +30,31 @@ export default function AdminHealthPage() {
     metrics,
     autoScaleApiNodes,
     acknowledgeIncident,
-    escalations
+    escalations,
+    catalogInfo
   } = useSmartAdvisor();
+  const { session } = useAuth();
 
   const [hoveredPoint, setHoveredPoint] = useState<number | null>(null);
+  const [adminHealth, setAdminHealth] = useState<AdminHealthResponse | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!session?.token) return;
+    api
+      .getAdminHealth(session.token)
+      .then((res) => {
+        if (!cancelled) setAdminHealth(res);
+      })
+      .catch(() => {
+        // Fallback to catalogInfo
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.token]);
+
+  const effectiveCatalog = adminHealth?.catalogInfo ?? catalogInfo;
 
   const isBreached = metrics.p95LatencyMs > metrics.slaCeilingMs;
 
@@ -44,6 +68,7 @@ export default function AdminHealthPage() {
   ];
 
   return (
+    <AuthGuard allowedRole="admin">
     <div className="flex bg-slate-100 min-h-[calc(100vh-2.75rem)]">
       <AdminSidebar />
 
@@ -57,11 +82,13 @@ export default function AdminHealthPage() {
                   System Health &amp; Telemetry Hub
                 </h1>
                 <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                  Node Cluster Active
+                  {adminHealth?.status ? adminHealth.status.toUpperCase() : 'Node Cluster Active'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Real-time connection pool, p95 latency monitoring, and auto-scaling controller
+                {effectiveCatalog
+                  ? `Catalog Sync: Term ${effectiveCatalog.termCode} • ${effectiveCatalog.courses} courses • ${effectiveCatalog.sections} sections (${effectiveCatalog.archivedSections} archived ITN) • Source: ${effectiveCatalog.source}`
+                  : 'Real-time connection pool, p95 latency monitoring, and auto-scaling controller'}
               </p>
             </div>
 
@@ -372,5 +399,6 @@ export default function AdminHealthPage() {
         </div>
       </main>
     </div>
+    </AuthGuard>
   );
 }
