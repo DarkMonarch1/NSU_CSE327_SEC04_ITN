@@ -186,6 +186,29 @@ The cross-platform mobile companion (`apps/mobile`) is built with **Expo SDK 52*
 
 ---
 
+## 🔐 Authentication & Demo Accounts
+
+SmartAdvisor enforces institutional `@northsouth.edu` email authentication across Web and Mobile clients:
+
+1. **Institutional OTP Flow**: `POST /api/auth/otp/request` dispatches a 6-digit OTP; `POST /api/auth/otp/verify` validates the code and issues a Bearer session token.
+2. **Automatic Role & Program Resolution**: Institutional emails map to `student`, `faculty`, or `admin` roles, and 10-digit NSU student IDs automatically resolve degree program rules (`CSE`, `EEE`, `BBA`, etc.).
+3. **RBAC Protection**: `/api/faculty/*` requires `role === 'faculty'` and `/api/admin/*` requires `role === 'admin'`.
+
+### Pre-Registered Quick Sign-In Accounts
+
+| Account Name | Role | Institutional Email | Student ID | Bearer Session Token | Seeded Profile |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Jihanur Rahman Ratul** | `student` | `jihanur.ratul.241@northsouth.edu` | `2412159042` | `student-ratul-session` | CSE • 96/130 Cr • CGPA `3.64` |
+| **Md Junayed Uddin** | `student` | `md.junayed.241@northsouth.edu` | `2412159142` | `student-junayed-session` | CSE • 96/130 Cr • CGPA `3.64` |
+| **Intisar Tahmid Naheen [ITN]** | `faculty` | `intisar.naheen@northsouth.edu` | — | `itn-faculty-session` | Faculty Supervisor |
+| **Dr. Nova Ahmed** | `faculty` | `nova.ahmed@northsouth.edu` | — | `faculty-ece-session` | ECE Faculty |
+| **NSU Registrar Admin** | `admin` | `admin.registrar@northsouth.edu` | — | `admin-registrar-session` | IT Admin & Ops |
+
+> [!TIP]
+> All 5 accounts above are available as 1-click **Quick Sign-In** buttons on both the Web login screen (`apps/web/app/page.tsx`) and the Mobile login screen (`apps/mobile/app/login.tsx`).
+
+---
+
 ## 4. Backend API & Worker Reference
 
 ### REST & Real-Time Endpoints (`services/api :4000`)
