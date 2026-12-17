@@ -287,48 +287,61 @@ Processes asynchronous enrollment jobs on queue **`rds-enrollment-queue`** and e
 
 ---
 
-## 5. Monorepo Directory Structure
+## 📂 Monorepo Structure
 
 ```text
 NSU_CSE327_SEC04_ITN/
 ├── .github/
 │   └── workflows/
-│       └── ci-cd.yml             # 4-job parallel CI/CD pipeline (backend, web, mobile, docker)
+│       ├── ci-cd.yml                  # 4-job parallel CI/CD pipeline (API/Worker, Web, Mobile, Docker)
+│       └── build-unsigned-ipa.yml     # macOS Xcode pipeline for unsigned iOS .ipa artifacts
 ├── apps/
-│   ├── web/                      # Next.js 14 App Router + TypeScript + Tailwind CSS portal
-│   │   ├── app/                  # Route handlers: /student, /faculty, /admin, /login
-│   │   ├── src/
-│   │   │   ├── components/       # Portal UI components & shared modal system
-│   │   │   ├── store/            # smartAdvisorStore.tsx (Live API + SSE + Broadcast sync)
-│   │   │   └── types/            # TypeScript domain interfaces
-│   │   └── package.json
-│   └── mobile/                   # Flutter cross-platform mobile client
-│       ├── lib/
-│       │   ├── models/           # Data models (Course, Petition, Radar Alert)
-│       │   ├── state/            # app_state.dart (ChangeNotifier state management)
-│       │   ├── screens/          # Dashboard, Catalog, Timetable, Petitions
-│       │   └── widgets/          # Shared widgets & status badges
-│       └── pubspec.yaml
+│   ├── web/                           # Next.js 14 App Router + TypeScript + Tailwind CSS portal
+│   │   ├── app/                       # Routes: /student/*, /faculty/*, /admin/*, /login
+│   │   └── src/
+│   │       ├── components/            # Portal UI components & modal system
+│   │       ├── store/                 # smartAdvisorStore.tsx (REST API + SSE + BroadcastChannel)
+│   │       └── types/                 # Shared frontend TypeScript domain types
+│   └── mobile/                        # Expo SDK 52 + React Native 0.76.9 (Android & iOS)
+│       ├── app/
+│       │   ├── (tabs)/                # catalog, schedule, transcript, faculty, admin tabs
+│       │   ├── _layout.tsx            # Root Expo Router Stack + Providers + AuthProvider
+│       │   ├── index.tsx              # Auth-aware entry redirect
+│       │   └── login.tsx              # Institutional OTP & 5-account Quick Sign-In
+│       ├── android/                   # Native Android Gradle 8.10.2 project & adaptive icons
+│       ├── assets/                    # App icon, adaptive icon, splashscreen, favicon
+│       ├── components/                # Providers.tsx & reusable UI primitives (UI.tsx)
+│       ├── constants/                 # API endpoints & quick sign-in tokens
+│       ├── hooks/                     # useAuth.tsx (SecureStore session & query cache)
+│       ├── lib/                       # REST API client (api.ts)
+│       └── types/                     # Mobile API DTO definitions
 ├── services/
-│   ├── api/                      # Core Express + TypeScript REST API (:4000)
+│   ├── api/                           # Core Express 4 + TypeScript Clean-Architecture API (:4000)
 │   │   ├── src/
-│   │   │   ├── db/               # PostgreSQL 16 schema.sql & connection pool
-│   │   │   ├── events/           # sseHub.ts (Server-Sent Events broadcaster)
-│   │   │   ├── routes/           # bootstrap, student, faculty, admin, demo routers
-│   │   │   ├── services/         # ruleValidator.ts (Prerequisite, clash, Rule 4.2 engine)
-│   │   │   ├── store/            # backendStore.ts (ACID dual-mode in-memory & SQL store)
-│   │   │   └── app.ts            # Express application entrypoint
+│   │   │   ├── adapters/              # In-memory & PostgreSQL/Redis repository adapters
+│   │   │   ├── catalog/               # RDS4 institutional catalog parser & sync service
+│   │   │   ├── config/                # Runtime environment & validation config
+│   │   │   ├── db/                    # PostgreSQL 16 schema migrations & connection pool
+│   │   │   ├── domain/                # Advising rules, auto-advisor, schedule & NSU programs
+│   │   │   ├── modules/               # Auth, catalog, advising, and registration use cases
+│   │   │   ├── ports/                 # Clean-architecture repository & event bus interfaces
+│   │   │   ├── seed/                  # Seeded courses, sections, and student fixtures
+│   │   │   ├── routes.ts              # HTTP & SSE delivery layer
+│   │   │   ├── container.ts           # Dependency injection & 5 seeded institutional accounts
+│   │   │   └── app.ts                 # Express application entrypoint
 │   │   ├── Dockerfile
 │   │   └── package.json
-│   └── rds-worker/               # BullMQ + Redis background queue worker
+│   └── rds-worker/                    # BullMQ + Redis background queue worker
 │       ├── src/
-│       │   ├── worker.ts         # SHA-256 receipt generation & queue processor
-│       │   └── index.ts          # Worker runtime process
+│       │   ├── worker.ts              # SHA-256 receipt generation & queue processor
+│       │   └── index.ts               # Worker runtime entrypoint
 │       └── package.json
 ├── infrastructure/
-│   └── docker-compose.yml        # PostgreSQL 16, Redis 7, and API container orchestration
-├── PROJECT_OVERVIEW.md           # System documentation & architectural roadmap
-└── README.md                     # Monorepo technical documentation
+│   └── docker-compose.yml             # PostgreSQL 16, Redis 7, and Core API orchestration
+├── data/                              # Institutional catalog datasets
+├── docs/                              # Architecture & engineering documentation
+├── PROJECT_OVERVIEW.md                # System specification & roadmap
+└── README.md                          # Monorepo documentation
 ```
 
 ---
