@@ -120,48 +120,48 @@ flowchart TD
 
 ---
 
-## 3. Feature Breakdown by Platform & Role
+## 🖥️ Platform Feature Matrix
 
-### 🎓 Student Web Portal (`apps/web` — `/student/dashboard`, `/student/schedule`)
+### 🎓 Student Web Portal (`apps/web` — `/student/dashboard`, `/student/schedule`, `/student/completed-courses`)
 
-The Student Web Portal provides an interactive advising workflow, real-time conflict checking, prerequisite enforcement, and atomic schedule finalization.
+The Student Web Portal delivers live Course Radar filtering, real-time timetable clash detection, completed-course transcript management, Dual-Algorithm Auto-Advising, and atomic registration locks.
 
-| Route / View | User Action / Interaction | Real-Time Mutation & Sync | Rule Validations & Edge Case Handling |
+| Route / View | User Action / Interaction | State Sync & Backend Integration | Validations & Edge Case Handling |
 | :--- | :--- | :--- | :--- |
-| `/student/dashboard`<br/>`/student/schedule` | **Section Staging** (`+ Add to Cart`) | Dispatches `POST /api/v1/student/cart/stage`; updates `stagedSectionIds`, broadcasts over SSE and `BroadcastChannel`. | Replaces existing section if same `courseCode` staged; prevents duplicate staging; validates prerequisites against DAG. |
-| `/student/schedule` | **Section Removal** (`🗑️ Drop`) | Dispatches `DELETE /api/v1/student/cart/:sectionId`; filters out section and appends `amber` audit log. | Recalculates total staged credits in real time; clears timetable cell allocations without affecting finalized sections. |
-| `/student/schedule` | **Timetable Clash Detection** | Matrix analysis evaluates day combinations (`ST`, `MW`, `RA`, `Thu`) and time intervals dynamically. | Prevents simultaneous bookings (e.g., `11:20 AM - 12:50 PM ST`); highlights conflicting section cells in red. |
-| `/student/dashboard` | **Rule 4.2 Standing Floor Check** | Intercepts staging attempt when student credits $< 100$; opens `rule_alert` modal with academic standing criteria. | Enforces Senate policy prohibiting 400-level courses (`CSE 425`) for students below Senior Standing; routes to advisor petition. |
-| `/student/dashboard` | **Seat Exhaustion Detection** | Detects $0$ available seats on target section; halts staging and opens `section_full` modal. | Automatically queries and displays open alternative sections for the same course code with 1-click alternative selection. |
-| `/student/schedule` | **Atomic Schedule Lock** (`Confirm & Lock Schedule`) | Dispatches `POST /api/v1/student/enroll/confirm`; runs PostgreSQL transaction with `SELECT ... FOR UPDATE` row locks. | Increments section `enrolled` counters; computes deterministic SHA-256 digital signature (`SHA256:...`); issues official `#RDS-TXN-2025-XXXXX` receipt. |
+| `/student/dashboard`<br/>`/student/schedule` | **Section Staging (`+ Add to Cart`)** | Evaluates eligibility via `POST /api/advising/evaluate`; updates `stagedSectionIds` and broadcasts across SSE + `BroadcastChannel`. | Replaces existing section for the same course code; blocks duplicate staging; validates DAG prerequisites. |
+| `/student/schedule` | **Section Drop (`Drop`)** | Removes the section from `stagedSectionIds`, recalculates total staged credits, and logs an audit entry. | Clears timetable slot cells immediately without modifying finalized enrollments. |
+| `/student/schedule` | **Timetable Clash Matrix** | Evaluates day pairs (`ST`, `MW`, `RA`, `Thu`) and overlapping time intervals dynamically. | Prevents simultaneous time-slot bookings and highlights conflicting blocks visually. |
+| `/student/dashboard` | **Rule 4.2 Standing Check** | Intercepts 400-level staging attempts when earned credits `< 100` and triggers the `rule_alert` modal. | Enforces Academic Senate standing policy and routes eligible students to advisor exception petitions. |
+| `/student/dashboard` | **Seat Exhaustion Radar** | Detects `0` remaining seats on a target section and opens the `section_full` modal. | Lists open alternative sections for the same course code with 1-click switch support. |
+| `/student/completed-courses` | **Transcript & GPA Manager** | Syncs passed courses via `GET/PUT /api/student/completed-courses` with live credit & CGPA recalculation. | Resolves degree requirements (`CSE`, `EEE`, `BBA`, etc.) from the student's 10-digit NSU ID. |
+| `/student/schedule` | **Auto-Advisor & Atomic Lock** | Calls `POST /api/student/auto-advise` for ranked schedules and `POST /api/registration` to lock seats atomically. | Runs PostgreSQL `SELECT ... FOR UPDATE` row locks, issues a digital receipt, and updates seat counts live. |
 
 ---
 
 ### 👩‍🏫 Faculty Web Portal (`apps/web` — `/faculty/exceptions`, `/faculty/courses`, `/faculty/rules`)
 
-The Faculty Portal equips department chairs and advisors with automated rule verification, 1-click petition resolution, room capacity governance, and senate policy controls.
+The Faculty Portal equips department chairs and advisors with automated rule verification, 1-click petition resolution, live faculty section views, room capacity governance, and senate policy controls.
 
-| Route / View | User Action / Interaction | Real-Time Mutation & Sync | Rule Validations & Edge Case Handling |
+| Route / View | User Action / Interaction | State Sync & Backend Integration | Validations & Operational Policy |
 | :--- | :--- | :--- | :--- |
-| `/faculty/exceptions` | **6-Point Rule Checklist Audit** | Evaluates student profile against CGPA ($\ge 3.0$), prerequisite DAG, graduation horizon, and fee clearance. | Displays green checkmarks for verified criteria; flags exceptions (e.g., `#EX-2025-0841` Rahim Ahmed missing Rule 4.2 standing). |
-| `/faculty/exceptions` | **1-Click Exception Decision** (`Approve`, `Reject`, `Flag`) | Dispatches `POST /api/v1/faculty/exceptions/decision`; updates case status to `approved`, `rejected`, or `flagged`. | On `approve`: atomically increments section `capacity` (+1) and `enrolled` (+1), logs `emerald` audit entry; on `flag`: routes to SAC 502 in-person queue. |
-| `/faculty/courses` | **Physical Capacity Expansion** (`+1` to `+15` Seats) | Dispatches `POST /api/v1/faculty/sections/expand-capacity`; adjusts section `capacity` and broadcasts state. | Enforces physical room fire-code safety limit (e.g., `LIB 602` max 55, `SAC 502` max 45); blocks expansion exceeding room threshold. |
-| `/faculty/rules` | **Senate Bypass Rule Toggles** (Active / Suspended) | Dispatches `POST /api/v1/faculty/rules/toggle`; toggles `RULE-4.2`, `RULE-2.1`, `RULE-6.3`, or `RULE-8.4`. | Immediately enables or suspends automated checks across the scheduling engine; logs executive committee action to audit trail. |
+| `/faculty/exceptions` | **6-Point Rule Checklist Audit** | Evaluates student standing, CGPA (`≥ 3.0`), prerequisite DAG, graduation horizon, and clearance status. | Highlights verified criteria and flags policy exceptions for advisor review. |
+| `/faculty/exceptions` | **1-Click Exception Decision** (`Approve`, `Reject`, `Flag`) | Updates exception state (`approved`, `rejected`, `flagged`) and synchronizes across active portal tabs. | On `approve`: increments section capacity/enrolled counters; on `flag`: routes to SAC 502 advising queue. |
+| `/faculty/courses` | **Faculty Roster & Capacity Control** | Fetches assigned offerings from `GET /api/faculty/my-sections` (`faculty` RBAC) and manages section capacity. | Enforces physical classroom fire-code safety caps (e.g., `LIB 602` max 55, `SAC 502` max 45). |
+| `/faculty/rules` | **Senate Bypass Rule Toggles** | Toggles `RULE-4.2`, `RULE-2.1`, `RULE-6.3`, or `RULE-8.4` between Active and Suspended states. | Immediately updates advising validations and records executive actions in the audit log. |
 
 ---
 
 ### ⚙️ Admin Operations Portal (`apps/web` — `/admin/health`, `/admin/escalations`)
 
-The Operations & Telemetry Portal provides live system observability, auto-scaling controls, SEV-1 bottleneck resolution, and a classroom surge simulator.
+The Operations & Telemetry Portal provides live system observability, auto-scaling controls, SEV-1 bottleneck mitigation, and a classroom surge simulator.
 
-| Route / View | User Action / Interaction | Real-Time Mutation & Sync | Telemetry Thresholds & Operational Policy |
+| Route / View | User Action / Interaction | State Sync & Backend Integration | Telemetry & Operational Policy |
 | :--- | :--- | :--- | :--- |
-| `/admin/health` | **Live Telemetry & SLA Tracking** | Polling & SSE stream monitors req/s, p95 latency against $200\text{ ms}$ SLA ceiling, and active connection pool. | Highlights latency breaches in red ($>200\text{ ms}$); displays pool exhaustion warnings if active connections approach pool total ($200$). |
-| `/admin/health` | **Cluster Auto-Scaling** (`Scale +2 Nodes`) | Dispatches `POST /api/v1/admin/scale`; increments `apiNodes` by $+2$, resets p95 latency to $138\text{ ms}$. | Emulates Kubernetes Horizontal Pod Autoscaler; records scaling event in telemetry and appends `emerald` audit log. |
-| `/admin/health` | **Incident Acknowledgment** (`Acknowledge Incident`) | Dispatches `POST /api/v1/admin/acknowledge`; clears `surgeSpikeActive` flag and resets alert banners. | De-escalates critical SEV-1 visual indicators once on-call engineers confirm cluster mitigation. |
-| `/admin/escalations` | **SEV-1 Bottleneck Monitoring** | Displays real-time waitlist deficit cards (e.g., `#ESC-9481` for `CSE 327` with 42 waitlisted students). | Categorizes demand by major (B.Sc CSE 66%, B.Sc CS 22%, EEE/ETE 12%); tracks 30-minute demand curves. |
-| `/admin/escalations` | **Emergency Section Provisioning** (`Provision Sec 05`) | Dispatches `POST /api/v1/admin/sections/emergency`; creates `CSE 327 Sec 05` (40 seats) in `LIB 608`. | Marks escalation status as `Mitigated`; deducts 40 seats from deficit; broadcasts new section to student cart catalog. |
-| `DemoHeader` (Global) | **Surge Simulator & State Reset** (`Trigger Surge`, `Reset`) | `POST /api/v1/demo/surge` (3,450 req/s spike) & `POST /api/v1/demo/reset` (pristine fixture restore). | Injects simulated load spike breaching SLA ($275\text{ ms}$ p95); enables live demonstrations of system resilience and failover. |
+| `/admin/health` | **Live Telemetry & Catalog Health** | Polls `GET /api/admin/health` (`admin` RBAC) and tracks term code, catalog totals, p95 latency (`≤ 200 ms` SLA), and pool usage. | Flags SLA breaches in red (`> 200 ms`) and monitors PostgreSQL/Redis service readiness. |
+| `/admin/health` | **Cluster Auto-Scaling (`Scale +2 Nodes`)** | Increments simulated `apiNodes` by `+2`, reduces p95 latency, and appends an `emerald` audit entry. | Demonstrates horizontal pod scaling behavior during peak registration traffic. |
+| `/admin/health` | **Incident Acknowledgment** | Clears `surgeSpikeActive` alert flags and restores nominal operational banners. | De-escalates critical SEV-1 indicators once cluster mitigation is confirmed. |
+| `/admin/escalations` | **SEV-1 Bottleneck & Emergency Section** | Tracks waitlisted student deficits (e.g., `CSE 327`) and provisions emergency sections (`+40` seats). | Marks escalations mitigated and broadcasts newly opened seats to student catalogs. |
+| `DemoHeader` (Global) | **Surge Simulator & State Reset** | Triggers simulated high-concurrency load spikes (`3,450 req/s`) or restores pristine demo fixtures. | Supports live classroom demonstrations of failover, scaling, and recovery. |
 
 ---
 
