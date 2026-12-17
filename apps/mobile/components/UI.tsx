@@ -3,9 +3,17 @@
  */
 
 import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { clsx } from 'clsx';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  ScrollView,
+  Modal as RNModal,
+} from 'react-native';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 // Colors matching the NSU brand
 export const Colors = {
@@ -102,9 +110,18 @@ const baseStyles = StyleSheet.create({
 });
 
 // Layout Components
-export function Screen({ children, style, ...props }: { children: React.ReactNode; style?: any }) {
+export function Screen({
+  children,
+  style,
+  edges = ['left', 'right'],
+  ...props
+}: {
+  children: React.ReactNode;
+  style?: any;
+  edges?: Edge[];
+}) {
   return (
-    <SafeAreaView style={[baseStyles.safeArea, style]} {...props}>
+    <SafeAreaView style={[baseStyles.safeArea, style]} edges={edges} {...props}>
       <ScrollView
         contentContainerStyle={[baseStyles.screenPadding, style]}
         showsVerticalScrollIndicator={false}
@@ -116,34 +133,66 @@ export function Screen({ children, style, ...props }: { children: React.ReactNod
   );
 }
 
-export function ScreenWithoutScroll({ children, style, ...props }: { children: React.ReactNode; style?: any }) {
+export function ScreenWithoutScroll({
+  children,
+  style,
+  edges = ['left', 'right'],
+  ...props
+}: {
+  children: React.ReactNode;
+  style?: any;
+  edges?: Edge[];
+}) {
   return (
-    <SafeAreaView style={[baseStyles.safeArea, style]} {...props}>
-      <View style={[baseStyles.screenPadding, style, { flex: 1 }]}>
+    <SafeAreaView style={[baseStyles.safeArea, style]} edges={edges} {...props}>
+      <View style={[baseStyles.screenPadding, { flex: 1 }, style]}>
         {children}
       </View>
     </SafeAreaView>
   );
 }
 
-export function Card({ children, style, onPress, ...props }: { children: React.ReactNode; style?: any; onPress?: () => void }) {
-  const Component = onPress ? TouchableOpacity : View;
+export function Card({
+  children,
+  style,
+  onPress,
+  ...props
+}: {
+  children: React.ReactNode;
+  style?: any;
+  onPress?: () => void;
+}) {
+  if (onPress) {
+    return (
+      <TouchableOpacity
+        style={[baseStyles.card, style]}
+        onPress={onPress}
+        activeOpacity={0.8}
+        {...props}
+      >
+        {children}
+      </TouchableOpacity>
+    );
+  }
   return (
-    <Component
-      style={[baseStyles.card, style]}
-      onPress={onPress}
-      activeOpacity={0.8}
-      {...props}
-    >
+    <View style={[baseStyles.card, style]} {...props}>
       {children}
-    </Component>
+    </View>
   );
 }
 
-export function SectionHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
+export function SectionHeader({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <View style={[baseStyles.row, styles.sectionHeader]}>
-      <View>
+    <View style={[baseStyles.spaceBetween, styles.sectionHeader]}>
+      <View style={{ flex: 1, marginRight: Spacing.sm }}>
         <Text style={styles.sectionTitle}>{title}</Text>
         {subtitle && <Text style={styles.sectionSubtitle}>{subtitle}</Text>}
       </View>
@@ -187,16 +236,17 @@ export function Input({
   return (
     <View style={styles.inputContainer}>
       {label && <Text style={styles.inputLabel}>{label}</Text>}
-      <View style={styles.inputWrapper}>
+      <View style={[styles.inputWrapper, hasError && styles.inputError]}>
         <TextInput
           style={[
             styles.input,
-            hasError && styles.inputError,
-            { paddingRight: rightElement ? 48 : 0 },
+            { paddingRight: rightElement ? 48 : Spacing.md },
+            style,
           ]}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
+          placeholderTextColor={Colors.textMuted}
           secureTextEntry={secureTextEntry}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
@@ -248,7 +298,7 @@ export function Button({
       default: return Colors.nsuNavy;
     }
   })();
-  
+
   const textColor = (() => {
     switch (variant) {
       case 'primary': return Colors.white;
@@ -259,7 +309,7 @@ export function Button({
       default: return Colors.white;
     }
   })();
-  
+
   const borderColor = variant === 'outline' ? Colors.nsuNavy : 'transparent';
   const borderWidth = variant === 'outline' ? 2 : 0;
 
@@ -299,7 +349,16 @@ export function Button({
 }
 
 // Badge Components
-export function Badge({ children, variant = 'default', style, ...props }: { children: React.ReactNode; variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'credit'; style?: any }) {
+export function Badge({
+  children,
+  variant = 'default',
+  style,
+  ...props
+}: {
+  children: React.ReactNode;
+  variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'credit';
+  style?: any;
+}) {
   const colors: Record<string, { bg: string; text: string }> = {
     default: { bg: Colors.border, text: Colors.textSecondary },
     success: { bg: Colors.successBg, text: Colors.success },
@@ -308,9 +367,9 @@ export function Badge({ children, variant = 'default', style, ...props }: { chil
     info: { bg: Colors.infoBg, text: Colors.info },
     credit: { bg: Colors.indigoBg, text: Colors.indigo },
   };
-  
+
   const { bg, text } = colors[variant] ?? colors.default;
-  
+
   return (
     <View
       style={[
@@ -382,9 +441,9 @@ export function AlertBanner({
     warning: { bg: Colors.warningBg, text: Colors.warning, border: Colors.warning },
     error: { bg: Colors.errorBg, text: Colors.error, border: Colors.error },
   };
-  
+
   const { bg, text, border } = colors[variant];
-  
+
   return (
     <View style={[styles.alertBanner, { backgroundColor: bg, borderLeftColor: border }, style]}>
       <View style={styles.alertContent}>
@@ -432,7 +491,12 @@ export function ListItem({
 }
 
 // Header Component
-export function Header({ title, leftAction, rightAction, style }: {
+export function Header({
+  title,
+  leftAction,
+  rightAction,
+  style,
+}: {
   title: string;
   leftAction?: React.ReactNode;
   rightAction?: React.ReactNode;
@@ -455,7 +519,7 @@ export function Header({ title, leftAction, rightAction, style }: {
   );
 }
 
-// Modal Component
+// Modal Component using React Native Modal for proper full-screen overlay & Android Back handling
 export function Modal({
   visible,
   onClose,
@@ -467,28 +531,32 @@ export function Modal({
   children: React.ReactNode;
   title?: string;
 }) {
-  if (!visible) return null;
-  
   return (
-    <View style={styles.modalOverlay} onStartShouldSetResponder={() => true}>
-      <View style={styles.modalContainer}>
-        {title && (
-          <View style={styles.modalHeader}>
-            {title && <Text style={styles.modalTitle}>{title}</Text>}
-            {onClose && (
-              <TouchableOpacity onPress={onClose} style={styles.modalClose}>
+    <RNModal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContainer}>
+          {title && (
+            <View style={styles.modalHeader}>
+              <View style={{ width: 44 }} />
+              <Text style={styles.modalTitle}>{title}</Text>
+              <TouchableOpacity onPress={onClose} style={styles.modalClose} accessibilityLabel="Close">
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
-            )}
-          </View>
-        )}
-        <View style={styles.modalContent}>{children}</View>
+            </View>
+          )}
+          <View style={styles.modalContent}>{children}</View>
+        </View>
       </View>
-    </View>
+    </RNModal>
   );
 }
 
-// Select/Picker Component
+// Select/Picker Component using a modal option list (avoids Android's 3-button Alert limit)
 export function Select({
   label,
   value,
@@ -501,38 +569,52 @@ export function Select({
   label?: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  options: readonly { value: string; label: string }[];
   placeholder?: string;
   error?: string;
   style?: any;
 }) {
+  const [open, setOpen] = React.useState(false);
   const hasError = !!error;
-  
+  const selectedLabel = options.find((o) => o.value === value)?.label;
+
   return (
-    <View style={styles.inputContainer}>
+    <View style={[styles.inputContainer, style]}>
       {label && <Text style={styles.inputLabel}>{label}</Text>}
-      <View style={[styles.selectWrapper, hasError && styles.selectError]}>
-        <Text style={[styles.selectText, { color: value ? Colors.textPrimary : Colors.textMuted }]}>
-          {value ? options.find(o => o.value === value)?.label : placeholder ?? 'Select'}
-        </Text>
-      </View>
-      {error && <Text style={styles.inputErrorText}>{error}</Text>}
       <TouchableOpacity
-        onPress={() => {
-          // In a real app, this would open a modal/bottom sheet picker
-          // For now, we'll use Alert as a simple picker
-          Alert.alert(
-            label ?? 'Select',
-            '',
-            options.map(opt => ({
-              text: opt.label,
-              onPress: () => onChange(opt.value),
-            })),
-            { cancelable: true }
-          );
-        }}
-        style={StyleSheet.absoluteFill}
-      />
+        onPress={() => setOpen(true)}
+        activeOpacity={0.8}
+        style={[styles.selectWrapper, hasError && styles.selectError]}
+      >
+        <Text style={[styles.selectText, { color: selectedLabel ? Colors.textPrimary : Colors.textMuted }]}>
+          {selectedLabel ?? placeholder ?? 'Select'}
+        </Text>
+        <Text style={styles.selectChevron}>▾</Text>
+      </TouchableOpacity>
+      {error && <Text style={styles.inputErrorText}>{error}</Text>}
+
+      <Modal visible={open} onClose={() => setOpen(false)} title={label ?? 'Select'}>
+        <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <TouchableOpacity
+                key={opt.value}
+                style={[styles.selectOption, isSelected && styles.selectOptionActive]}
+                onPress={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+              >
+                <Text style={[styles.selectOptionText, isSelected && styles.selectOptionTextActive]}>
+                  {opt.label}
+                </Text>
+                {isSelected && <Text style={{ color: Colors.nsuTeal, fontWeight: '700' }}>✓</Text>}
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </Modal>
     </View>
   );
 }
@@ -614,7 +696,7 @@ const styles = StyleSheet.create({
   },
   creditBadge: {
     minWidth: 56,
-    textAlign: 'center',
+    alignItems: 'center',
   },
   loadingContainer: {
     alignItems: 'center',
@@ -686,7 +768,7 @@ const styles = StyleSheet.create({
   headerSpacer: { width: 44 },
   headerTitle: { ...Typography.h3, color: Colors.textPrimary },
   modalOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     padding: Spacing.md,
@@ -695,20 +777,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
     maxHeight: '85%',
+    overflow: 'hidden',
   },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
   modalTitle: { ...Typography.h3, color: Colors.textPrimary, flex: 1, textAlign: 'center' },
   modalClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  modalCloseText: { fontSize: 24, color: Colors.textSecondary },
-  modalContent: { maxHeight: '70%' },
+  modalCloseText: { fontSize: 20, color: Colors.textSecondary },
+  modalContent: {
+    padding: Spacing.md,
+    flexShrink: 1,
+  },
   selectWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
@@ -717,7 +807,27 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
   },
   selectError: { borderColor: Colors.error },
-  selectText: { ...Typography.body },
+  selectText: { ...Typography.body, flex: 1 },
+  selectChevron: { ...Typography.body, color: Colors.textMuted, marginLeft: Spacing.sm },
+  selectOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md,
+  },
+  selectOptionActive: {
+    backgroundColor: Colors.nsuTealLight,
+  },
+  selectOptionText: {
+    ...Typography.body,
+    color: Colors.textPrimary,
+  },
+  selectOptionTextActive: {
+    ...Typography.bodyBold,
+    color: Colors.nsuTeal,
+  },
   center: {
     alignItems: 'center',
     justifyContent: 'center',
