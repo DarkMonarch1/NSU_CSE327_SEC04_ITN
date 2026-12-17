@@ -1,18 +1,45 @@
+<div align="center">
+
+<img src="apps/mobile/assets/icon.png" alt="SmartAdvisor NSU Logo" width="110" />
+
 # SmartAdvisor NSU
 
-[![CI/CD Pipeline](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/actions/workflows/ci-cd.yml)
-![Node.js](https://img.shields.io/badge/Node.js-20.x-339933?logo=node.js&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js-14.x-000000?logo=next.js&logoColor=white)
-![Flutter](https://img.shields.io/badge/Flutter-Stable-02569B?logo=flutter&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
-![Vitest](https://img.shields.io/badge/Tested%20with-Vitest-6E9F18?logo=vitest&logoColor=white)
+**Autonomous, High-Concurrency Course Advising & Registration Platform for North South University**
 
-> **North South University (NSU)**  
-> **Department of Electrical & Computer Engineering (ECE)**  
-> **Course:** CSE 327 (Section 04) — Software Engineering  
-> **Supervisor:** Intisar Tahmeed Sir [ITN]
+<p>
+  <a href="https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/actions/workflows/ci-cd.yml"><img src="https://img.shields.io/github/actions/workflow/status/DarkMonarch1/NSU_CSE327_SEC04_ITN/ci-cd.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI%2FCD%20Pipeline" alt="CI/CD Pipeline" /></a>
+  <a href="https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/actions/workflows/build-unsigned-ipa.yml"><img src="https://img.shields.io/github/actions/workflow/status/DarkMonarch1/NSU_CSE327_SEC04_ITN/build-unsigned-ipa.yml?branch=main&style=flat-square&logo=apple&logoColor=white&label=iOS%20Unsigned%20IPA" alt="Build Unsigned iOS IPA" /></a>
+  <img src="https://img.shields.io/badge/Tests-188%20Passing-6E9F18?style=flat-square&logo=vitest&logoColor=white" alt="188 Vitest Tests Passing" />
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Node.js-20%20LTS-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 20 LTS" />
+  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
+  <img src="https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=next.js&logoColor=white" alt="Next.js 14" />
+  <img src="https://img.shields.io/badge/Expo%2052-React%20Native%200.76-000020?style=flat-square&logo=expo&logoColor=white" alt="Expo 52 React Native 0.76" />
+  <img src="https://img.shields.io/badge/Express-4-404D59?style=flat-square&logo=express&logoColor=white" alt="Express 4" />
+  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7" />
+</p>
+
+<p>
+  <a href="#-overview--engineering-pillars">Overview</a> •
+  <a href="#-system-architecture">Architecture</a> •
+  <a href="#-platform-feature-matrix">Portals</a> •
+  <a href="#-mobile-application-expo--react-native">Mobile</a> •
+  <a href="#-authentication--demo-accounts">Auth & Demo</a> •
+  <a href="#-api--worker-reference">API</a> •
+  <a href="#-monorepo-structure">Structure</a> •
+  <a href="#-local-quickstart">Quickstart</a> •
+  <a href="#-cicd-pipelines">CI/CD</a> •
+  <a href="#-team--branch-ownership">Team</a>
+</p>
+
+| Institution | Department | Course | Supervisor |
+| :--- | :--- | :--- | :--- |
+| **North South University (NSU)** | Department of Electrical & Computer Engineering (ECE) | **CSE 327 (Section 04)** — Software Engineering | **Intisar Tahmid Naheen [ITN]** |
+
+</div>
 
 ---
 
