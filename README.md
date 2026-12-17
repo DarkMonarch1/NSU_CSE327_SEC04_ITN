@@ -70,41 +70,53 @@
 
 ---
 
-## 2. System Architecture
+## 🏛️ System Architecture
 
 ```mermaid
 flowchart TD
     subgraph Clients["Client Applications"]
-        Web["Next.js 14 Web Portal<br/>(apps/web :3000)<br/>Student | Faculty | Admin"]
-        Mobile["Flutter Mobile Client<br/>(apps/mobile)<br/>Student Companion & Radar"]
+        Web["Next.js 14 Web Portal<br/>(apps/web :3000)<br/>Student • Faculty • Admin"]
+        Mobile["Expo 52 / React Native App<br/>(apps/mobile)<br/>Android & iOS Companion"]
     end
 
-    subgraph Edge["API Gateway & Real-Time Sync"]
-        API["Express Core API<br/>(services/api :4000)<br/>TypeScript REST & SSE Hub"]
-        SSE["SSE Event Stream<br/>(/api/v1/events)"]
+    subgraph Core["Core API, Advising & Real-Time Sync"]
+        API["Express 4 Clean-Architecture API<br/>(services/api :4000)<br/>Auth • Catalog • Advising • Registration"]
+        SSE["SSE Event Stream<br/>(GET /api/events)"]
         PubSub["Redis 7 Pub/Sub<br/>(smartadvisor-sync)"]
+        Parser["RDS4 Catalog Parser & Sync<br/>(npm run sync)"]
     end
 
-    subgraph DataQueue["State, Persistence & Queue"]
-        Postgres[("PostgreSQL 16 DB<br/>(smartadvisor-postgres :5432)<br/>ACID Row-Locking & DDL")]
+    subgraph Persistence["Persistence & Async Queue"]
+        Postgres[("PostgreSQL 16 ACID DB<br/>(smartadvisor-postgres :5432)<br/>SELECT ... FOR UPDATE")]
         RedisQueue[("Redis 7 Broker<br/>(smartadvisor-redis :6379)<br/>rds-enrollment-queue")]
-        Worker["BullMQ RDS Worker<br/>(services/rds-worker)<br/>Cryptographic Receipts"]
+        Worker["BullMQ RDS Worker<br/>(services/rds-worker)<br/>SHA-256 Receipts"]
     end
 
-    Web -->|"REST API Requests"| API
-    Mobile -->|"REST API Requests"| API
-    API -->|"Broadcasts State"| SSE
-    SSE -->|"Real-Time Push (<500ms)"| Web
-    SSE -->|"Real-Time Push (<500ms)"| Mobile
+    Web -->|"REST API + Bearer Auth"| API
+    Mobile -->|"REST API + Bearer Auth"| API
+    API -->|"Live Mutations"| SSE
+    SSE -->|"Sub-500ms Push"| Web
+    SSE -->|"Sub-500ms Push"| Mobile
 
-    API -->|"SELECT FOR UPDATE"| Postgres
-    API -->|"Publish Mutation"| PubSub
-    PubSub -->|"State Invalidation"| API
+    API -->|"ACID Row-Locking"| Postgres
+    API -->|"Publish Event"| PubSub
+    PubSub -->|"Fan-out Sync"| API
+    Parser -->|"Seed / Sync Offerings"| Postgres
 
-    API -->|"Dispatch Enrollment Job"| RedisQueue
+    API -->|"Enqueue Enrollment Job"| RedisQueue
     RedisQueue -->|"Consume & Sign"| Worker
     Worker -->|"SHA-256 Receipt"| Postgres
 ```
+
+### Technology Stack Overview
+
+| Layer | Technologies | Key Responsibilities |
+| :--- | :--- | :--- |
+| **Web Frontend** | Next.js 14, React 18, TypeScript 5.7, Tailwind CSS 3.4, Lucide | Role-gated Student, Faculty, and Admin portals with `BroadcastChannel` + SSE sync |
+| **Mobile Client** | Expo SDK 52, React Native 0.76.9, Expo Router 4, TanStack Query 5 | Cross-platform Android (Gradle 8.10.2) & iOS (unsigned IPA) companion app |
+| **Backend API** | Node.js 20 LTS, Express 4, TypeScript 5.7, Vitest 2.1, Supertest | Clean ports/adapters architecture, OTP auth, DAG advising, Auto-Advisor, SSE hub |
+| **Data & Queue** | PostgreSQL 16, Redis 7, BullMQ | Pessimistic row-locking (`SELECT ... FOR UPDATE`), Pub/Sub sync, SHA-256 receipts |
+| **Infrastructure** | Docker Compose v2, GitHub Actions (`ubuntu-latest`, `macos-15-intel`) | Containerized Postgres/Redis/API stack, 4-job CI pipeline, automated iOS IPA builds |
 
 ---
 
