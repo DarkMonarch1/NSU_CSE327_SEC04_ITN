@@ -209,53 +209,81 @@ SmartAdvisor enforces institutional `@northsouth.edu` email authentication acros
 
 ---
 
-## 4. Backend API & Worker Reference
+## 🔌 API & Worker Reference
 
-### REST & Real-Time Endpoints (`services/api :4000`)
+### Live REST & SSE Endpoints (`services/api :4000`)
 
-| Method | Endpoint | Request Payload | Description |
+#### Health & Metadata
+| Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/health` | _None_ | Service health check returning `{ status: "ok", service: "smartadvisor-api" }`. |
-| `GET` | `/api/v1/bootstrap` | _None_ | Hydrates the entire portal state (student profile, sections, exceptions, rules, metrics, audit log). |
-| `GET` | `/api/v1/events` | _None_ | Server-Sent Events (SSE) stream for sub-500ms real-time state broadcast and cross-platform sync. |
-| `POST` | `/api/v1/student/cart/stage` | `{ "sectionId": "CSE327-01" }` | Stages a section into the student cart; validates Rule 4.2 credit floors and seat availability. |
-| `DELETE` | `/api/v1/student/cart/:sectionId` | _None_ | Removes a staged course section from student cart and appends an audit log entry. |
-| `POST` | `/api/v1/student/enroll/confirm` | _None_ | Atomically locks schedule, increments enrolled counts, generates SHA-256 digital receipt and `#RDS-TXN-...`. |
-| `POST` | `/api/v1/faculty/exceptions/decision` | `{ "caseId": "EX-0841", "action": "approve" }` | Processes exception decision (`approve`, `reject`, `flag`); updates section capacity and records audit log. |
-| `POST` | `/api/v1/faculty/sections/expand-capacity` | `{ "sectionId": "CSE327-04", "delta": 5 }` | Expands section seat capacity by `delta` up to physical room safety limits. |
-| `POST` | `/api/v1/faculty/rules/toggle` | `{ "ruleId": "rule-4-2" }` | Toggles an academic senate bypass rule on/off and broadcasts updated rule state. |
-| `POST` | `/api/v1/admin/scale` | _None_ | Simulates cluster auto-scaling (`+2 Nodes`), drops p95 latency to 138 ms, and records scaling event. |
-| `POST` | `/api/v1/admin/acknowledge` | _None_ | Acknowledges active SEV-1 surge spike incident, resetting `surgeSpikeActive` flag to false. |
-| `POST` | `/api/v1/admin/sections/emergency` | `{ "courseCode": "CSE 327" }` | Provisions an emergency Section 05 (+40 seats), mitigating high-priority escalation queues. |
-| `POST` | `/api/v1/admin/courses/add-seats` | `{ "courseCode": "CSE 327", "count": 10 }` | Adds seats across all sections of a course and marks matching escalation resolved. |
-| `POST` | `/api/v1/demo/surge` | _None_ | Simulates a 3,450 req/s high-concurrency surge spike, triggering an active SEV-1 incident state. |
-| `POST` | `/api/v1/demo/section-full` | `{ "sectionId": "CSE327-01" }` | Simulates real-time seat exhaustion on a section (`enrolled = capacity`). |
-| `POST` | `/api/v1/demo/reset` | _None_ | Restores entire dual-mode backend store to pristine initial state fixtures. |
+| `GET` | `/` | Public | Service banner (`message`, `course`, `supervisor`). |
+| `GET` | `/health` | Public | Health check returning `{ status: "ok", service: "smartadvisor-api" }`. |
+| `GET` | `/api/catalog-info` | Public | Active catalog snapshot metadata and current term summary. |
+| `GET` | `/api/nsu-programs` | Public | Full NSU degree program registry (`programs` + `fallback`). |
+
+#### Authentication & Profile
+| Method | Endpoint | Payload / Params | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/otp/request` | `{ "email": "...@northsouth.edu" }` | Issues a time-limited institutional OTP (`requestId`). |
+| `POST` | `/api/auth/otp/verify` | `{ "email", "requestId", "code" }` | Verifies OTP and returns a signed Bearer `session`. |
+| `GET` | `/api/auth/me` | `Authorization: Bearer <token>` | Validates the active Bearer token and returns `session`. |
+| `PUT` | `/api/auth/profile` | `{ "studentId", "name" }` | Updates student display name and 10-digit NSU ID binding. |
+
+#### Catalog & Sections
+| Method | Endpoint | Query / Params | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/courses` | `?term`, `?page`, `?limit`, `?department`, `?search`, `?includeArchived` | Lists courses or returns paginated/filtered course sections. |
+| `GET` | `/api/courses/:code` | `?term` | Returns detailed course metadata, prerequisites, and sections. |
+| `GET` | `/api/sections` | `?page`, `?limit`, `?department`, `?search`, `?term`, `?course`, `?includeArchived` | Paginated section search across active and archived offerings. |
+| `GET` | `/api/sections/:id/seat-events` | `:id` (section ID) | Returns immutable seat audit ledger entries for a section. |
+
+#### Advising, Transcript & Registration
+| Method | Endpoint | Auth / Payload | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/advising/evaluate` | `{ "studentId", "sectionId", "planSectionIds": [...] }` | Evaluates prerequisites, clashes, credit limits, and seat availability. |
+| `GET` | `/api/student/completed-courses` | Bearer Token | Returns completed courses, enriched credits, CGPA, and resolved degree program. |
+| `PUT` | `/api/student/completed-courses` | `{ "completedCourses": [{ "code", "grade", "credits" }] }` | Persists transcript updates and recalculates earned credits and CGPA. |
+| `POST` | `/api/student/auto-advise` | `{ "timeWindow", "preferredDays", "preferredFacultyInitials", "targetCredits", ... }` | Runs the Dual-Algorithm Auto-Advisor and returns ranked conflict-free `plans`. |
+| `POST` | `/api/registration` | `{ "studentId", "termCode", "sectionIds": [...] }` | Atomically locks selected sections (`201 Created`) and issues a receipt. |
+
+#### Real-Time Stream & RBAC Portals
+| Method | Endpoint | Auth / RBAC | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/events` | Public | Server-Sent Events (SSE) stream broadcasting live `seat-update` events. |
+| `GET` | `/api/faculty/my-sections` | Bearer (`faculty`) | Returns sections assigned to the authenticated faculty member (up to 50). |
+| `GET` | `/api/admin/health` | Bearer (`admin`) | Returns system health, `termCode`, `catalogInfo`, and active services (`api`, `postgres`, `redis`). |
 
 ### BullMQ Background Worker (`services/rds-worker`)
 
-- **Queue Name**: `rds-enrollment-queue`
-- **Job Payload**:
-  ```json
-  {
-    "studentId": "2412159042",
-    "courseCode": "CSE 327",
-    "section": 1,
-    "semester": "Spring 2025"
-  }
-  ```
-- **Job Result & Cryptographic Token**:
-  ```json
-  {
-    "success": true,
-    "studentId": "2412159042",
-    "courseCode": "CSE 327",
-    "enrolledAt": "2026-11-18T07:19:34.000Z",
-    "message": "Successfully processed enrollment for 2412159042 in CSE 327 Sec 1",
-    "transactionId": "#RDS-TXN-A3B9F10C",
-    "digitalSignature": "SHA256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  }
-  ```
+Processes asynchronous enrollment jobs on queue **`rds-enrollment-queue`** and emits deterministic `SHA-256` verification receipts.
+
+<details>
+<summary><strong>View Sample Job Payload & SHA-256 Receipt Output</strong></summary>
+
+**Job Payload:**
+```json
+{
+  "studentId": "2412159042",
+  "courseCode": "CSE 327",
+  "section": 1,
+  "semester": "Spring 2025"
+}
+```
+
+**Job Result & Cryptographic Token:**
+```json
+{
+  "success": true,
+  "studentId": "2412159042",
+  "courseCode": "CSE 327",
+  "enrolledAt": "2026-11-18T07:19:34.000Z",
+  "message": "Successfully processed enrollment for 2412159042 in CSE 327 Sec 1",
+  "transactionId": "#RDS-TXN-A3B9F10C",
+  "digitalSignature": "SHA256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}
+```
+
+</details>
 
 ---
 
