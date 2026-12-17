@@ -346,19 +346,6 @@ NSU_CSE327_SEC04_ITN/
 
 ---
 
-## 6. Team Roster & Git Branch Ownership
-
-Every team member develops features on their designated branch and opens pull requests targeting `main`. All pull requests must pass the complete 4-job CI/CD pipeline before merging.
-
-| Team Member | Role | Assigned Branch |
-| :--- | :--- | :--- |
-| **Jihanur Rahman** | Monorepo Core & CI/CD, Full-Stack | [`Jihanur-Rahman`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/Jihanur-Rahman) |
-| **MD. Sarafat Hossin Talukder Asif** | Web Platform (Next.js) & Mobile Platform (Flutter) | [`MD.-Sarafat-Hossin-Talukder-Asif`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/MD.-Sarafat-Hossin-Talukder-Asif) |
-| **Md Junayed Uddin** | Backend & RDS Integration | [`Md-Junayed-Uddin`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/Md-Junayed-Uddin) |
-| **Sakib Uddin Mahamud** | Deployment & Cybersecurity | [`Sakib-Uddin-Mahamud`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/Sakib-Uddin-Mahamud) |
-
----
-
 ## 🚀 Local Quickstart
 
 ### Prerequisites
@@ -434,22 +421,53 @@ npm run web          # Launch Expo Web preview
 
 ---
 
-## 8. CI/CD Pipeline Verification
+## 🔄 CI/CD Pipelines
 
-The repository enforces a 4-job parallel CI/CD pipeline in [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) on all pull requests and pushes to `main`:
+The repository enforces automated quality gates on pushes and pull requests to `main`:
+
+1. **[`ci-cd.yml`](.github/workflows/ci-cd.yml)** — 4-job parallel pipeline on `ubuntu-latest`:
+   - `backend-ci`: Typechecks, runs unit/integration tests, and executes `npm run smoke:live` for `services/api` and `services/rds-worker`.
+   - `web-ci`: Runs ESLint and Next.js production build in `apps/web`.
+   - `mobile-ci`: Runs TypeScript verification (`npx tsc --noEmit`) in `apps/mobile`.
+   - `docker-smoke-test`: Validates `infrastructure/docker-compose.yml` and builds the API container image.
+2. **[`build-unsigned-ipa.yml`](.github/workflows/build-unsigned-ipa.yml)** — macOS (`macos-15-intel`) Xcode pipeline:
+   - Normalizes PNG assets, verifies iOS Metro bundling (`npx expo export --platform ios`), runs `expo prebuild --platform ios --clean`, builds an unsigned archive, and uploads `SmartAdvisor-unsigned.ipa`.
+
+### Local CI Verification Commands
 
 ```bash
 # 1. Backend CI (services/api & services/rds-worker)
-(cd services/api && npm run typecheck && npm test)
+(cd services/api && npm run typecheck && npm test && npm run smoke:live)
 (cd services/rds-worker && npm run typecheck && npm test)
 
 # 2. Web App CI (apps/web)
 (cd apps/web && npm run lint && npm run build)
 
 # 3. Mobile App CI (apps/mobile)
-(cd apps/mobile && flutter analyze --no-fatal-infos && flutter test)
+(cd apps/mobile && npx tsc --noEmit)
 
 # 4. Docker Smoke Test (infrastructure)
 docker compose -f infrastructure/docker-compose.yml config
 docker build -t smartadvisor-api:smoke -f services/api/Dockerfile services/api
 ```
+
+---
+
+## 👥 Team & Branch Ownership
+
+Every contributor develops on an assigned feature branch and opens pull requests targeting `main` after passing all CI/CD checks.
+
+| Team Member | Role | Assigned Branch |
+| :--- | :--- | :--- |
+| **Jihanur Rahman** | Monorepo Core, CI/CD & Full-Stack | [`Jihanur-Rahman`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/Jihanur-Rahman) |
+| **MD. Sarafat Hossin Talukder Asif** | Web Platform (Next.js) & Mobile Platform (Expo / React Native) | [`MD.-Sarafat-Hossin-Talukder-Asif`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/MD.-Sarafat-Hossin-Talukder-Asif) |
+| **Md Junayed Uddin** | Backend, RDS Integration & Mobile App | [`Md-Junayed-Uddin`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/Md-Junayed-Uddin) |
+| **Sakib Uddin Mahamud** | Deployment & Cybersecurity | [`Sakib-Uddin-Mahamud`](https://github.com/DarkMonarch1/NSU_CSE327_SEC04_ITN/tree/Sakib-Uddin-Mahamud) |
+
+---
+
+<div align="center">
+
+**SmartAdvisor NSU** • CSE 327 (Section 04) • Department of ECE • North South University
+
+</div>
