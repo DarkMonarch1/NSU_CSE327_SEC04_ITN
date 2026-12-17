@@ -359,21 +359,22 @@ Every team member develops features on their designated branch and opens pull re
 
 ---
 
-## 7. Local Quickstart Guide
+## 🚀 Local Quickstart
 
 ### Prerequisites
-- Node.js 20.x LTS & npm 10+
-- Flutter SDK (Channel `stable` $\ge 3.24$)
-- Docker Engine & Docker Compose v2+
+
+- **Node.js 20.x LTS** & **npm 10+**
+- **Docker Engine** & **Docker Compose v2+** (optional for local in-memory mode; required for PostgreSQL 16 + Redis 7)
+- **Android Studio / JDK 17** (for `expo run:android`) or **Expo Go** on iOS/Android
 
 ### Step-by-Step Setup
 
-#### 1. Infrastructure (PostgreSQL 16 & Redis 7)
+#### 1. Infrastructure (`PostgreSQL 16` & `Redis 7`)
 ```bash
 docker compose -f infrastructure/docker-compose.yml up -d
 ```
-- PostgreSQL 16: `localhost:5432` (`user: smartadvisor`, `db: smartadvisor_db`)
-- Redis 7: `localhost:6379`
+- **PostgreSQL 16**: `localhost:5432` (`user: smartadvisor`, `db: smartadvisor_db`)
+- **Redis 7**: `localhost:6379`
 
 #### 2. Backend Core API (`services/api`)
 ```bash
@@ -381,10 +382,15 @@ cd services/api
 npm install
 npm run typecheck
 npm test
-npm start
+npm run smoke:live
+npm run dev          # hot reload via tsx watch (or: npm run build && npm start)
 ```
-- API Endpoint: `http://localhost:4000`
-- Health Probe: `http://localhost:4000/health`
+- Optional database migration & live RDS4 catalog sync:
+  ```bash
+  npm run db:migrate
+  npm run sync
+  ```
+- **API Endpoint**: `http://localhost:4000` • **Health Probe**: `http://localhost:4000/health`
 
 #### 3. RDS Background Worker (`services/rds-worker`)
 ```bash
@@ -395,7 +401,7 @@ npm test
 npm start
 ```
 
-#### 4. Web Client (`apps/web`)
+#### 4. Web Portal (`apps/web`)
 ```bash
 cd apps/web
 npm install
@@ -403,16 +409,28 @@ npm run lint
 npm run build
 npm run dev
 ```
-- Web Portal: `http://localhost:3000`
+- **Web Portal**: `http://localhost:3000`
 
-#### 5. Mobile Client (`apps/mobile`)
+#### 5. Mobile App (`apps/mobile`)
 ```bash
 cd apps/mobile
-flutter pub get
-flutter analyze --no-fatal-infos
-flutter test
-flutter run
+npm install
+npm run typecheck
+npm run dev          # Start Expo dev server (scan QR with Expo Go)
+npm run android      # Build & launch native Android app via Gradle
+npm run ios          # Build & launch native iOS app (macOS/Xcode)
+npm run web          # Launch Expo Web preview
 ```
+
+### Key Environment Variables
+
+| Variable | Service / App | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `services/api` | HTTP server port (defaults to `4000`) |
+| `DATABASE_URL` | `services/api` | PostgreSQL 16 connection URI (falls back to in-memory store when omitted) |
+| `REDIS_URL` | `services/api` | Redis 7 connection URI for Pub/Sub real-time event fan-out |
+| `NEXT_PUBLIC_API_URL` | `apps/web` | Base URL of the Core API for Next.js client requests |
+| `EXPO_PUBLIC_API_URL` | `apps/mobile` | Base URL of the Core API for Android/iOS/Web mobile clients |
 
 ---
 
