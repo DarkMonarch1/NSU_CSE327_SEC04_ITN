@@ -165,17 +165,24 @@ The Operations & Telemetry Portal provides live system observability, auto-scali
 
 ---
 
-### 📱 Flutter Mobile Client (`apps/mobile` — Cross-Platform Student Companion)
+## 📱 Mobile Application (Expo & React Native)
 
-The Flutter mobile application provides students with on-the-go schedule management, course catalog discovery, petition tracking, and real-time seat drop notifications.
+The cross-platform mobile companion (`apps/mobile`) is built with **Expo SDK 52**, **React Native 0.76.9**, **Expo Router 4**, **TanStack Query 5**, **Lucide React Native**, and **Expo SecureStore** for encrypted token persistence across Android and iOS.
 
-| Screen / View | User Action / Interaction | Mobile State Sync (`ChangeNotifier`) | Feature Capabilities & Rule Integration |
-| :--- | :--- | :--- | :--- |
-| `DashboardScreen` (`/home`) | View academic progress, standing, and cart token (`#NSU-241215-9042`). | Observes `AppState` fields: completed credits ($96/130$), CGPA ($3.64$), standing (`Senior Standing`). | Displays advising clearance badge from Dr. Nova Ahmed and countdown timer to slot expiration. |
-| `CourseCatalogScreen`<br/>`CourseDetailScreen` | Search and filter courses by code, title, and department; inspect prerequisites and syllabus. | Reads section availability, faculty assignments, rooms, and enrolled seat ratios in real time. | Shows live seat status badges (`Available`, `Few Seats Left`, `Full`); verifies prerequisites before staging. |
-| `ScheduleScreen` | Weekly timetable visualizer across Sunday through Thursday with time interval blocks. | Dynamically renders `stagedCourses` list across time grids matching NSU class slots. | Color-codes courses; detects overlapping schedules; provides quick 1-tap course detail preview. |
-| `PetitionsScreen` | Track submitted academic petitions (`PET-327-01`, `PET-425-01`, `PET-361-02`, `PET-331-01`). | Reflects live petition status: `approved`, `pending`, `waitlisted`, and `rejected`. | Displays auto-approval tokens, advisor review notes, waitlist queue positions, and alternative open sections. |
-| `RadarScreen` / Notification Banners | Real-Time Seat Drop Radar & system alerts. | Subscribes to radar alerts (`seat_drop`, `fast_enroll`, `rule_alert`, `clearance`). | Instant push notification when a seat opens in a filled section (e.g., `CSE 327 Sec 02`); 1-tap seat claim action. |
+| Route / Screen | Role Access | Capabilities & Live API Integration |
+| :--- | :--- | :--- |
+| `app/index.tsx` | All | Entry gate that verifies stored session tokens via `GET /api/auth/me` and redirects to `/login` or `/(tabs)/catalog`. |
+| `app/login.tsx` | Public | Institutional `@northsouth.edu` OTP login + 1-tap Quick Sign-In cards for all 5 pre-registered NSU accounts. |
+| `app/(tabs)/catalog.tsx` | Student | **Course Radar** with live search, department pills, remaining seat indicators, prerequisite checks, and section staging modals. |
+| `app/(tabs)/schedule.tsx` | Student | Weekly NSU timetable grid, real-time clash detection, Dual-Algorithm Auto-Advisor modal, and 1-tap schedule registration lock. |
+| `app/(tabs)/transcript.tsx` | Student | Completed courses ledger, earned credit & CGPA tracker, and automatic degree program badge resolution (`GET/PUT /api/student/completed-courses`). |
+| `app/(tabs)/faculty.tsx` | Faculty | Faculty portal displaying instructor sections (`GET /api/faculty/my-sections`) and academic petition review tools. |
+| `app/(tabs)/admin.tsx` | Admin | Registrar operations & system health monitor (`GET /api/admin/health`) with term/catalog telemetry. |
+
+### Native Android & iOS Build Support
+
+- **Android (`apps/mobile/android/`)**: Pre-configured native Gradle project (`Gradle 8.10.2`, `compileSdkVersion 35`, `minSdkVersion 24`, Hermes JS engine enabled) with adaptive launcher icons and splashscreen drawables (`npm run android`).
+- **iOS (Unsigned IPA)**: Automated macOS Xcode build pipeline in [`.github/workflows/build-unsigned-ipa.yml`](.github/workflows/build-unsigned-ipa.yml) that verifies Metro bundling (`npx expo export --platform ios`), runs `expo prebuild --platform ios --clean`, archives without signing, and uploads `SmartAdvisor-unsigned.ipa`.
 
 ---
 
