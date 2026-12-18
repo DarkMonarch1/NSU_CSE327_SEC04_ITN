@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
+import { api } from '@/lib/api';
 import {
   Users,
   FileCheck2,
@@ -14,21 +15,46 @@ import {
 
 export function FacultyHeader() {
   const pathname = usePathname();
-  const { exceptions } = useSmartAdvisor();
+  const { exceptions, seatRequestRevision } = useSmartAdvisor();
   const { session } = useAuth();
+  const [pendingSeatRequests, setPendingSeatRequests] = useState(0);
 
-  const isItn = session?.email === 'intisar.naheen@northsouth.edu';
+  const isItn = session?.email?.trim().toLowerCase() === 'intisar.naheen@northsouth.edu';
   const facultyName = isItn ? 'Intisar Tahmid Naheen [ITN]' : 'Dr. Nova Ahmed [NvA]';
   const facultyTitle = isItn
     ? 'Dept. of ECE • Course Supervisor (ITN)'
     : 'Dept. of ECE • Advising Committee';
   const facultyInitials = isItn ? 'ITN' : 'NvA';
 
+  useEffect(() => {
+    if (!isItn || !session?.token) {
+      setPendingSeatRequests(0);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listFacultySeatRequests(session.token, { status: 'pending' })
+      .then((res) => {
+        if (!cancelled) setPendingSeatRequests(res.requests?.length ?? 0);
+      })
+      .catch(() => {
+        if (!cancelled) setPendingSeatRequests(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isItn, session?.token, seatRequestRevision]);
+
   const pendingCount = exceptions.filter((e) => e.status === 'pending').length;
 
   const tabs = [
     { label: 'Exceptions Queue', href: '/faculty/exceptions', icon: FileCheck2, badge: `${pendingCount}` },
-    { label: 'My Courses & Capacity', href: '/faculty/courses', icon: BookOpen },
+    {
+      label: 'My Courses & Capacity',
+      href: '/faculty/courses',
+      icon: BookOpen,
+      badge: isItn && pendingSeatRequests > 0 ? `${pendingSeatRequests} seat req` : undefined
+    },
     { label: 'Standing Bypass Rules', href: '/faculty/rules', icon: Sliders },
   ];
 
