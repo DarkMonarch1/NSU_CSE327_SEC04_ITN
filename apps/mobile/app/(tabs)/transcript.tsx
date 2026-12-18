@@ -1,3 +1,4 @@
+import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 /**
  * Completed Courses Transcript Tab
  * Search courses, add/remove completed courses with grades, save transcript
@@ -57,6 +58,8 @@ import { AcademicRecord, ApiCourse, CompletedCourse } from '@/types/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 export default function TranscriptScreen() {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const { session, refreshSession } = useAuth();
   const queryClient = useQueryClient();
 
@@ -190,7 +193,7 @@ export default function TranscriptScreen() {
         <EmptyState
           title="Student Transcript Only"
           subtitle="Completed courses and CGPA tracking are available when signed in as a student."
-          icon={<GraduationCap size={48} color={Colors.textMuted} />}
+          icon={<GraduationCap size={48} color={c.textMuted} />}
         />
       </Screen>
     );
@@ -209,7 +212,7 @@ export default function TranscriptScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1, backgroundColor: Colors.background }}
+      style={{ flex: 1, backgroundColor: c.background }}
       keyboardVerticalOffset={0}
     >
       <SafeAreaView style={{ flex: 1 }} edges={['left', 'right']}>
@@ -226,21 +229,21 @@ export default function TranscriptScreen() {
           <View style={styles.statsContainer}>
             <StatCard
               icon={GraduationCap}
-              iconColor={Colors.nsuTeal}
+              iconColor={c.nsuTeal}
               title="Earned Credits"
               value={`${stats.earnedCredits} Cr`}
               subtitle={stats.standing}
             />
             <StatCard
               icon={Award}
-              iconColor={Colors.indigo}
+              iconColor={c.indigo}
               title="NSU CGPA"
               value={stats.cgpa.toFixed(2)}
               subtitle="4.0 Scale"
             />
             <StatCard
               icon={TrendingUp}
-              iconColor={Colors.warning}
+              iconColor={c.warning}
               title="Standing"
               value={stats.standing}
               subtitle={programCode ?? 'NSU'}
@@ -252,7 +255,7 @@ export default function TranscriptScreen() {
             <Card style={styles.programCard}>
               <View style={styles.programCardContent}>
                 <View style={styles.programBadge}>
-                  <GraduationCap size={20} color={Colors.indigo} />
+                  <GraduationCap size={20} color={c.indigo} />
                   <Text style={styles.programBadgeText}>{programCode ?? 'GEN'}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
@@ -285,7 +288,7 @@ export default function TranscriptScreen() {
               <Button
                 title="Add Course"
                 size="sm"
-                leftIcon={<Plus size={16} color={Colors.white} />}
+                leftIcon={<Plus size={16} color={c.white} />}
                 onPress={() => setShowCourseSearch(true)}
                 style={{ width: 'auto' }}
               />
@@ -296,7 +299,7 @@ export default function TranscriptScreen() {
             <EmptyState
               title="No Courses Added"
               subtitle="Search and add completed courses to calculate your CGPA"
-              icon={<BookOpen size={48} color={Colors.textMuted} />}
+              icon={<BookOpen size={48} color={c.textMuted} />}
               action={
                 <Button title="Add Course" onPress={() => setShowCourseSearch(true)} />
               }
@@ -376,6 +379,8 @@ function StatCard({
   value: string;
   subtitle: string;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <Card style={styles.statCard}>
       <View style={styles.statIconContainer}>
@@ -399,15 +404,17 @@ function CompletedCourseCard({
   onGradePress: () => void;
   onRemove: () => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const gradeColors: Record<string, string> = {
-    'A': Colors.success, 'A-': Colors.success,
-    'B+': Colors.info, 'B': Colors.info, 'B-': Colors.info,
-    'C+': Colors.warning, 'C': Colors.warning,
-    'D': Colors.error,
-    'F': Colors.error,
-    'P': Colors.nsuTeal,
+    'A': c.success, 'A-': c.success,
+    'B+': c.info, 'B': c.info, 'B-': c.info,
+    'C+': c.warning, 'C': c.warning,
+    'D': c.error,
+    'F': c.error,
+    'P': c.nsuTeal,
   };
-  const gradeColor = gradeColors[course.grade] ?? Colors.textSecondary;
+  const gradeColor = gradeColors[course.grade] ?? c.textSecondary;
 
   return (
     <Card style={styles.courseCard}>
@@ -419,7 +426,7 @@ function CompletedCourseCard({
           </Badge>
         </View>
         <TouchableOpacity onPress={onRemove} style={styles.removeButton}>
-          <Trash2 size={20} color={Colors.textMuted} />
+          <Trash2 size={20} color={c.textMuted} />
         </TouchableOpacity>
       </View>
 
@@ -457,6 +464,8 @@ function CourseSearchModal({
   onSelect: (course: ApiCourse) => void;
   isLoading: boolean;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <Modal visible={visible} onClose={onClose} title="Add Completed Course">
       <View>
@@ -488,7 +497,7 @@ function CourseSearchModal({
                     {item.department} • {resolveNsuCredits(item.code, item.credits)} Cr
                   </Text>
                 </View>
-                <Plus size={22} color={Colors.nsuTeal} />
+                <Plus size={22} color={c.nsuTeal} />
               </TouchableOpacity>
             )}
             keyExtractor={(item) => item.code}
@@ -513,6 +522,8 @@ function GradePickerModal({
   currentGrade: string;
   onSelect: (grade: string) => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <Modal visible={visible} onClose={onClose} title={courseCode ? `Grade for ${courseCode}` : 'Select Grade'}>
       <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
@@ -533,7 +544,7 @@ function GradePickerModal({
             >
               {grade}
             </Text>
-            {currentGrade === grade && <CheckCircle2 size={20} color={Colors.nsuTeal} />}
+            {currentGrade === grade && <CheckCircle2 size={20} color={c.nsuTeal} />}
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -567,7 +578,7 @@ function getProgramName(code: string): string {
   return programs[code] ?? code;
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c: ThemeColors) => StyleSheet.create({
   statsContainer: {
     flexDirection: 'row',
     gap: Spacing.sm,
@@ -581,7 +592,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.nsuTeal + '20',
+    backgroundColor: c.nsuTeal + '20',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.xs,
@@ -589,15 +600,15 @@ const styles = StyleSheet.create({
   statContent: { flex: 1 },
   statValue: {
     ...Typography.h3,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   statTitle: {
     ...Typography.smallBold,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   statSubtitle: {
     ...Typography.small,
-    color: Colors.textMuted,
+    color: c.textMuted,
   },
   programCard: {
     marginBottom: Spacing.md,
@@ -613,31 +624,31 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
-    backgroundColor: Colors.indigoBg,
+    backgroundColor: c.indigoBg,
     borderRadius: BorderRadius.md,
   },
   programBadgeText: {
     ...Typography.bodyBold,
-    color: Colors.indigo,
+    color: c.indigo,
   },
   programName: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   programCredits: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   programProgress: {
     height: 6,
-    backgroundColor: Colors.border,
+    backgroundColor: c.border,
     borderRadius: BorderRadius.full,
     marginTop: Spacing.md,
     overflow: 'hidden',
   },
   progressBar: {
     height: '100%',
-    backgroundColor: Colors.nsuTeal,
+    backgroundColor: c.nsuTeal,
     borderRadius: BorderRadius.full,
   },
   courseCard: {
@@ -656,7 +667,7 @@ const styles = StyleSheet.create({
   },
   courseCode: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   courseCreditBadge: {
     minWidth: 56,
@@ -683,7 +694,7 @@ const styles = StyleSheet.create({
   },
   courseCreditsText: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   modalCourseItem: {
     flexDirection: 'row',
@@ -692,21 +703,21 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: c.border,
   },
   modalCourseInfo: { flex: 1, marginRight: Spacing.sm },
   modalCourseCode: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   modalCourseTitle: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginTop: 2,
   },
   modalCourseMeta: {
     ...Typography.small,
-    color: Colors.textMuted,
+    color: c.textMuted,
     marginTop: 2,
   },
   modalGradeOption: {
@@ -718,12 +729,12 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
   },
   modalGradeOptionActive: {
-    backgroundColor: Colors.indigoBg,
+    backgroundColor: c.indigoBg,
   },
   modalGradeOptionText: {
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   modalGradeOptionTextActive: {
-    color: Colors.indigo,
+    color: c.indigo,
   },
 });

@@ -1,3 +1,4 @@
+import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 /**
  * Faculty My Sections Screen
  * View assigned sections, expand capacity within room limits,
@@ -51,6 +52,8 @@ const QUICK_STEPS = [1, 2, 5, 10] as const;
 const DEFAULT_ROOM_MAX = 55;
 
 export default function FacultyScreen() {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const isItn = session?.email?.trim().toLowerCase() === ITN_EMAIL;
@@ -190,7 +193,7 @@ export default function FacultyScreen() {
         <EmptyState
           title="Failed to Load Sections"
           subtitle={error instanceof Error ? error.message : 'Unknown error'}
-          icon={<AlertCircle size={48} color={Colors.error} />}
+          icon={<AlertCircle size={48} color={c.error} />}
           action={<Button title="Retry" onPress={handleRefresh} />}
         />
       </Screen>
@@ -245,14 +248,14 @@ export default function FacultyScreen() {
           <EmptyState
             title="No Assigned Sections"
             subtitle="You don't have any sections assigned for this term"
-            icon={<BookOpen size={48} color={Colors.textMuted} />}
+            icon={<BookOpen size={48} color={c.textMuted} />}
           />
         }
         refreshControl={
           <RefreshControl
             refreshing={isRefetching || seatRequestsQuery.isFetching}
             onRefresh={handleRefresh}
-            colors={[Colors.nsuTeal]}
+            colors={[c.nsuTeal]}
           />
         }
         showsVerticalScrollIndicator={false}
@@ -275,11 +278,13 @@ function SeatRequestQueue({
   busy: boolean;
   onDecide: (request: SeatRequest, decision: 'approve' | 'reject') => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <View style={styles.seatRequestPanel}>
       <View style={styles.seatRequestHeader}>
         <View style={styles.seatRequestTitleRow}>
-          <Bell size={16} color={Colors.warning} />
+          <Bell size={16} color={c.warning} />
           <Text style={styles.seatRequestTitle}>Pending Seat Requests</Text>
           {requests.length > 0 && <Badge variant="warning">{requests.length}</Badge>}
         </View>
@@ -346,6 +351,8 @@ function FacultySectionCard({
   onExpand: (target: number) => void;
   expanding: boolean;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const credits = resolveNsuCredits(section.courseCode, section.credits);
   const availableSeats = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
   const meeting = section.meetings?.[0];
@@ -383,9 +390,9 @@ function FacultySectionCard({
           </Badge>
           <View style={styles.expandIcon}>
             {expanded ? (
-              <ChevronUp size={20} color={Colors.textMuted} />
+              <ChevronUp size={20} color={c.textMuted} />
             ) : (
-              <ChevronDown size={20} color={Colors.textMuted} />
+              <ChevronDown size={20} color={c.textMuted} />
             )}
           </View>
         </View>
@@ -399,26 +406,26 @@ function FacultySectionCard({
         {meeting && (
           <>
             <View style={styles.detailRow}>
-              <Clock size={14} color={Colors.textMuted} />
+              <Clock size={14} color={c.textMuted} />
               <Text style={styles.detailText}>
                 {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)}
               </Text>
             </View>
             <View style={styles.detailRow}>
-              <MapPin size={14} color={Colors.textMuted} />
+              <MapPin size={14} color={c.textMuted} />
               <Text style={styles.detailText}>{meeting.room ?? 'TBA'}</Text>
             </View>
           </>
         )}
         <View style={styles.detailRow}>
-          <Users size={14} color={Colors.textMuted} />
+          <Users size={14} color={c.textMuted} />
           <Text style={styles.detailText}>
             {section.enrolledStudents ?? section.enrolled} enrolled •{' '}
             {section.waitlistedStudents ?? section.waitlisted} waitlisted
           </Text>
         </View>
         <View style={styles.detailRow}>
-          <Layers size={14} color={Colors.textMuted} />
+          <Layers size={14} color={c.textMuted} />
           <Text style={styles.detailText}>Room physical max: {roomMax} seats</Text>
         </View>
       </View>
@@ -456,7 +463,7 @@ function FacultySectionCard({
                 keyboardType="numeric"
                 style={styles.capacityInput}
                 placeholder={String(section.capacity)}
-                placeholderTextColor={Colors.textMuted}
+                placeholderTextColor={c.textMuted}
               />
               <Text style={styles.capacityHint}>
                 min {section.enrolled} • max {roomMax}
@@ -521,7 +528,7 @@ function FacultySectionCard({
 
           {section.isArchived && (
             <View style={styles.archivedNotice}>
-              <AlertCircle size={14} color={Colors.warning} />
+              <AlertCircle size={14} color={c.warning} />
               <Text style={styles.archivedText}>
                 Archived: {section.archivedNote ?? 'This is an archived reference section'}
               </Text>
@@ -534,6 +541,8 @@ function FacultySectionCard({
 }
 
 function InfoItem({ label, value }: { label: string; value: number }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <View style={styles.infoItem}>
       <Text style={styles.infoLabel}>{label}</Text>
@@ -542,7 +551,7 @@ function InfoItem({ label, value }: { label: string; value: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c: ThemeColors) => StyleSheet.create({
   screenContainer: {
     paddingHorizontal: 0,
     paddingBottom: 0,
@@ -558,7 +567,7 @@ const styles = StyleSheet.create({
   },
   summaryText: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     flex: 1,
   },
   listContent: {
@@ -567,10 +576,10 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   seatRequestPanel: {
-    backgroundColor: Colors.white,
+    backgroundColor: c.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     padding: Spacing.md,
     gap: Spacing.sm,
     marginBottom: Spacing.xs,
@@ -585,19 +594,19 @@ const styles = StyleSheet.create({
   },
   seatRequestTitle: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
     flex: 1,
   },
   seatRequestSubtitle: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   seatRequestEmpty: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   seatRequestCard: {
-    backgroundColor: Colors.warningBg,
+    backgroundColor: c.warningBg,
     borderRadius: BorderRadius.md,
     padding: Spacing.md,
     gap: Spacing.sm,
@@ -610,16 +619,16 @@ const styles = StyleSheet.create({
   },
   seatRequestStudent: {
     ...Typography.captionBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   seatRequestMeta: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   seatRequestReason: {
     ...Typography.caption,
-    color: Colors.textPrimary,
-    backgroundColor: Colors.white,
+    color: c.textPrimary,
+    backgroundColor: c.white,
     borderRadius: BorderRadius.sm,
     padding: Spacing.sm,
   },
@@ -642,11 +651,11 @@ const styles = StyleSheet.create({
   },
   sectionCourseCode: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   sectionNumber: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   sectionBadges: {
     flexDirection: 'row',
@@ -658,7 +667,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...Typography.body,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
     marginTop: Spacing.xs,
     marginBottom: Spacing.sm,
   },
@@ -672,7 +681,7 @@ const styles = StyleSheet.create({
   },
   detailText: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     flex: 1,
   },
   expandedContent: {
@@ -687,26 +696,26 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: '40%',
     padding: Spacing.md,
-    backgroundColor: Colors.nsuTeal + '10',
+    backgroundColor: c.nsuTeal + '10',
     borderRadius: BorderRadius.md,
     alignItems: 'center',
   },
   infoLabel: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginBottom: Spacing.xs,
   },
   infoValue: {
     ...Typography.h3,
-    color: Colors.nsuTeal,
+    color: c.nsuTeal,
   },
   capacityPanel: {
     marginTop: Spacing.md,
     padding: Spacing.md,
-    backgroundColor: Colors.background,
+    backgroundColor: c.background,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     gap: Spacing.sm,
   },
   capacityPanelHeader: {
@@ -716,11 +725,11 @@ const styles = StyleSheet.create({
   },
   capacityPanelTitle: {
     ...Typography.captionBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   capacityDelta: {
     ...Typography.small,
-    color: Colors.indigo,
+    color: c.indigo,
     fontWeight: '700',
   },
   capacityInputRow: {
@@ -730,23 +739,23 @@ const styles = StyleSheet.create({
   },
   capacityLabel: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   capacityInput: {
     width: 72,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     borderRadius: BorderRadius.sm,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
-    backgroundColor: Colors.white,
-    color: Colors.textPrimary,
+    backgroundColor: c.white,
+    color: c.textPrimary,
     fontWeight: '700',
     textAlign: 'center',
   },
   capacityHint: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     flex: 1,
   },
   quickStepsRow: {
@@ -759,8 +768,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.white,
+    borderColor: c.border,
+    backgroundColor: c.white,
   },
   quickStepDisabled: {
     opacity: 0.4,
@@ -768,11 +777,11 @@ const styles = StyleSheet.create({
   quickStepText: {
     ...Typography.small,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   capacityError: {
     ...Typography.small,
-    color: Colors.error,
+    color: c.error,
   },
   prereqSection: {},
   prereqList: {
@@ -785,13 +794,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     padding: Spacing.md,
-    backgroundColor: Colors.warningBg,
+    backgroundColor: c.warningBg,
     borderRadius: BorderRadius.md,
     marginTop: Spacing.md,
   },
   archivedText: {
     ...Typography.caption,
-    color: Colors.warning,
+    color: c.warning,
     flex: 1,
   },
 });

@@ -1,3 +1,4 @@
+import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 /**
  * Student Course Radar Tab
  * Server-side paginated catalog with department filters, search, and enrollment
@@ -62,6 +63,8 @@ const QUICK_SEAT_REASONS = [
 ] as const;
 
 export default function CatalogScreen() {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const { session } = useAuth();
   const queryClient = useQueryClient();
 
@@ -216,10 +219,10 @@ export default function CatalogScreen() {
       {/* Header with Search */}
       <View style={styles.header}>
         <View style={styles.searchContainer}>
-          <Search size={18} color={Colors.textMuted} style={styles.searchIcon} />
+          <Search size={18} color={c.textMuted} style={styles.searchIcon} />
           <TextInput
             placeholder="Search courses, sections, faculty..."
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={c.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
             style={styles.searchInput}
@@ -228,7 +231,7 @@ export default function CatalogScreen() {
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
-              <X size={18} color={Colors.textMuted} />
+              <X size={18} color={c.textMuted} />
             </TouchableOpacity>
           )}
         </View>
@@ -237,7 +240,7 @@ export default function CatalogScreen() {
           onPress={() => setShowFilters(true)}
           accessibilityLabel="Department Filters"
         >
-          <Filter size={22} color={Colors.textPrimary} />
+          <Filter size={22} color={c.textPrimary} />
         </TouchableOpacity>
       </View>
 
@@ -310,14 +313,14 @@ export default function CatalogScreen() {
                   ? `No sections match "${debouncedSearch}" in ${selectedDepartment}`
                   : `No sections available in ${selectedDepartment}`
               }
-              icon={<BookOpen size={48} color={Colors.textMuted} />}
+              icon={<BookOpen size={48} color={c.textMuted} />}
             />
           }
           ListFooterComponent={
             hasNextPage ? (
               <View style={styles.loadMoreContainer}>
                 {isFetchingNextPage ? (
-                  <ActivityIndicator size="small" color={Colors.nsuTeal} />
+                  <ActivityIndicator size="small" color={c.nsuTeal} />
                 ) : (
                   <Button
                     title="Load More"
@@ -340,7 +343,7 @@ export default function CatalogScreen() {
             <RefreshControl
               refreshing={(isRefetching && !isFetchingNextPage) || seatRequestsQuery.isFetching}
               onRefresh={handleRefresh}
-              colors={[Colors.nsuTeal]}
+              colors={[c.nsuTeal]}
             />
           }
           contentContainerStyle={styles.listContent}
@@ -448,7 +451,7 @@ export default function CatalogScreen() {
                 {dept}
               </Text>
               {selectedDepartment === dept && (
-                <CheckCircle2 size={20} color={Colors.nsuTeal} />
+                <CheckCircle2 size={20} color={c.nsuTeal} />
               )}
             </TouchableOpacity>
           ))}
@@ -474,6 +477,8 @@ function SectionCard({
   seatRequest?: SeatRequest;
   onRequestSeat: () => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const credits = resolveNsuCredits(section.courseCode, section.credits);
   const availableSeats = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
   const isFull = availableSeats <= 0;
@@ -507,31 +512,31 @@ function SectionCard({
         {meeting && (
           <>
             <View style={styles.detailRow}>
-              <Clock size={14} color={Colors.textMuted} />
+              <Clock size={14} color={c.textMuted} />
               <Text style={styles.detailText}>
                 {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)}
               </Text>
             </View>
             <View style={styles.detailRow}>
-              <MapPin size={14} color={Colors.textMuted} />
+              <MapPin size={14} color={c.textMuted} />
               <Text style={styles.detailText}>{meeting.room ?? 'TBA'}</Text>
             </View>
           </>
         )}
         <View style={styles.detailRow}>
-          <Users size={14} color={Colors.textMuted} />
+          <Users size={14} color={c.textMuted} />
           <Text style={styles.detailText}>{section.instructor ?? 'TBA'}</Text>
         </View>
         {department.length > 0 && (
           <View style={styles.detailRow}>
-            <BookOpen size={14} color={Colors.textMuted} />
+            <BookOpen size={14} color={c.textMuted} />
             <Text style={styles.detailText}>{department}</Text>
           </View>
         )}
         {missingPrereqs && (
           <View style={styles.detailRow}>
-            <AlertTriangle size={14} color={Colors.warning} />
-            <Text style={[styles.detailText, { color: Colors.warning }]}>{missingPrereqs}</Text>
+            <AlertTriangle size={14} color={c.warning} />
+            <Text style={[styles.detailText, { color: c.warning }]}>{missingPrereqs}</Text>
           </View>
         )}
       </View>
@@ -592,7 +597,7 @@ function SectionCard({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c: ThemeColors) => StyleSheet.create({
   screenContainer: {
     paddingHorizontal: 0,
     paddingBottom: 0,
@@ -608,10 +613,10 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.white,
+    backgroundColor: c.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     paddingHorizontal: Spacing.md,
     height: 44,
   },
@@ -621,7 +626,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     ...Typography.body,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
     paddingVertical: 0,
   },
   filterButton: {
@@ -629,10 +634,10 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.white,
+    backgroundColor: c.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
   },
   filterPillsScroll: {
     flexGrow: 0,
@@ -646,19 +651,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.white,
+    backgroundColor: c.white,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
   },
   filterPillActive: {
-    backgroundColor: Colors.nsuNavy,
-    borderColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
+    borderColor: c.nsuNavy,
   },
   filterPillText: {
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   filterPillTextActive: {
-    color: Colors.white,
+    color: c.white,
   },
   resultsInfo: {
     paddingHorizontal: Spacing.md,
@@ -666,7 +671,7 @@ const styles = StyleSheet.create({
   },
   resultsText: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   listContent: {
     paddingHorizontal: Spacing.md,
@@ -696,11 +701,11 @@ const styles = StyleSheet.create({
   },
   sectionCourseCode: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   sectionNumber: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   sectionBadges: {
     flexDirection: 'row',
@@ -708,7 +713,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...Typography.body,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   sectionDetails: {
     gap: Spacing.xs,
@@ -720,7 +725,7 @@ const styles = StyleSheet.create({
   },
   detailText: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     flex: 1,
   },
   sectionAction: {
@@ -731,7 +736,7 @@ const styles = StyleSheet.create({
   },
   seatRequestRejected: {
     ...Typography.small,
-    color: Colors.error,
+    color: c.error,
     textAlign: 'center',
   },
   seatRequestModalContent: {
@@ -740,23 +745,23 @@ const styles = StyleSheet.create({
   seatRequestSummary: {
     padding: Spacing.md,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.background,
+    backgroundColor: c.background,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     gap: 2,
   },
   seatRequestCourse: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   seatRequestStatus: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   seatRequestRoutingNote: {
     ...Typography.caption,
-    color: Colors.textPrimary,
-    backgroundColor: Colors.warningBg,
+    color: c.textPrimary,
+    backgroundColor: c.warningBg,
     borderRadius: BorderRadius.sm,
     padding: Spacing.sm,
   },
@@ -774,16 +779,16 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
+    borderColor: c.border,
+    backgroundColor: c.background,
   },
   quickReasonText: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   seatRequestError: {
     ...Typography.caption,
-    color: Colors.error,
+    color: c.error,
   },
   seatRequestButtons: {
     flexDirection: 'row',
@@ -798,13 +803,13 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
   },
   modalOptionActive: {
-    backgroundColor: Colors.indigoBg,
+    backgroundColor: c.indigoBg,
   },
   modalOptionText: {
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   modalOptionTextActive: {
-    color: Colors.indigo,
+    color: c.indigo,
     fontWeight: '600',
   },
 });

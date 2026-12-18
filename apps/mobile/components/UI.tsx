@@ -14,6 +14,7 @@ import {
   Modal as RNModal,
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { useTheme } from '@/hooks/useTheme';
 
 // Colors matching the NSU brand
 export const Colors = {
@@ -120,8 +121,9 @@ export function Screen({
   style?: any;
   edges?: Edge[];
 }) {
+  const { colors } = useTheme();
   return (
-    <SafeAreaView style={[baseStyles.safeArea, style]} edges={edges} {...props}>
+    <SafeAreaView style={[baseStyles.safeArea, { backgroundColor: colors.background }, style]} edges={edges} {...props}>
       <ScrollView
         contentContainerStyle={[baseStyles.screenPadding, style]}
         showsVerticalScrollIndicator={false}
@@ -143,8 +145,9 @@ export function ScreenWithoutScroll({
   style?: any;
   edges?: Edge[];
 }) {
+  const { colors } = useTheme();
   return (
-    <SafeAreaView style={[baseStyles.safeArea, style]} edges={edges} {...props}>
+    <SafeAreaView style={[baseStyles.safeArea, { backgroundColor: colors.background }, style]} edges={edges} {...props}>
       <View style={[baseStyles.screenPadding, { flex: 1 }, style]}>
         {children}
       </View>
@@ -162,10 +165,16 @@ export function Card({
   style?: any;
   onPress?: () => void;
 }) {
+  const { colors } = useTheme();
+  const themedCardStyle = [
+    baseStyles.card,
+    { backgroundColor: colors.cardBackground, borderColor: colors.border },
+    style,
+  ];
   if (onPress) {
     return (
       <TouchableOpacity
-        style={[baseStyles.card, style]}
+        style={themedCardStyle}
         onPress={onPress}
         activeOpacity={0.8}
         {...props}
@@ -175,7 +184,7 @@ export function Card({
     );
   }
   return (
-    <View style={[baseStyles.card, style]} {...props}>
+    <View style={themedCardStyle} {...props}>
       {children}
     </View>
   );
@@ -190,11 +199,12 @@ export function SectionHeader({
   subtitle?: string;
   action?: React.ReactNode;
 }) {
+  const { colors } = useTheme();
   return (
     <View style={[baseStyles.spaceBetween, styles.sectionHeader]}>
       <View style={{ flex: 1, marginRight: Spacing.sm }}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {subtitle && <Text style={styles.sectionSubtitle}>{subtitle}</Text>}
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{title}</Text>
+        {subtitle && <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>{subtitle}</Text>}
       </View>
       {action}
     </View>
@@ -202,7 +212,8 @@ export function SectionHeader({
 }
 
 export function Divider({ style }: { style?: any } = {}) {
-  return <View style={[styles.divider, style]} />;
+  const { colors } = useTheme();
+  return <View style={[styles.divider, { backgroundColor: colors.border }, style]} />;
 }
 
 // Input Components
@@ -234,21 +245,31 @@ export function Input({
   multiline?: boolean;
   numberOfLines?: number;
 }) {
+  const { colors } = useTheme();
   const hasError = !!error;
   return (
     <View style={styles.inputContainer}>
-      {label && <Text style={styles.inputLabel}>{label}</Text>}
-      <View style={[styles.inputWrapper, hasError && styles.inputError]}>
+      {label && <Text style={[styles.inputLabel, { color: colors.textPrimary }]}>{label}</Text>}
+      <View
+        style={[
+          styles.inputWrapper,
+          { backgroundColor: colors.cardBackground, borderColor: hasError ? colors.error : colors.border },
+          hasError && styles.inputError,
+        ]}
+      >
         <TextInput
           style={[
             styles.input,
-            { paddingRight: rightElement ? 48 : Spacing.md },
+            {
+              color: colors.textPrimary,
+              paddingRight: rightElement ? 48 : Spacing.md,
+            },
             style,
           ]}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={colors.textMuted}
           secureTextEntry={secureTextEntry}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
@@ -289,30 +310,30 @@ export function Button({
   rightIcon?: React.ReactNode;
   style?: any;
 }) {
+  const { colors } = useTheme();
   const isDisabled = disabled || loading;
   const backgroundColor = (() => {
     switch (variant) {
-      case 'primary': return Colors.nsuNavy;
-      case 'secondary': return Colors.nsuTeal;
+      case 'secondary': return colors.nsuTeal;
       case 'outline': return 'transparent';
       case 'ghost': return 'transparent';
-      case 'danger': return Colors.error;
-      default: return Colors.nsuNavy;
+      case 'danger': return colors.error;
+      default: return colors.nsuNavy;
     }
   })();
 
   const textColor = (() => {
     switch (variant) {
-      case 'primary': return Colors.white;
-      case 'secondary': return Colors.white;
-      case 'outline': return Colors.nsuNavy;
-      case 'ghost': return Colors.nsuNavy;
-      case 'danger': return Colors.white;
-      default: return Colors.white;
+      case 'primary': return '#FFFFFF';
+      case 'secondary': return '#FFFFFF';
+      case 'outline': return colors.textPrimary;
+      case 'ghost': return colors.textPrimary;
+      case 'danger': return '#FFFFFF';
+      default: return '#FFFFFF';
     }
   })();
 
-  const borderColor = variant === 'outline' ? Colors.nsuNavy : 'transparent';
+  const borderColor = variant === 'outline' ? colors.border : 'transparent';
   const borderWidth = variant === 'outline' ? 2 : 0;
 
   const paddingVertical = size === 'sm' ? 10 : size === 'lg' ? 16 : 14;
@@ -324,8 +345,8 @@ export function Button({
       style={[
         styles.button,
         {
-          backgroundColor: isDisabled ? Colors.border : backgroundColor,
-          borderColor: isDisabled ? Colors.border : borderColor,
+          backgroundColor: isDisabled ? colors.border : backgroundColor,
+          borderColor: isDisabled ? colors.border : borderColor,
           borderWidth,
           paddingVertical,
           paddingHorizontal,
@@ -361,16 +382,17 @@ export function Badge({
   variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'credit';
   style?: any;
 }) {
-  const colors: Record<string, { bg: string; text: string }> = {
-    default: { bg: Colors.border, text: Colors.textSecondary },
-    success: { bg: Colors.successBg, text: Colors.success },
-    warning: { bg: Colors.warningBg, text: Colors.warning },
-    error: { bg: Colors.errorBg, text: Colors.error },
-    info: { bg: Colors.infoBg, text: Colors.info },
-    credit: { bg: Colors.indigoBg, text: Colors.indigo },
+  const { colors } = useTheme();
+  const badgeColors: Record<string, { bg: string; text: string }> = {
+    default: { bg: colors.border, text: colors.textSecondary },
+    success: { bg: colors.successBg, text: colors.success },
+    warning: { bg: colors.warningBg, text: colors.warning },
+    error: { bg: colors.errorBg, text: colors.error },
+    info: { bg: colors.infoBg, text: colors.info },
+    credit: { bg: colors.indigoBg, text: colors.indigo },
   };
 
-  const { bg, text } = colors[variant] ?? colors.default;
+  const { bg, text } = badgeColors[variant] ?? badgeColors.default;
 
   return (
     <View
@@ -415,11 +437,12 @@ export function EmptyState({
   icon?: React.ReactNode;
   action?: React.ReactNode;
 }) {
+  const { colors } = useTheme();
   return (
     <View style={styles.emptyState}>
       {icon && <View style={styles.emptyIcon}>{icon}</View>}
-      <Text style={styles.emptyTitle}>{title}</Text>
-      {subtitle && <Text style={styles.emptySubtitle}>{subtitle}</Text>}
+      <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>{title}</Text>
+      {subtitle && <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>{subtitle}</Text>}
       {action && <View style={styles.emptyAction}>{action}</View>}
     </View>
   );
@@ -437,14 +460,15 @@ export function AlertBanner({
   onDismiss?: () => void;
   style?: any;
 }) {
-  const colors: Record<string, { bg: string; text: string; border: string }> = {
-    info: { bg: Colors.infoBg, text: Colors.info, border: Colors.info },
-    success: { bg: Colors.successBg, text: Colors.success, border: Colors.success },
-    warning: { bg: Colors.warningBg, text: Colors.warning, border: Colors.warning },
-    error: { bg: Colors.errorBg, text: Colors.error, border: Colors.error },
+  const { colors } = useTheme();
+  const alertColors: Record<string, { bg: string; text: string; border: string }> = {
+    info: { bg: colors.infoBg, text: colors.info, border: colors.info },
+    success: { bg: colors.successBg, text: colors.success, border: colors.success },
+    warning: { bg: colors.warningBg, text: colors.warning, border: colors.warning },
+    error: { bg: colors.errorBg, text: colors.error, border: colors.error },
   };
 
-  const { bg, text, border } = colors[variant];
+  const { bg, text, border } = alertColors[variant];
 
   return (
     <View style={[styles.alertBanner, { backgroundColor: bg, borderLeftColor: border }, style]}>
@@ -476,16 +500,21 @@ export function ListItem({
   onPress?: () => void;
   style?: any;
 }) {
+  const { colors } = useTheme();
   return (
     <TouchableOpacity
-      style={[styles.listItem, style]}
+      style={[
+        styles.listItem,
+        { backgroundColor: colors.cardBackground, borderColor: colors.border },
+        style,
+      ]}
       onPress={onPress}
       activeOpacity={0.8}
     >
       {leading && <View style={styles.listLeading}>{leading}</View>}
       <View style={styles.listContent}>
-        <Text style={styles.listTitle}>{title}</Text>
-        {subtitle && <Text style={styles.listSubtitle}>{subtitle}</Text>}
+        <Text style={[styles.listTitle, { color: colors.textPrimary }]}>{title}</Text>
+        {subtitle && <Text style={[styles.listSubtitle, { color: colors.textSecondary }]}>{subtitle}</Text>}
       </View>
       {trailing && <View style={styles.listTrailing}>{trailing}</View>}
     </TouchableOpacity>
@@ -504,14 +533,15 @@ export function Header({
   rightAction?: React.ReactNode;
   style?: any;
 }) {
+  const { colors } = useTheme();
   return (
-    <View style={[styles.header, style]}>
+    <View style={[styles.header, { backgroundColor: colors.cardBackground, borderBottomColor: colors.border }, style]}>
       {leftAction ? (
         <View style={styles.headerLeft}>{leftAction}</View>
       ) : (
         <View style={styles.headerSpacer} />
       )}
-      <Text style={styles.headerTitle}>{title}</Text>
+      <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{title}</Text>
       {rightAction ? (
         <View style={styles.headerRight}>{rightAction}</View>
       ) : (
@@ -533,6 +563,7 @@ export function Modal({
   children: React.ReactNode;
   title?: string;
 }) {
+  const { colors } = useTheme();
   return (
     <RNModal
       visible={visible}
@@ -541,13 +572,13 @@ export function Modal({
       onRequestClose={onClose}
     >
       <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
+        <View style={[styles.modalContainer, { backgroundColor: colors.cardBackground }]}>
           {title && (
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
               <View style={{ width: 44 }} />
-              <Text style={styles.modalTitle}>{title}</Text>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>{title}</Text>
               <TouchableOpacity onPress={onClose} style={styles.modalClose} accessibilityLabel="Close">
-                <Text style={styles.modalCloseText}>✕</Text>
+                <Text style={[styles.modalCloseText, { color: colors.textSecondary }]}>✕</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -576,22 +607,27 @@ export function Select({
   error?: string;
   style?: any;
 }) {
+  const { colors } = useTheme();
   const [open, setOpen] = React.useState(false);
   const hasError = !!error;
   const selectedLabel = options.find((o) => o.value === value)?.label;
 
   return (
     <View style={[styles.inputContainer, style]}>
-      {label && <Text style={styles.inputLabel}>{label}</Text>}
+      {label && <Text style={[styles.inputLabel, { color: colors.textPrimary }]}>{label}</Text>}
       <TouchableOpacity
         onPress={() => setOpen(true)}
         activeOpacity={0.8}
-        style={[styles.selectWrapper, hasError && styles.selectError]}
+        style={[
+          styles.selectWrapper,
+          { backgroundColor: colors.cardBackground, borderColor: hasError ? colors.error : colors.border },
+          hasError && styles.selectError,
+        ]}
       >
-        <Text style={[styles.selectText, { color: selectedLabel ? Colors.textPrimary : Colors.textMuted }]}>
+        <Text style={[styles.selectText, { color: selectedLabel ? colors.textPrimary : colors.textMuted }]}>
           {selectedLabel ?? placeholder ?? 'Select'}
         </Text>
-        <Text style={styles.selectChevron}>▾</Text>
+        <Text style={[styles.selectChevron, { color: colors.textMuted }]}>▾</Text>
       </TouchableOpacity>
       {error && <Text style={styles.inputErrorText}>{error}</Text>}
 
@@ -602,16 +638,19 @@ export function Select({
             return (
               <TouchableOpacity
                 key={opt.value}
-                style={[styles.selectOption, isSelected && styles.selectOptionActive]}
+                style={[
+                  styles.selectOption,
+                  isSelected && { backgroundColor: colors.nsuTealLight },
+                ]}
                 onPress={() => {
                   onChange(opt.value);
                   setOpen(false);
                 }}
               >
-                <Text style={[styles.selectOptionText, isSelected && styles.selectOptionTextActive]}>
+                <Text style={[styles.selectOptionText, { color: isSelected ? colors.nsuTeal : colors.textPrimary }, isSelected && styles.selectOptionTextActive]}>
                   {opt.label}
                 </Text>
-                {isSelected && <Text style={{ color: Colors.nsuTeal, fontWeight: '700' }}>✓</Text>}
+                {isSelected && <Text style={{ color: colors.nsuTeal, fontWeight: '700' }}>✓</Text>}
               </TouchableOpacity>
             );
           })}

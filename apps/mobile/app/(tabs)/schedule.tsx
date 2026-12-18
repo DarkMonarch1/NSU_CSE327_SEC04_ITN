@@ -1,3 +1,4 @@
+import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 /**
  * Dual-Algorithm Auto-Advisor & 7-Day Schedule Tab
  * Configure preferences, compare plans, auto-execute registration
@@ -58,6 +59,8 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 export default function ScheduleScreen() {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const { session } = useAuth();
   const queryClient = useQueryClient();
 
@@ -123,7 +126,7 @@ export default function ScheduleScreen() {
         <EmptyState
           title="Student Advising Only"
           subtitle="Auto-Advisor generates personalized schedules when signed in with a student account."
-          icon={<Sparkles size={48} color={Colors.textMuted} />}
+          icon={<Sparkles size={48} color={c.textMuted} />}
         />
       </Screen>
     );
@@ -153,7 +156,7 @@ export default function ScheduleScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1, backgroundColor: Colors.background }}
+      style={{ flex: 1, backgroundColor: c.background }}
       keyboardVerticalOffset={0}
     >
       <SafeAreaView style={{ flex: 1 }} edges={['left', 'right']}>
@@ -177,7 +180,7 @@ export default function ScheduleScreen() {
                   style={styles.settingsButton}
                   accessibilityLabel="Edit Advisor Preferences"
                 >
-                  <Settings size={20} color={Colors.nsuNavy} />
+                  <Settings size={20} color={c.nsuNavy} />
                 </TouchableOpacity>
               }
             />
@@ -195,7 +198,7 @@ export default function ScheduleScreen() {
               style={styles.editPreferencesButton}
               onPress={() => setShowPreferences(true)}
             >
-              <SlidersHorizontal size={16} color={Colors.nsuTeal} />
+              <SlidersHorizontal size={16} color={c.nsuTeal} />
               <Text style={styles.editPreferencesText}>Edit Preferences</Text>
             </TouchableOpacity>
           </Card>
@@ -251,7 +254,7 @@ export default function ScheduleScreen() {
                     {otherPlan.sections.length} courses • {otherPlan.totalCredits} Cr • {otherPlan.coursesUnlocked.length} unlocks • {otherPlan.totalIdleGapMinutes}m gap
                   </Text>
                 </View>
-                <ChevronRight size={20} color={Colors.textMuted} />
+                <ChevronRight size={20} color={c.textMuted} />
               </TouchableOpacity>
             </Card>
           )}
@@ -265,7 +268,7 @@ export default function ScheduleScreen() {
                 size="lg"
                 onPress={handleAutoExecute}
                 loading={executeMutation.isPending}
-                leftIcon={<ShieldCheck size={20} color={Colors.white} />}
+                leftIcon={<ShieldCheck size={20} color={c.white} />}
                 style={{ marginTop: Spacing.sm }}
               />
               {executeError && (
@@ -284,7 +287,7 @@ export default function ScheduleScreen() {
             <EmptyState
               title="No Plans Generated"
               subtitle="Adjust your preferences and tap Generate to see course recommendations"
-              icon={<Sparkles size={48} color={Colors.textMuted} />}
+              icon={<Sparkles size={48} color={c.textMuted} />}
               action={
                 <Button title="Generate Plans" onPress={() => refetchAdvise()} />
               }
@@ -318,9 +321,11 @@ function PreferenceChip({
   label: string;
   value: string;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <View style={styles.prefChip}>
-      <Icon size={14} color={Colors.nsuTeal} />
+      <Icon size={14} color={c.nsuTeal} />
       <View style={styles.prefChipText}>
         <Text style={styles.prefChipLabel}>{label}</Text>
         <Text style={styles.prefChipValue} numberOfLines={1}>{value}</Text>
@@ -340,6 +345,8 @@ function PlanTab({
   active: boolean;
   onPress: () => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <TouchableOpacity
       style={[
@@ -374,6 +381,8 @@ function PlanDetailCard({
   plan: GeneratedPlan;
   algorithm: 'milestone-first' | 'minimize-gaps';
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const courseMap = new Map<string, ApiCourse>();
   for (const course of plan.courses) {
     courseMap.set(course.code, course);
@@ -383,7 +392,7 @@ function PlanDetailCard({
     <Card style={styles.planDetailCard}>
       <View style={styles.planDetailHeader}>
         <View style={styles.planDetailBadge}>
-          <Sparkles size={16} color={Colors.white} />
+          <Sparkles size={16} color={c.white} />
           <Text style={styles.planDetailBadgeText}>
             {algorithm === 'milestone-first' ? 'Plan A' : 'Plan B'}
           </Text>
@@ -431,6 +440,8 @@ function PlanDetailCard({
 }
 
 function StatItem({ label, value }: { label: string; value: number | string }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <View style={styles.statItem}>
       <Text style={styles.statItemValue}>{value}</Text>
@@ -446,6 +457,8 @@ function PlanSectionRow({
   section: EnrichedSection;
   course?: ApiCourse;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const credits = resolveNsuCredits(section.courseCode, course?.credits ?? section.credits);
   const meeting = section.meetings?.[0];
   const available = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
@@ -481,6 +494,8 @@ function ExecutedScheduleView({
   sections: EnrichedSection[];
   onClose: () => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const timeSlots = [
     { label: '08:00-09:30', start: 480, end: 570 },
@@ -506,11 +521,11 @@ function ExecutedScheduleView({
     <Card style={styles.executedCard}>
       <View style={styles.executedHeader}>
         <View style={styles.executedBadge}>
-          <ShieldCheck size={16} color={Colors.white} />
+          <ShieldCheck size={16} color={c.white} />
           <Text style={styles.executedBadgeText}>Registered Schedule</Text>
         </View>
         <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-          <X size={20} color={Colors.textSecondary} />
+          <X size={20} color={c.textSecondary} />
         </TouchableOpacity>
       </View>
 
@@ -568,6 +583,8 @@ function PreferencesModal({
   preferences: AutoAdvisorPreferences;
   onApply: (next: AutoAdvisorPreferences) => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const [draft, setDraft] = useState<AutoAdvisorPreferences>(preferences);
   const [facultyText, setFacultyText] = useState(preferences.preferredFacultyInitials.join(', '));
   const [targetCreditsText, setTargetCreditsText] = useState(String(preferences.targetCredits));
@@ -691,14 +708,14 @@ function getDaysLabel(value: PreferredDaysOption): string {
   return PREFERRED_DAYS_OPTIONS.find((d) => d.value === value)?.label ?? value;
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c: ThemeColors) => StyleSheet.create({
   preferencesCard: {
     marginBottom: Spacing.md,
   },
   settingsButton: {
     padding: Spacing.xs,
     borderRadius: BorderRadius.sm,
-    backgroundColor: Colors.background,
+    backgroundColor: c.background,
   },
   prefRow: {
     flexDirection: 'row',
@@ -711,19 +728,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     padding: Spacing.sm,
-    backgroundColor: Colors.nsuTeal + '10',
+    backgroundColor: c.nsuTeal + '10',
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.nsuTeal + '30',
+    borderColor: c.nsuTeal + '30',
   },
   prefChipText: { flex: 1 },
   prefChipLabel: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   prefChipValue: {
     ...Typography.captionBold,
-    color: Colors.nsuTeal,
+    color: c.nsuTeal,
   },
   editPreferencesButton: {
     flexDirection: 'row',
@@ -735,7 +752,7 @@ const styles = StyleSheet.create({
   },
   editPreferencesText: {
     ...Typography.captionBold,
-    color: Colors.nsuTeal,
+    color: c.nsuTeal,
   },
   comparisonToggle: {
     marginBottom: Spacing.md,
@@ -749,23 +766,23 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
   },
   planTabActive: {
-    backgroundColor: Colors.nsuNavy,
-    borderColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
+    borderColor: c.nsuNavy,
   },
   planTabIndicator: {
     height: 3,
     borderRadius: 2,
     marginBottom: Spacing.sm,
-    backgroundColor: Colors.nsuTeal,
+    backgroundColor: c.nsuTeal,
   },
   planTabContent: { flex: 1 },
-  planTabTitle: { color: Colors.textPrimary },
-  planTabTitleActive: { color: Colors.white },
-  planTabSubtitle: { color: Colors.textMuted, marginTop: 2 },
-  planTabSubtitleActive: { color: Colors.border, marginTop: 2 },
+  planTabTitle: { color: c.textPrimary },
+  planTabTitleActive: { color: c.white },
+  planTabSubtitle: { color: c.textMuted, marginTop: 2 },
+  planTabSubtitleActive: { color: c.border, marginTop: 2 },
   planDetailCard: {
     marginBottom: Spacing.md,
   },
@@ -782,12 +799,12 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
-    backgroundColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
     borderRadius: BorderRadius.full,
   },
   planDetailBadgeText: {
     ...Typography.captionBold,
-    color: Colors.white,
+    color: c.white,
   },
   planDetailStats: {
     flexDirection: 'row',
@@ -798,11 +815,11 @@ const styles = StyleSheet.create({
   },
   statItemValue: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   statItemLabel: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   planSectionRow: {
     flexDirection: 'row',
@@ -810,7 +827,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: c.border,
     gap: Spacing.sm,
   },
   planSectionInfo: { flex: 1 },
@@ -822,21 +839,21 @@ const styles = StyleSheet.create({
   },
   planSectionCode: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   planSectionNumber: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   planSectionTitle: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginBottom: Spacing.xs,
   },
   planSectionMeta: { gap: 2 },
   planSectionMetaText: {
     ...Typography.small,
-    color: Colors.textMuted,
+    color: c.textMuted,
   },
   unlockedContainer: {
     marginTop: Spacing.md,
@@ -844,7 +861,7 @@ const styles = StyleSheet.create({
   },
   unlockedTitle: {
     ...Typography.captionBold,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginBottom: Spacing.xs,
   },
   unlockedBadges: {
@@ -860,17 +877,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: Spacing.md,
-    backgroundColor: Colors.nsuTeal + '10',
+    backgroundColor: c.nsuTeal + '10',
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.nsuTeal + '30',
+    borderColor: c.nsuTeal + '30',
   },
   otherPlanInfo: { flex: 1 },
-  otherPlanLabelA: { color: Colors.nsuTeal },
-  otherPlanLabelB: { color: Colors.indigo },
+  otherPlanLabelA: { color: c.nsuTeal },
+  otherPlanLabelB: { color: c.indigo },
   otherPlanSubtitle: {
     ...Typography.small,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginTop: 2,
   },
   executeSection: {
@@ -891,12 +908,12 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
-    backgroundColor: Colors.success,
+    backgroundColor: c.success,
     borderRadius: BorderRadius.full,
   },
   executedBadgeText: {
     ...Typography.captionBold,
-    color: Colors.white,
+    color: c.white,
   },
   closeButton: { padding: Spacing.xs },
   scheduleRow: {
@@ -907,40 +924,40 @@ const styles = StyleSheet.create({
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
     borderRightWidth: 1,
     borderBottomWidth: 1,
-    borderColor: Colors.white,
+    borderColor: c.white,
   },
   scheduleDayCellHeader: {
     width: 82,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
     borderRightWidth: 1,
     borderBottomWidth: 1,
-    borderColor: Colors.white,
+    borderColor: c.white,
   },
   scheduleDayHeader: {
     ...Typography.captionBold,
-    color: Colors.white,
+    color: c.white,
   },
   scheduleTimeCell: {
     width: 78,
     height: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.nsuNavy + '15',
+    backgroundColor: c.nsuNavy + '15',
     borderRightWidth: 1,
     borderBottomWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     paddingHorizontal: 2,
   },
   scheduleTimeText: {
     fontSize: 10,
     fontWeight: '600',
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     textAlign: 'center',
   },
   scheduleCell: {
@@ -948,12 +965,12 @@ const styles = StyleSheet.create({
     height: 56,
     borderRightWidth: 1,
     borderBottomWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     padding: Spacing.xs,
   },
   scheduleSection: {
     flex: 1,
-    backgroundColor: Colors.nsuTeal + '20',
+    backgroundColor: c.nsuTeal + '20',
     borderRadius: BorderRadius.sm,
     padding: 2,
     justifyContent: 'center',
@@ -961,12 +978,12 @@ const styles = StyleSheet.create({
   scheduleSectionCode: {
     fontSize: 11,
     fontWeight: '700',
-    color: Colors.nsuTeal,
+    color: c.nsuTeal,
     textAlign: 'center',
   },
   scheduleSectionNumber: {
     fontSize: 10,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     textAlign: 'center',
   },
   scheduleEmpty: { flex: 1 },

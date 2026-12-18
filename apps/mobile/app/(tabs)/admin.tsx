@@ -1,3 +1,4 @@
+import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 /**
  * Admin Health Screen
  * System health monitoring for NSU Registrar Admin
@@ -43,6 +44,8 @@ const SERVICE_META: Record<string, { label: string; icon: React.ComponentType<an
 };
 
 export default function AdminScreen() {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const { session } = useAuth();
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
@@ -162,8 +165,8 @@ export default function AdminScreen() {
                   title={meta.label}
                   status={health.status === 'healthy' ? 'online' : health.status}
                   icon={meta.icon}
-                  healthyColor={Colors.success}
-                  unhealthyColor={Colors.error}
+                  healthyColor={c.success}
+                  unhealthyColor={c.error}
                 />
               );
             })}
@@ -214,7 +217,7 @@ export default function AdminScreen() {
         <EmptyState
           title="Failed to Load Health"
           subtitle={error instanceof Error ? error.message : 'Unknown error'}
-          icon={<AlertCircle size={48} color={Colors.error} />}
+          icon={<AlertCircle size={48} color={c.error} />}
           action={<Button title="Retry" onPress={handleRefresh} />}
         />
       )}
@@ -235,6 +238,8 @@ function ServiceCard({
   healthyColor: string;
   unhealthyColor: string;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const isHealthy = status === 'online' || status === 'connected' || status === 'healthy' || status === 'ok';
 
   return (
@@ -274,6 +279,8 @@ function InfoRow({
   value: string;
   isLast?: boolean;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <View style={[styles.infoRow, isLast && { borderBottomWidth: 0 }]}>
       <Text style={styles.infoLabel}>{label}</Text>
@@ -293,21 +300,23 @@ function ActionButton({
   icon: React.ComponentType<any>;
   onPress: () => void;
 }) {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   return (
     <TouchableOpacity style={styles.actionButton} onPress={onPress} activeOpacity={0.8}>
       <View style={styles.actionIconContainer}>
-        <Icon size={20} color={Colors.nsuTeal} />
+        <Icon size={20} color={c.nsuTeal} />
       </View>
       <View style={styles.actionContent}>
         <Text style={styles.actionTitle}>{title}</Text>
         <Text style={styles.actionSubtitle}>{subtitle}</Text>
       </View>
-      <ChevronRight size={20} color={Colors.textMuted} />
+      <ChevronRight size={20} color={c.textMuted} />
     </TouchableOpacity>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c: ThemeColors) => StyleSheet.create({
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -323,20 +332,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.border,
+    backgroundColor: c.border,
   },
   autoRefreshButtonActive: {
-    backgroundColor: Colors.successBg,
+    backgroundColor: c.successBg,
   },
   autoRefreshText: {
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   autoRefreshTextActive: {
-    color: Colors.success,
+    color: c.success,
   },
   lastRefreshText: {
     ...Typography.small,
-    color: Colors.textMuted,
+    color: c.textMuted,
   },
   statusCard: {
     marginBottom: Spacing.md,
@@ -352,16 +361,16 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   statusHealthy: {
-    backgroundColor: Colors.success,
+    backgroundColor: c.success,
   },
   statusUnhealthy: {
-    backgroundColor: Colors.error,
+    backgroundColor: c.error,
   },
-  statusTitleHealthy: { color: Colors.success },
-  statusTitleUnhealthy: { color: Colors.error },
+  statusTitleHealthy: { color: c.success },
+  statusTitleUnhealthy: { color: c.error },
   statusTimestamp: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginTop: 2,
   },
   servicesGrid: {
@@ -380,7 +389,7 @@ const styles = StyleSheet.create({
   serviceContent: { alignItems: 'center' },
   serviceTitle: {
     ...Typography.captionBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
     marginBottom: Spacing.xs,
     textAlign: 'center',
   },
@@ -394,10 +403,10 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
   },
-  serviceStatusDotHealthy: { backgroundColor: Colors.success },
-  serviceStatusDotUnhealthy: { backgroundColor: Colors.error },
-  serviceStatusTextHealthy: { color: Colors.success },
-  serviceStatusTextUnhealthy: { color: Colors.error },
+  serviceStatusDotHealthy: { backgroundColor: c.success },
+  serviceStatusDotUnhealthy: { backgroundColor: c.error },
+  serviceStatusTextHealthy: { color: c.success },
+  serviceStatusTextUnhealthy: { color: c.error },
   infoCard: {
     marginBottom: Spacing.md,
   },
@@ -407,15 +416,15 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: c.border,
   },
   infoLabel: {
     ...Typography.body,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
   },
   infoValue: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
     flexShrink: 1,
     textAlign: 'right',
   },
@@ -426,16 +435,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.md,
-    backgroundColor: Colors.white,
+    backgroundColor: c.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
   },
   actionIconContainer: {
     width: 40,
     height: 40,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.nsuTeal + '20',
+    backgroundColor: c.nsuTeal + '20',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: Spacing.md,
@@ -443,11 +452,11 @@ const styles = StyleSheet.create({
   actionContent: { flex: 1 },
   actionTitle: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   actionSubtitle: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginTop: 2,
   },
 });

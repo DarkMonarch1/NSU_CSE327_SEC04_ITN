@@ -1,3 +1,5 @@
+import { useTheme, type ThemeColors } from '@/hooks/useTheme';
+import { ThemeToggle } from '@/components/ThemeToggle';
 /**
  * Login & Profile Setup Screen
  * Handles OTP authentication, quick sign-in, and student profile setup
@@ -98,6 +100,8 @@ const QUICK_ACCOUNTS = [
 const NSU_STUDENT_ID_REGEX = /^\d{10}$/;
 
 export default function LoginScreen() {
+  const { colors: c } = useTheme();
+  const styles = React.useMemo(() => createStyles(c), [c]);
   const { session, login, updateProfile, isReady } = useAuth();
   const router = useRouter();
 
@@ -263,7 +267,7 @@ export default function LoginScreen() {
     return (
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1, backgroundColor: Colors.background }}
+        style={{ flex: 1, backgroundColor: c.background }}
         keyboardVerticalOffset={0}
       >
         <SafeAreaView style={{ flex: 1 }}>
@@ -276,16 +280,19 @@ export default function LoginScreen() {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
+            <View style={{ alignItems: 'flex-end', marginBottom: Spacing.sm }}>
+              <ThemeToggle tone="light" />
+            </View>
             <Header title="Complete Profile" />
             <Divider />
 
             <Card style={{ marginBottom: Spacing.lg }}>
               <View style={{ alignItems: 'center', marginBottom: Spacing.md }}>
-                <GraduationCap size={48} color={Colors.nsuTeal} />
-                <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginTop: Spacing.sm }}>
+                <GraduationCap size={48} color={c.nsuTeal} />
+                <Text style={{ ...Typography.h3, color: c.textPrimary, marginTop: Spacing.sm }}>
                   NSU Student Profile
                 </Text>
-                <Text style={{ ...Typography.body, color: Colors.textSecondary, marginTop: Spacing.xs, textAlign: 'center' }}>
+                <Text style={{ ...Typography.body, color: c.textSecondary, marginTop: Spacing.xs, textAlign: 'center' }}>
                   Enter your 10-digit NSU Student ID to unlock program-specific advising
                 </Text>
               </View>
@@ -310,11 +317,11 @@ export default function LoginScreen() {
 
               {detectedProgram && (
                 <View style={styles.detectedProgram}>
-                  <GraduationCap size={16} color={Colors.indigo} />
-                  <Text style={{ ...Typography.captionBold, color: Colors.indigo, marginLeft: Spacing.xs }}>
+                  <GraduationCap size={16} color={c.indigo} />
+                  <Text style={{ ...Typography.captionBold, color: c.indigo, marginLeft: Spacing.xs }}>
                     {detectedProgram.code} • {detectedProgram.requiredCredits} Cr
                   </Text>
-                  <Text style={{ ...Typography.caption, color: Colors.textSecondary, marginLeft: Spacing.xs, flex: 1 }}>
+                  <Text style={{ ...Typography.caption, color: c.textSecondary, marginLeft: Spacing.xs, flex: 1 }}>
                     {detectedProgram.name}
                   </Text>
                 </View>
@@ -347,7 +354,7 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1, backgroundColor: Colors.background }}
+      style={{ flex: 1, backgroundColor: c.background }}
       keyboardVerticalOffset={0}
     >
       <SafeAreaView style={{ flex: 1 }}>
@@ -360,10 +367,14 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={{ alignItems: 'flex-end', marginBottom: Spacing.sm }}>
+            <ThemeToggle tone="light" />
+          </View>
+
           {/* Logo & Title */}
           <View style={styles.logoContainer}>
             <View style={styles.logo}>
-              <GraduationCap size={40} color={Colors.white} />
+              <GraduationCap size={40} color={c.white} />
             </View>
             <Text style={styles.appTitle}>SmartAdvisor NSU</Text>
             <Text style={styles.appSubtitle}>Autonomous Advising & Registration Engine</Text>
@@ -382,10 +393,10 @@ export default function LoginScreen() {
               ]}
               onPress={() => setActiveTab('otp')}
             >
-              <Mail size={20} color={activeTab === 'otp' ? Colors.white : Colors.textSecondary} />
+              <Mail size={20} color={activeTab === 'otp' ? c.white : c.textSecondary} />
               <Text style={[
                 Typography.captionBold,
-                { color: activeTab === 'otp' ? Colors.white : Colors.textSecondary, marginLeft: Spacing.xs },
+                { color: activeTab === 'otp' ? c.white : c.textSecondary, marginLeft: Spacing.xs },
               ]}>
                 OTP Login
               </Text>
@@ -397,10 +408,10 @@ export default function LoginScreen() {
               ]}
               onPress={() => setActiveTab('quick')}
             >
-              <Zap size={20} color={activeTab === 'quick' ? Colors.white : Colors.textSecondary} />
+              <Zap size={20} color={activeTab === 'quick' ? c.white : c.textSecondary} />
               <Text style={[
                 Typography.captionBold,
-                { color: activeTab === 'quick' ? Colors.white : Colors.textSecondary, marginLeft: Spacing.xs },
+                { color: activeTab === 'quick' ? c.white : c.textSecondary, marginLeft: Spacing.xs },
               ]}>
                 Quick Sign-In
               </Text>
@@ -412,8 +423,8 @@ export default function LoginScreen() {
               {showOtpInput ? (
                 <>
                   <View style={styles.otpHeader}>
-                    <Lock size={24} color={Colors.nsuTeal} />
-                    <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginLeft: Spacing.sm }}>
+                    <Lock size={24} color={c.nsuTeal} />
+                    <Text style={{ ...Typography.h3, color: c.textPrimary, marginLeft: Spacing.sm }}>
                       Verify Code
                     </Text>
                   </View>
@@ -468,8 +479,8 @@ export default function LoginScreen() {
               ) : (
                 <>
                   <View style={styles.otpHeader}>
-                    <Mail size={24} color={Colors.nsuTeal} />
-                    <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginLeft: Spacing.sm }}>
+                    <Mail size={24} color={c.nsuTeal} />
+                    <Text style={{ ...Typography.h3, color: c.textPrimary, marginLeft: Spacing.sm }}>
                       Sign In with NSU Email
                     </Text>
                   </View>
@@ -520,7 +531,7 @@ export default function LoginScreen() {
                       {account.badge}
                     </Badge>
                   </View>
-                  <ChevronRight size={20} color={Colors.textMuted} />
+                  <ChevronRight size={20} color={c.textMuted} />
                 </TouchableOpacity>
               ))}
             </Card>
@@ -541,7 +552,7 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (c: ThemeColors) => StyleSheet.create({
   logoContainer: {
     alignItems: 'center',
     marginBottom: Spacing.lg,
@@ -550,10 +561,10 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: BorderRadius.lg,
-    backgroundColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: Colors.nsuNavy,
+    shadowColor: c.nsuNavy,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.3,
     shadowRadius: 16,
@@ -561,28 +572,28 @@ const styles = StyleSheet.create({
   },
   appTitle: {
     ...Typography.h1,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
     marginTop: Spacing.md,
   },
   appSubtitle: {
     ...Typography.body,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginTop: Spacing.xs,
     textAlign: 'center',
   },
   courseInfo: {
     ...Typography.captionBold,
-    color: Colors.nsuTeal,
+    color: c.nsuTeal,
     marginTop: Spacing.xs,
   },
   supervisor: {
     ...Typography.small,
-    color: Colors.textMuted,
+    color: c.textMuted,
     marginTop: Spacing.xs,
   },
   tabSelector: {
     flexDirection: 'row',
-    backgroundColor: Colors.border,
+    backgroundColor: c.border,
     borderRadius: BorderRadius.md,
     padding: 4,
   },
@@ -595,7 +606,7 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.sm,
   },
   tabButtonActive: {
-    backgroundColor: Colors.nsuNavy,
+    backgroundColor: c.nsuNavy,
   },
   otpHeader: {
     flexDirection: 'row',
@@ -604,7 +615,7 @@ const styles = StyleSheet.create({
   },
   otpSubtitle: {
     ...Typography.body,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginBottom: Spacing.lg,
     lineHeight: 22,
   },
@@ -612,10 +623,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.md,
-    backgroundColor: Colors.white,
+    backgroundColor: c.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: c.border,
     marginBottom: Spacing.sm,
   },
   quickAccountIcon: {
@@ -629,11 +640,11 @@ const styles = StyleSheet.create({
   quickAccountInfo: { flex: 1 },
   quickAccountName: {
     ...Typography.bodyBold,
-    color: Colors.textPrimary,
+    color: c.textPrimary,
   },
   quickAccountEmail: {
     ...Typography.caption,
-    color: Colors.textSecondary,
+    color: c.textSecondary,
     marginTop: 2,
   },
   quickAccountBadge: { marginTop: Spacing.sm },
@@ -642,17 +653,17 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xl,
     paddingTop: Spacing.lg,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopColor: c.border,
   },
   footerText: {
     ...Typography.small,
-    color: Colors.textMuted,
+    color: c.textMuted,
   },
   detectedProgram: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.md,
-    backgroundColor: Colors.indigoBg,
+    backgroundColor: c.indigoBg,
     borderRadius: BorderRadius.md,
     marginTop: Spacing.md,
   },

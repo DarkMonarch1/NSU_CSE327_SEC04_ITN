@@ -6,7 +6,9 @@ import React from 'react';
 import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
 import { Tabs, Redirect, useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
-import { Colors, LoadingSpinner, Spacing } from '@/components/UI';
+import { useTheme } from '@/hooks/useTheme';
+import { LoadingSpinner, Spacing } from '@/components/UI';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   BookOpen,
   CalendarDays,
@@ -41,19 +43,28 @@ function SignOutButton() {
       activeOpacity={0.75}
       accessibilityLabel="Sign Out"
     >
-      <LogOut size={16} color={Colors.white} />
-      <Text style={styles.signOutText}>Sign Out</Text>
+      <LogOut size={16} color="#FFFFFF" />
     </TouchableOpacity>
+  );
+}
+
+function HeaderActions() {
+  return (
+    <View style={styles.headerActions}>
+      <ThemeToggle tone="dark" size={32} />
+      <SignOutButton />
+    </View>
   );
 }
 
 export default function TabsLayout() {
   const { session, isReady } = useAuth();
+  const { colors, isDark } = useTheme();
   const role = session?.role;
 
   if (!isReady) {
     return (
-      <View style={styles.loadingContainer}>
+      <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
         <LoadingSpinner />
       </View>
     );
@@ -67,21 +78,21 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: true,
-        headerStyle: { backgroundColor: Colors.nsuNavy },
-        headerTintColor: Colors.white,
+        headerStyle: { backgroundColor: isDark ? '#020617' : colors.nsuNavy },
+        headerTintColor: '#F8FAFC',
         headerTitleStyle: { fontWeight: '700' },
-        headerRight: () => <SignOutButton />,
-        tabBarActiveTintColor: Colors.nsuTeal,
-        tabBarInactiveTintColor: Colors.textMuted,
+        headerRight: () => <HeaderActions />,
+        tabBarActiveTintColor: colors.nsuTeal,
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '600',
           marginTop: 2,
         },
         tabBarStyle: {
-          backgroundColor: Colors.white,
+          backgroundColor: colors.cardBackground,
           borderTopWidth: 1,
-          borderTopColor: Colors.border,
+          borderTopColor: colors.border,
           paddingBottom: 6,
           height: 60,
         },
@@ -143,21 +154,22 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: Colors.background,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginRight: Spacing.md,
   },
   signOutButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: Spacing.xs,
-    marginRight: Spacing.md,
     paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
-    borderRadius: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.14)',
-  },
-  signOutText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '600',
   },
 });
