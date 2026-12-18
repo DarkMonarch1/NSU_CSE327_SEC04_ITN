@@ -182,6 +182,8 @@ export function Input({
   rightElement?: React.ReactNode;
   style?: any;
   maxLength?: number;
+  multiline?: boolean;
+  numberOfLines?: number;
 }) {
   const hasError = !!error;
   return (

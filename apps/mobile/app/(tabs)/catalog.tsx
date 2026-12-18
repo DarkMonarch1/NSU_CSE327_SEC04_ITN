@@ -39,8 +39,15 @@ import {
   X,
 } from 'lucide-react-native';
 import { DEPARTMENT_FILTERS } from '@/constants/api';
-import { EnrichedSection } from '@/types/api';
+import { EnrichedSection, SeatRequest } from '@/types/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+
+const QUICK_SEAT_REASONS = [
+  'Graduating senior - final core requirement',
+  'Only section that fits my program track this term',
+  'Need this section to avoid a timetable clash',
+  'Must retake this course this term for my degree audit',
+] as const;
 
 export default function CatalogScreen() {
   const { session } = useAuth();
@@ -51,6 +58,11 @@ export default function CatalogScreen() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [stagingSections, setStagingSections] = useState<Set<string>>(new Set());
+
+  // Full-section seat requests (routed exclusively to ITN)
+  const [requestTarget, setRequestTarget] = useState<EnrichedSection | null>(null);
+  const [requestReason, setRequestReason] = useState('');
+  const [requestError, setRequestError] = useState<string | null>(null);
   
   // Debounce search
   useEffect(() => {
@@ -82,8 +94,55 @@ export default function CatalogScreen() {
     staleTime: 1000 * 60 * 2, // 2 minutes
   });
 
+  const seatRequestsQuery = useQuery({
+    queryKey: ['studentSeatRequests'],
+    queryFn: studentApi.listMySeatRequests,
+    enabled: session?.role === 'student',
+    staleTime: 1000 * 15,
+  });
+
+  const createSeatRequestMutation = useMutation({
+    mutationFn: ({ sectionId, reason }: { sectionId: string; reason: string }) =>
+      studentApi.createSeatRequest(sectionId, reason),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['studentSeatRequests'] });
+      setRequestTarget(null);
+      setRequestReason('');
+      setRequestError(null);
+      Alert.alert(
+        res.alreadyPending ? 'Already Pending' : 'Seat Request Submitted',
+        res.alreadyPending
+          ? `You already have a pending request for ${res.request.courseCode} Sec ${res.request.sectionNumber}. Intisar Tahmid Naheen [ITN] has been notified.`
+          : `${res.request.courseCode} Sec ${res.request.sectionNumber} was sent to Intisar Tahmid Naheen [ITN] only. Approve expands capacity +1 and auto-enrolls you live.`
+      );
+    },
+    onError: (err: Error) => {
+      setRequestError(err.message ?? 'Could not submit the seat request.');
+    },
+  });
+
+  const seatRequestFor = (sectionId: string): SeatRequest | undefined =>
+    (seatRequestsQuery.data?.requests ?? []).find((req) => req.sectionId === sectionId);
+
+  const openSeatRequestModal = (section: EnrichedSection) => {
+    setRequestTarget(section);
+    setRequestReason('');
+    setRequestError(null);
+  };
+
+  const submitSeatRequest = () => {
+    if (!requestTarget) return;
+    const reason = requestReason.trim();
+    if (reason.length < 2) {
+      setRequestError('Please provide a brief reason (at least 2 characters).');
+      return;
+    }
+    createSeatRequestMutation.mutate({ sectionId: requestTarget.id, reason });
+  };
+
   const handleRefresh = () => {
     refetch();
+    if (session?.role === 'student') seatRequestsQuery.refetch();
   };
 
   const handleStageSection = async (section: EnrichedSection) => {
@@ -109,6 +168,8 @@ export default function CatalogScreen() {
       section={item}
       isStaging={stagingSections.has(item.id)}
       onPress={() => handleStageSection(item)}
+      seatRequest={seatRequestFor(item.id)}
+      onRequestSeat={() => openSeatRequestModal(item)}
     />
   );
 
@@ -202,6 +263,80 @@ export default function CatalogScreen() {
         showsVerticalScrollIndicator={false}
       />
 
+      {/* Seat Request Modal (full section -> ITN approval -> auto-enroll) */}
+      <Modal
+        visible={requestTarget !== null}
+        onClose={() => {
+          if (!createSeatRequestMutation.isPending) setRequestTarget(null);
+        }}
+        title="Request Seat (ITN Approval)"
+      >
+        {requestTarget && (
+          <View style={styles.seatRequestModalContent}>
+            <View style={styles.seatRequestSummary}>
+              <Text style={styles.seatRequestCourse}>
+                {requestTarget.courseCode} Sec {requestTarget.sectionNo}
+              </Text>
+              <Text style={styles.seatRequestStatus}>
+                Full: {requestTarget.enrolled}/{requestTarget.capacity} &bull; Room max{' '}
+                {requestTarget.maxRoomCapacity ?? 55}
+              </Text>
+            </View>
+
+            <Text style={styles.seatRequestRoutingNote}>
+              Sent exclusively to Intisar Tahmid Naheen [ITN] (intisar.naheen@northsouth.edu). On approval,
+              capacity expands by 1 seat within the room limit and you are auto-enrolled immediately.
+            </Text>
+
+            <Input
+              label="Reason for seat request"
+              value={requestReason}
+              onChangeText={setRequestReason}
+              placeholder="Why do you need this full section?"
+              multiline
+              numberOfLines={3}
+              style={styles.seatRequestInput}
+            />
+
+            <View style={styles.quickReasonsRow}>
+              {QUICK_SEAT_REASONS.map((reason) => (
+                <TouchableOpacity
+                  key={reason}
+                  style={styles.quickReasonChip}
+                  onPress={() => setRequestReason(reason)}
+                >
+                  <Text style={styles.quickReasonText}>{reason}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {requestError && (
+              <Text style={styles.seatRequestError}>{requestError}</Text>
+            )}
+
+            <View style={styles.seatRequestButtons}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                size="sm"
+                disabled={createSeatRequestMutation.isPending}
+                onPress={() => setRequestTarget(null)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title={createSeatRequestMutation.isPending ? 'Submitting...' : 'Submit to ITN'}
+                variant="secondary"
+                size="sm"
+                loading={createSeatRequestMutation.isPending}
+                disabled={createSeatRequestMutation.isPending || requestReason.trim().length < 2}
+                onPress={submitSeatRequest}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        )}
+      </Modal>
+
       {/* Filters Modal */}
       <Modal
         visible={showFilters}
@@ -242,7 +377,19 @@ export default function CatalogScreen() {
 const CURRENT_TERM = '271';
 
 // Section Card Component
-function SectionCard({ section, isStaging, onPress }: { section: EnrichedSection; isStaging: boolean; onPress: () => void }) {
+function SectionCard({
+  section,
+  isStaging,
+  onPress,
+  seatRequest,
+  onRequestSeat,
+}: {
+  section: EnrichedSection;
+  isStaging: boolean;
+  onPress: () => void;
+  seatRequest?: SeatRequest;
+  onRequestSeat: () => void;
+}) {
   const credits = resolveNsuCredits(section.courseCode, section.credits);
   const availableSeats = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
   const isFull = availableSeats <= 0;
@@ -313,13 +460,39 @@ function SectionCard({ section, isStaging, onPress }: { section: EnrichedSection
             style={{ width: '100%' }}
           />
         ) : isFull ? (
-          <Button
-            title="Section Full"
-            variant="ghost"
-            disabled
-            size="sm"
-            style={{ width: '100%' }}
-          />
+          <View style={styles.fullActionContainer}>
+            {seatRequest?.status === 'pending' ? (
+              <Button
+                title="Pending ITN Approval"
+                variant="outline"
+                disabled
+                size="sm"
+                style={{ width: '100%' }}
+              />
+            ) : seatRequest?.status === 'approved' ? (
+              <Button
+                title="Seat Approved & Enrolled"
+                variant="secondary"
+                disabled
+                size="sm"
+                style={{ width: '100%' }}
+              />
+            ) : (
+              <Button
+                title="Request Seat (ITN Approval)"
+                variant="danger"
+                size="sm"
+                disabled={section.isArchived}
+                onPress={onRequestSeat}
+                style={{ width: '100%' }}
+              />
+            )}
+            {seatRequest?.status === 'rejected' && (
+              <Text style={styles.seatRequestRejected}>
+                Previous seat request rejected by ITN
+              </Text>
+            )}
+          </View>
         ) : (
           <Button
             title="Enroll"
@@ -455,6 +628,69 @@ const styles = StyleSheet.create({
   },
   sectionAction: {
     marginTop: Spacing.xs,
+  },
+  fullActionContainer: {
+    gap: Spacing.xs,
+  },
+  seatRequestRejected: {
+    ...Typography.small,
+    color: Colors.error,
+    textAlign: 'center',
+  },
+  seatRequestModalContent: {
+    gap: Spacing.md,
+  },
+  seatRequestSummary: {
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: 2,
+  },
+  seatRequestCourse: {
+    ...Typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  seatRequestStatus: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+  },
+  seatRequestRoutingNote: {
+    ...Typography.caption,
+    color: Colors.textPrimary,
+    backgroundColor: Colors.warningBg,
+    borderRadius: BorderRadius.sm,
+    padding: Spacing.sm,
+  },
+  seatRequestInput: {
+    minHeight: 84,
+    textAlignVertical: 'top',
+  },
+  quickReasonsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  quickReasonChip: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  quickReasonText: {
+    ...Typography.small,
+    color: Colors.textSecondary,
+  },
+  seatRequestError: {
+    ...Typography.caption,
+    color: Colors.error,
+  },
+  seatRequestButtons: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
   },
   modalContent: {
     gap: Spacing.xs,
