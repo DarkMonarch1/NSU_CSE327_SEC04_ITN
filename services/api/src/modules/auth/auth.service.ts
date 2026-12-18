@@ -19,12 +19,17 @@ const NSU_EMAIL = /^[a-z0-9._%+-]+@northsouth\.edu$/;
 export interface AuthConfig {
   otpTtlMs: number;
   sessionTtlMs: number;
+  /** 30-day TTL issued when `rememberDevice` is true. */
+  rememberedSessionTtlMs: number;
   maxAttempts: number;
 }
+
+export const REMEMBERED_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const DEFAULT_AUTH_CONFIG: AuthConfig = {
   otpTtlMs: 5 * 60 * 1000,
   sessionTtlMs: 12 * 60 * 60 * 1000,
+  rememberedSessionTtlMs: REMEMBERED_SESSION_TTL_MS,
   maxAttempts: 5
 };
 
@@ -168,7 +173,12 @@ export class AuthService {
     };
   }
 
-  async verifyOtp(rawEmail: string, requestId: string, code: string): Promise<VerifyResult> {
+  async verifyOtp(
+    rawEmail: string,
+    requestId: string,
+    code: string,
+    rememberDevice = false
+  ): Promise<VerifyResult> {
     const email = assertNsuEmail(rawEmail);
     const challenge = await this.challenges.findById(requestId);
 
@@ -198,13 +208,18 @@ export class AuthService {
     const resolvedStudentId = derivedId ?? rememberedId ?? email;
 
     const now = this.clock();
+    const remembered = rememberDevice === true;
+    const ttlMs = remembered
+      ? this.config?.rememberedSessionTtlMs ?? REMEMBERED_SESSION_TTL_MS
+      : this.config?.sessionTtlMs ?? DEFAULT_AUTH_CONFIG.sessionTtlMs;
     const session: AuthSession = {
       token: generateToken(),
       studentId: resolvedStudentId,
       email,
       role: inferRole(email),
       issuedAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + this.config.sessionTtlMs).toISOString()
+      expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
+      rememberDevice: remembered
     };
 
     await this.sessions.save(session);

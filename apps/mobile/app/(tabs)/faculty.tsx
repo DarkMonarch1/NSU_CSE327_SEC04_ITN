@@ -576,7 +576,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     gap: Spacing.md,
   },
   seatRequestPanel: {
-    backgroundColor: c.white,
+    backgroundColor: c.cardBackground,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: c.border,
@@ -628,7 +628,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   seatRequestReason: {
     ...Typography.caption,
     color: c.textPrimary,
-    backgroundColor: c.white,
+    backgroundColor: c.cardBackground,
     borderRadius: BorderRadius.sm,
     padding: Spacing.sm,
   },
@@ -748,7 +748,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     borderRadius: BorderRadius.sm,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
-    backgroundColor: c.white,
+    backgroundColor: c.cardBackground,
     color: c.textPrimary,
     fontWeight: '700',
     textAlign: 'center',
@@ -769,7 +769,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
     borderColor: c.border,
-    backgroundColor: c.white,
+    backgroundColor: c.cardBackground,
   },
   quickStepDisabled: {
     opacity: 0.4,

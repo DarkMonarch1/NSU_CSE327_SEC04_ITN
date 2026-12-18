@@ -87,7 +87,8 @@ function mapSession(row: Record<string, unknown>): AuthSession {
     email: String(row.email),
     role: row.role as AuthSession['role'],
     issuedAt: new Date(row.issued_at as string).toISOString(),
-    expiresAt: new Date(row.expires_at as string).toISOString()
+    expiresAt: new Date(row.expires_at as string).toISOString(),
+    rememberDevice: Boolean(row.remember_device)
   };
 }
 
@@ -601,21 +602,23 @@ export class PostgresAuthSessionRepository implements AuthSessionRepository {
 
   async save(session: AuthSession): Promise<void> {
     await this.db.query(
-      `INSERT INTO auth_sessions (token, student_id, email, role, issued_at, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO auth_sessions (token, student_id, email, role, issued_at, expires_at, remember_device)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (token) DO UPDATE SET
          student_id = EXCLUDED.student_id,
          email = EXCLUDED.email,
          role = EXCLUDED.role,
          issued_at = EXCLUDED.issued_at,
-         expires_at = EXCLUDED.expires_at`,
+         expires_at = EXCLUDED.expires_at,
+         remember_device = EXCLUDED.remember_device`,
       [
         session.token,
         session.studentId,
         session.email,
         session.role,
         session.issuedAt,
-        session.expiresAt
+        session.expiresAt,
+        Boolean(session.rememberDevice)
       ]
     );
   }

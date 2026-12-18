@@ -12,7 +12,12 @@ export interface AuthContextValue {
   error: string | null;
   isLoggedIn: boolean;
   requestOtp: (email: string) => Promise<OtpRequestResult>;
-  verifyOtp: (email: string, requestId: string, code: string) => Promise<AuthSession>;
+  verifyOtp: (
+    email: string,
+    requestId: string,
+    code: string,
+    rememberDevice?: boolean
+  ) => Promise<AuthSession>;
   loginWithToken: (token: string) => Promise<AuthSession>;
   updateProfile: (studentId: string, name: string) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
@@ -106,11 +111,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const verifyOtp = useCallback(
-    async (email: string, requestId: string, code: string): Promise<AuthSession> => {
+    async (
+      email: string,
+      requestId: string,
+      code: string,
+      rememberDevice = false
+    ): Promise<AuthSession> => {
       setIsLoading(true);
       setError(null);
       try {
-        const result = await auth.verifyOtp(email, requestId, code);
+        const result = await auth.verifyOtp(email, requestId, code, rememberDevice);
         persistSession(result.session);
         return result.session;
       } catch (err) {

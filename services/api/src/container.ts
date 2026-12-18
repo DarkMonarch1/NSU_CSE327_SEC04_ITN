@@ -246,14 +246,6 @@ function seedAuthSessions(authRepo: any): void {
       role: 'student' as const,
       issuedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
-    },
-    {
-      token: 'student-junayed-session',
-      studentId: '2412159142',
-      email: 'md.junayed.241@northsouth.edu',
-      role: 'student' as const,
-      issuedAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
     }
   ];
 

@@ -435,7 +435,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.md,
-    backgroundColor: c.white,
+    backgroundColor: c.cardBackground,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: c.border,

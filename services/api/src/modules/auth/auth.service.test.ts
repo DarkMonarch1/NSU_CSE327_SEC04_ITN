@@ -103,6 +103,36 @@ describe('AuthService', () => {
     expect(result.session.expiresAt).toBe(new Date(NOW.getTime() + 12 * 60 * 60 * 1000).toISOString());
   });
 
+  it('issues a 12-hour session by default and a 30-day session when rememberDevice is true', async () => {
+    const { service } = buildService();
+
+    const defaultRequest = await service.requestOtp('2412159042@northsouth.edu');
+    const defaultLogin = await service.verifyOtp(
+      '2412159042@northsouth.edu',
+      defaultRequest.requestId,
+      defaultRequest.demoCode!
+    );
+    expect(defaultLogin.session.rememberDevice).toBe(false);
+    expect(defaultLogin.session.expiresAt).toBe(
+      new Date(NOW.getTime() + 12 * 60 * 60 * 1000).toISOString()
+    );
+
+    const rememberedRequest = await service.requestOtp('2412159042@northsouth.edu');
+    const rememberedLogin = await service.verifyOtp(
+      '2412159042@northsouth.edu',
+      rememberedRequest.requestId,
+      rememberedRequest.demoCode!,
+      true
+    );
+    expect(rememberedLogin.session.rememberDevice).toBe(true);
+    expect(rememberedLogin.session.expiresAt).toBe(
+      new Date(NOW.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+    );
+    expect(await service.authenticate(rememberedLogin.session.token)).toEqual(
+      rememberedLogin.session
+    );
+  });
+
   it('authenticates a valid token', async () => {
     const { service } = buildService();
     const request = await service.requestOtp('2412159042@northsouth.edu');

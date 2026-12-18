@@ -64,6 +64,7 @@ export interface AuthSession {
   role: 'student' | 'faculty' | 'admin';
   issuedAt: string;
   expiresAt: string;
+  rememberDevice?: boolean;
   name?: string;
   programCode?: string;
 }
@@ -83,6 +84,7 @@ export interface OtpVerifyRequest {
   requestId: string;
   email: string;
   code: string;
+  rememberDevice?: boolean;
 }
 
 export interface StudentProgram {

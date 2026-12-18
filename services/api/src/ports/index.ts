@@ -168,6 +168,8 @@ export interface AuthSession {
   role: 'student' | 'faculty' | 'admin';
   issuedAt: string;
   expiresAt: string;
+  /** True when issued with `rememberDevice` (30-day persistent session). */
+  rememberDevice?: boolean;
 }
 
 export interface AuthChallengeRepository {

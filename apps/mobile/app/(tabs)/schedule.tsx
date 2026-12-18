@@ -780,9 +780,9 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   planTabContent: { flex: 1 },
   planTabTitle: { color: c.textPrimary },
-  planTabTitleActive: { color: c.white },
+  planTabTitleActive: { color: '#FFFFFF' },
   planTabSubtitle: { color: c.textMuted, marginTop: 2 },
-  planTabSubtitleActive: { color: c.border, marginTop: 2 },
+  planTabSubtitleActive: { color: 'rgba(248, 250, 252, 0.78)', marginTop: 2 },
   planDetailCard: {
     marginBottom: Spacing.md,
   },

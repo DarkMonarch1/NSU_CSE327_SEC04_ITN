@@ -6,10 +6,12 @@ import React from 'react';
 import { View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
-import { Colors, LoadingSpinner } from '@/components/UI';
+import { useTheme } from '@/hooks/useTheme';
+import { LoadingSpinner } from '@/components/UI';
 
 export default function Index() {
   const { session, isReady } = useAuth();
+  const { colors } = useTheme();
 
   if (!isReady) {
     return (
@@ -18,7 +20,7 @@ export default function Index() {
           flex: 1,
           justifyContent: 'center',
           alignItems: 'center',
-          backgroundColor: Colors.background,
+          backgroundColor: colors.background,
         }}
       >
         <LoadingSpinner />

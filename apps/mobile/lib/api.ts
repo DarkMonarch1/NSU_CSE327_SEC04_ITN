@@ -34,7 +34,7 @@ import type {
 const TOKEN_KEY = 'smartadvisor_auth_token';
 const SESSION_KEY = 'smartadvisor_session';
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
@@ -417,7 +417,5 @@ export function calculateEarnedCredits(courses: CompletedCourse[]): number {
     .filter(c => c.grade !== 'F')
     .reduce((sum, c) => sum + c.credits, 0);
 }
-
-export { ApiError };
 
 export type { AuthSession };
