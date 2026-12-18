@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
@@ -33,6 +33,7 @@ export default function LoginPage() {
   const {
     session,
     isLoading,
+    isReady,
     error,
     requestOtp,
     verifyOtp,
@@ -50,6 +51,14 @@ export default function LoginPage() {
   const [showOtpInput, setShowOtpInput] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
+  const [rememberDevice, setRememberDevice] = useState(true);
+
+  // Hidden Quick Sign-In: 5 taps on the emblem within 3 seconds, then code 1234.
+  const [quickUnlocked, setQuickUnlocked] = useState(false);
+  const [showAccessModal, setShowAccessModal] = useState(false);
+  const [accessCode, setAccessCode] = useState('');
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const emblemTapTimes = useRef<number[]>([]);
 
   // Student profile setup / edit (real 10-digit NSU ID + display name)
   const [showProfileForm, setShowProfileForm] = useState(false);
@@ -76,6 +85,13 @@ export default function LoginPage() {
     };
   }, []);
 
+  // Persisted sessions auto-open the role portal once /api/auth/me hydration finishes.
+  useEffect(() => {
+    if (!isReady || !session || showProfileForm) return;
+    if (session.role === 'student' && !isValidStudentId(session.studentId)) return;
+    router.replace(homeRouteForRole(session.role));
+  }, [isReady, session, showProfileForm, router]);
+
   const detectedProgram =
     programRegistry && isValidStudentId(profileStudentId)
       ? programRegistry.programs.find((program) =>
@@ -97,6 +113,31 @@ export default function LoginPage() {
     setCode('');
     setShowOtpInput(false);
     setDevCodeHint(null);
+  };
+
+  const handleEmblemTap = () => {
+    const now = Date.now();
+    const recent = emblemTapTimes.current.filter((t) => now - t <= 3000);
+    recent.push(now);
+    emblemTapTimes.current = recent;
+    if (recent.length >= 5) {
+      emblemTapTimes.current = [];
+      setAccessCode('');
+      setAccessError(null);
+      setShowAccessModal(true);
+    }
+  };
+
+  const handleUnlockQuickAccess = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (accessCode.trim() !== '1234') {
+      setAccessError('Invalid access code');
+      return;
+    }
+    setQuickUnlocked(true);
+    setShowAccessModal(false);
+    setAccessCode('');
+    setAccessError(null);
   };
 
   const handleRequestOtp = async (e: React.FormEvent) => {
@@ -127,7 +168,12 @@ export default function LoginPage() {
       return;
     }
     try {
-      const verifiedSession = await verifyOtp(email.trim().toLowerCase(), requestId, code);
+      const verifiedSession = await verifyOtp(
+        email.trim().toLowerCase(),
+        requestId,
+        code,
+        rememberDevice
+      );
       if (verifiedSession.role === 'student' && !isValidStudentId(verifiedSession.studentId)) {
         setProfileStudentId('');
         setProfileName('');
@@ -209,6 +255,17 @@ export default function LoginPage() {
     logout();
     router.push('/login');
   };
+
+  // Wait for persisted-session hydration before showing the login form.
+  if (!isReady) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
+          Verifying saved session...
+        </div>
+      </div>
+    );
+  }
 
   // If already logged in, show active session card with direct portal navigation
   if (isLoggedIn && session) {
@@ -466,17 +523,28 @@ export default function LoginPage() {
         <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-800 p-5 sm:p-8 lg:p-10">
           {/* Header & Registration Phase Badge */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                {showOtpInput ? 'Enter OTP Code' : 'Portal Gateway'}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {showOtpInput 
-                  ? 'We sent a 6-digit code to your NSU email' 
-                  : 'Select role and authenticate'}
-              </p>
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={handleEmblemTap}
+                aria-label="SmartAdvisor NSU emblem"
+                title="SmartAdvisor NSU"
+                className="w-10 h-10 rounded-xl bg-[#0F2942] text-white flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-transform active:scale-95"
+              >
+                <GraduationCap className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                  {showOtpInput ? 'Enter OTP Code' : 'Portal Gateway'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {showOtpInput
+                    ? 'We sent a 6-digit code to your NSU email'
+                    : 'Select role and authenticate'}
+                </p>
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm">
+            <span className="self-start sm:self-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               Phase 2 Registration Slot: Open
             </span>
@@ -572,10 +640,11 @@ export default function LoginPage() {
               </div>
 
               <div className="flex items-center justify-between text-xs pt-1">
-                <label className="flex items-center gap-2 cursor-pointer text-slate-600">
+                <label className="flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-300">
                   <input
                     type="checkbox"
-                    defaultChecked={true}
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
                     className="rounded text-nsu-teal focus:ring-nsu-teal"
                   />
                   Remember on this device
@@ -657,62 +726,112 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* Pre-Registered Institutional Quick Access (5 Seeded Accounts) */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5 text-center">
-              Quick Sign-In (Pre-Registered NSU Accounts):
+          {/* Pre-Registered Institutional Quick Access (hidden until emblem unlock) */}
+          {quickUnlocked && (
+            <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2.5 text-center">
+                Quick Sign-In (Pre-Registered NSU Accounts):
+              </div>
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => handleQuickAccountSignIn('student-ratul-session')}
+                  className="py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+                >
+                  <div className="font-bold">Jihanur Rahman Ratul</div>
+                  <div className="text-[10px] text-indigo-600 dark:text-indigo-300 font-mono">Student &bull; CSE</div>
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => handleQuickAccountSignIn('itn-faculty-session')}
+                  className="py-2 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/15 dark:hover:bg-teal-500/25 text-teal-800 dark:text-teal-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+                >
+                  <div className="font-bold">Intisar Tahmid Naheen</div>
+                  <div className="text-[10px] text-teal-600 dark:text-teal-300 font-mono">Faculty [ITN] &bull; ECE</div>
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => handleQuickAccountSignIn('faculty-ece-session')}
+                  className="py-2 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+                >
+                  <div className="font-bold">Dr. Nova Ahmed [NvA]</div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-300 font-mono">Faculty &bull; ECE</div>
+                </button>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => handleQuickAccountSignIn('admin-registrar-session')}
+                  className="py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+                >
+                  <div className="font-bold">NSU Registrar Admin</div>
+                  <div className="text-[10px] text-rose-600 dark:text-rose-300 font-mono">IT Admin &bull; Ops</div>
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickAccountSignIn('student-ratul-session')}
-                className="py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-              >
-                <div className="font-bold">Jihanur Rahman Ratul</div>
-                <div className="text-[10px] text-indigo-600 font-mono">Student &bull; CSE</div>
-              </button>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickAccountSignIn('student-junayed-session')}
-                className="py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-              >
-                <div className="font-bold">Md Junayed Uddin</div>
-                <div className="text-[10px] text-indigo-600 font-mono">Student &bull; CSE</div>
-              </button>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickAccountSignIn('itn-faculty-session')}
-                className="py-2 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-              >
-                <div className="font-bold">Intisar Tahmid Naheen</div>
-                <div className="text-[10px] text-teal-600 font-mono">Faculty [ITN] &bull; ECE</div>
-              </button>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickAccountSignIn('faculty-ece-session')}
-                className="py-2 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-              >
-                <div className="font-bold">Dr. Nova Ahmed [NvA]</div>
-                <div className="text-[10px] text-emerald-600 font-mono">Faculty &bull; ECE</div>
-              </button>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickAccountSignIn('admin-registrar-session')}
-                className="col-span-1 min-[380px]:col-span-2 py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-              >
-                <div className="font-bold">NSU Registrar Admin</div>
-                <div className="text-[10px] text-rose-600 font-mono">IT Admin &bull; Ops</div>
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       </div>
-    </div>
+      </div>
+
+      {showAccessModal && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Unlock Quick Sign-In"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowAccessModal(false);
+          }}
+        >
+          <div className="w-full max-w-xs bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Unlock Quick Sign-In</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+              Enter the access code to reveal pre-registered accounts.
+            </p>
+            <form onSubmit={handleUnlockQuickAccess} className="space-y-3">
+              <input
+                autoFocus
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                value={accessCode}
+                onChange={(e) => {
+                  setAccessCode(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  setAccessError(null);
+                }}
+                placeholder="••••"
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-center font-mono tracking-[0.5em] text-lg focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+              />
+              {accessError && (
+                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{accessError}</p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAccessModal(false);
+                    setAccessCode('');
+                    setAccessError(null);
+                  }}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-[#0F2942] hover:bg-[#0B3B59] text-white text-xs font-bold cursor-pointer"
+                >
+                  Unlock
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -448,6 +448,7 @@ export interface AuthSession {
   role: 'student' | 'faculty' | 'admin';
   issuedAt: string;
   expiresAt: string;
+  rememberDevice?: boolean;
 }
 
 export const auth = {
@@ -458,10 +459,15 @@ export const auth = {
     });
   },
 
-  verifyOtp(email: string, requestId: string, code: string): Promise<{ session: AuthSession }> {
+  verifyOtp(
+    email: string,
+    requestId: string,
+    code: string,
+    rememberDevice = false
+  ): Promise<{ session: AuthSession }> {
     return request('/api/auth/otp/verify', {
       method: 'POST',
-      body: JSON.stringify({ email, requestId, code })
+      body: JSON.stringify({ email, requestId, code, rememberDevice })
     });
   },
 
