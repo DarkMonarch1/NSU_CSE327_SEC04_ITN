@@ -1,14 +1,14 @@
 import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 /**
  * Completed Courses Transcript Tab
- * Search courses, add/remove completed courses with grades, save transcript
+ * Unique course-only logger with NSU curriculum categories, add/remove
+ * completed courses with grades, and save transcript.
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
-  FlatList,
   ScrollView,
   Alert,
   Platform,
@@ -27,7 +27,12 @@ import {
   resolveNsuCredits,
 } from '@/lib/api';
 import {
-  Colors,
+  COURSE_CATEGORY_DEFINITIONS,
+  matchesCourseCategory,
+  type CourseCategoryId,
+  type CourseCategoryProgram,
+} from '@/lib/courseCategories';
+import {
   Typography,
   Spacing,
   BorderRadius,
@@ -57,16 +62,19 @@ import { GRADE_OPTIONS } from '@/constants/api';
 import { AcademicRecord, ApiCourse, CompletedCourse } from '@/types/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
+const LOGGER_PAGE_SIZE = 30;
+
 export default function TranscriptScreen() {
-  const { colors: c } = useTheme();
+  const { colors: c, isDark } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
   const { session, refreshSession } = useAuth();
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [showCourseSearch, setShowCourseSearch] = useState(false);
-  const [showGradePicker, setShowGradePicker] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<CourseCategoryId>('all');
+  const [visibleCount, setVisibleCount] = useState(LOGGER_PAGE_SIZE);
+  const [courseGrades, setCourseGrades] = useState<Record<string, string>>({});
+  const [gradePickerCourseCode, setGradePickerCourseCode] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -77,13 +85,20 @@ export default function TranscriptScreen() {
 
   const isStudent = session?.role === 'student';
 
-  // Fetch all courses for search (unpaginated GET /api/courses)
+  // Fetch all unique courses for the course-only logger (GET /api/courses).
   const {
     data: coursesData,
     isLoading: isLoadingCourses,
   } = useQuery({
     queryKey: ['allCourses'],
     queryFn: () => catalogApi.getCourses(),
+    staleTime: 1000 * 60 * 10,
+  });
+
+  // Fetch the NSU program registry to tailor curriculum categories.
+  const { data: nsuPrograms } = useQuery({
+    queryKey: ['nsuPrograms'],
+    queryFn: () => catalogApi.getNsuPrograms(),
     staleTime: 1000 * 60 * 10,
   });
 
@@ -108,27 +123,11 @@ export default function TranscriptScreen() {
     loadTranscript();
   }, [loadTranscript]);
 
-  // Debounce search
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+    setVisibleCount(LOGGER_PAGE_SIZE);
+  }, [selectedCategory, searchQuery]);
 
-  // Filter courses based on search
-  const filteredCourses = useMemo(() => {
-    if (!coursesData) return [];
-    const query = debouncedSearch.toLowerCase().trim();
-    if (!query) return coursesData.slice(0, 50);
-    return coursesData
-      .filter(
-        (course) =>
-          course.code.toLowerCase().includes(query) ||
-          course.title.toLowerCase().includes(query)
-      )
-      .slice(0, 50);
-  }, [coursesData, debouncedSearch]);
+  const allCourses = coursesData ?? [];
 
   // Calculate stats
   const stats = useMemo(() => {
@@ -145,29 +144,88 @@ export default function TranscriptScreen() {
   const programName =
     academicRecord?.programName ?? (programCode ? getProgramName(programCode) : null);
 
-  const handleAddCourse = (course: ApiCourse) => {
-    const exists = completedCourses.some((c) => c.code === course.code);
-    if (exists) {
-      Alert.alert('Already Added', 'This course is already in your transcript.');
-      return;
+  const resolvedProgram = useMemo<CourseCategoryProgram>(() => {
+    const code = (programCode ?? 'GEN').trim().toUpperCase();
+    const matched = nsuPrograms?.find((p) => p.code.toUpperCase() === code);
+    if (matched) return matched;
+
+    return {
+      code: code || 'GEN',
+      name: programName ?? 'Undergraduate Program',
+      department: academicRecord?.department ?? (code === 'CSE' ? 'CSE' : ''),
+      requiredCredits,
+      corePrefixes: code === 'CSE' ? ['CSE', 'MAT', 'PHY'] : [],
+      curriculumPrefixes: code === 'CSE' ? ['CSE'] : [],
+      curriculumCodes: [],
+    };
+  }, [
+    nsuPrograms,
+    programCode,
+    programName,
+    academicRecord?.department,
+    requiredCredits,
+  ]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = {} as Record<CourseCategoryId, number>;
+    for (const definition of COURSE_CATEGORY_DEFINITIONS) {
+      counts[definition.id] = allCourses.reduce(
+        (total, course) =>
+          total +
+          (matchesCourseCategory(definition.id, course.code, resolvedProgram) ? 1 : 0),
+        0
+      );
     }
+    return counts;
+  }, [allCourses, resolvedProgram]);
+
+  const filteredCourses = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const compactQuery = query.replace(/[-\s]+/g, '');
+
+    return allCourses.filter((course) => {
+      if (!matchesCourseCategory(selectedCategory, course.code, resolvedProgram)) {
+        return false;
+      }
+      if (!query) return true;
+
+      const code = course.code.toLowerCase();
+      const title = (course.title ?? '').toLowerCase();
+      return (
+        code.includes(query) ||
+        title.includes(query) ||
+        code.replace(/[-\s]+/g, '').includes(compactQuery)
+      );
+    });
+  }, [allCourses, selectedCategory, searchQuery, resolvedProgram]);
+
+  const visibleCourses = filteredCourses.slice(0, visibleCount);
+  const activeCategory =
+    COURSE_CATEGORY_DEFINITIONS.find((definition) => definition.id === selectedCategory) ??
+    COURSE_CATEGORY_DEFINITIONS[0];
+
+  const handleAddCourse = (course: ApiCourse) => {
+    const exists = completedCourses.some((item) => item.code === course.code);
+    if (exists) return;
+
     const newCourse: CompletedCourse = {
       code: course.code,
-      grade: 'A',
+      grade: courseGrades[course.code] ?? 'A',
       credits: resolveNsuCredits(course.code, course.credits),
     };
     setCompletedCourses((prev) => [...prev, newCourse]);
-    setShowCourseSearch(false);
-    setSearchQuery('');
   };
 
   const handleRemoveCourse = (code: string) => {
-    setCompletedCourses((prev) => prev.filter((c) => c.code !== code));
+    setCompletedCourses((prev) => prev.filter((item) => item.code !== code));
   };
 
   const handleGradeChange = (code: string, grade: string) => {
-    setCompletedCourses((prev) => prev.map((c) => (c.code === code ? { ...c, grade } : c)));
-    setShowGradePicker(null);
+    setCompletedCourses((prev) =>
+      prev.map((item) => (item.code === code ? { ...item, grade } : item))
+    );
+    setCourseGrades((prev) => ({ ...prev, [code]: grade }));
+    setGradePickerCourseCode(null);
   };
 
   const handleSaveTranscript = async () => {
@@ -207,7 +265,12 @@ export default function TranscriptScreen() {
     );
   }
 
-  const activeGradeCourse = completedCourses.find((c) => c.code === showGradePicker);
+  const activeCompletedCourse = completedCourses.find(
+    (course) => course.code === gradePickerCourseCode
+  );
+  const activePickerGrade =
+    activeCompletedCourse?.grade ??
+    (gradePickerCourseCode ? courseGrades[gradePickerCourseCode] ?? 'A' : 'A');
 
   return (
     <KeyboardAvoidingView
@@ -280,29 +343,180 @@ export default function TranscriptScreen() {
 
           <Divider />
 
+          {/* Unique Course-Only Completed Courses Logger */}
+          <SectionHeader
+            title="Unique Course Logger"
+            subtitle={`${allCourses.length} unique NSU courses • no sections, faculty, rooms, or schedules`}
+          />
+
+          <Card style={styles.loggerCard}>
+            <Text style={styles.loggerProgramLine}>
+              {resolvedProgram.code} &bull;{' '}
+              {resolvedProgram.name ?? programName ?? 'Undergraduate Program'}
+            </Text>
+
+            <Input
+              placeholder="Search unique course code or title (e.g. CSE 327)"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoCapitalize="characters"
+            />
+
+            {/* NSU Curriculum Category Tabs */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryRow}
+            >
+              {COURSE_CATEGORY_DEFINITIONS.map((definition) => {
+                const isActive = selectedCategory === definition.id;
+                return (
+                  <TouchableOpacity
+                    key={definition.id}
+                    activeOpacity={0.8}
+                    onPress={() => setSelectedCategory(definition.id)}
+                    style={[
+                      styles.categoryPill,
+                      {
+                        backgroundColor: isActive
+                          ? isDark
+                            ? c.nsuTeal
+                            : c.nsuNavy
+                          : c.background,
+                        borderColor: isActive
+                          ? isDark
+                            ? c.nsuTeal
+                            : c.nsuNavy
+                          : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.categoryPillText,
+                        { color: isActive ? '#FFFFFF' : c.textSecondary },
+                      ]}
+                    >
+                      {definition.label}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.categoryPillCount,
+                        {
+                          color: isActive ? '#FFFFFF' : c.textMuted,
+                          backgroundColor: isActive
+                            ? 'rgba(255,255,255,0.2)'
+                            : c.border,
+                        },
+                      ]}
+                    >
+                      {categoryCounts[definition.id]}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <Text style={styles.categoryDescription}>
+              {activeCategory.description}
+            </Text>
+            <Text style={styles.loggerShowing}>
+              Showing {Math.min(visibleCount, filteredCourses.length)} of{' '}
+              {filteredCourses.length} matching unique courses
+            </Text>
+
+            {isLoadingCourses ? (
+              <LoadingSpinner style={{ marginVertical: Spacing.lg }} />
+            ) : filteredCourses.length === 0 ? (
+              <EmptyState
+                title="No Unique Courses Found"
+                subtitle="Try another curriculum category or search term"
+                icon={<BookOpen size={40} color={c.textMuted} />}
+              />
+            ) : (
+              <View>
+                {visibleCourses.map((course) => {
+                  const logged = completedCourses.some((item) => item.code === course.code);
+                  const credits = resolveNsuCredits(course.code, course.credits);
+                  const grade = courseGrades[course.code] ?? 'A';
+                  const hasDistinctTitle =
+                    (course.title ?? '').trim().toUpperCase() !==
+                    course.code.trim().toUpperCase();
+
+                  return (
+                    <View key={course.code} style={styles.loggerRow}>
+                      <View style={styles.loggerCourseInfo}>
+                        <View style={styles.loggerCodeRow}>
+                          <Text style={styles.loggerCourseCode}>{course.code}</Text>
+                          <View style={styles.loggerCreditsBadge}>
+                            <Text style={styles.loggerCreditsText}>
+                              {credits.toFixed(1)} Cr
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.loggerCourseTitle} numberOfLines={1}>
+                          {hasDistinctTitle ? course.title : 'NSU course'}
+                        </Text>
+                      </View>
+
+                      {logged ? (
+                        <View style={styles.loggedBadge}>
+                          <CheckCircle2 size={14} color={c.success} />
+                          <Text style={styles.loggedBadgeText}>Logged</Text>
+                        </View>
+                      ) : (
+                        <View style={styles.loggerActions}>
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => setGradePickerCourseCode(course.code)}
+                            style={styles.gradeSelectButton}
+                            accessibilityLabel={`Grade for ${course.code}`}
+                          >
+                            <Text style={styles.gradeSelectText}>{grade}</Text>
+                            <ChevronDown size={14} color={c.textSecondary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => handleAddCourse(course)}
+                            style={styles.addCourseButton}
+                          >
+                            <Plus size={15} color="#FFFFFF" />
+                            <Text style={styles.addCourseButtonText}>Add</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+
+                {visibleCount < filteredCourses.length && (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setVisibleCount((count) => count + LOGGER_PAGE_SIZE)}
+                    style={styles.showMoreButton}
+                  >
+                    <Text style={styles.showMoreText}>
+                      Show more ({filteredCourses.length - visibleCount} remaining)
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+          </Card>
+
+          <Divider />
+
           {/* Completed Courses List */}
           <SectionHeader
-            title="Completed Courses"
+            title="Your Transcript"
             subtitle={`${completedCourses.length} course${completedCourses.length !== 1 ? 's' : ''} recorded`}
-            action={
-              <Button
-                title="Add Course"
-                size="sm"
-                leftIcon={<Plus size={16} color={c.white} />}
-                onPress={() => setShowCourseSearch(true)}
-                style={{ width: 'auto' }}
-              />
-            }
           />
 
           {completedCourses.length === 0 ? (
             <EmptyState
               title="No Courses Added"
-              subtitle="Search and add completed courses to calculate your CGPA"
+              subtitle="Choose a unique course above, pick a grade, and tap Add to calculate your CGPA"
               icon={<BookOpen size={48} color={c.textMuted} />}
-              action={
-                <Button title="Add Course" onPress={() => setShowCourseSearch(true)} />
-              }
             />
           ) : (
             <View>
@@ -310,7 +524,7 @@ export default function TranscriptScreen() {
                 <CompletedCourseCard
                   key={item.code}
                   course={item}
-                  onGradePress={() => setShowGradePicker(item.code)}
+                  onGradePress={() => setGradePickerCourseCode(item.code)}
                   onRemove={() => handleRemoveCourse(item.code)}
                 />
               ))}
@@ -335,27 +549,14 @@ export default function TranscriptScreen() {
           />
         </ScrollView>
 
-        <CourseSearchModal
-          visible={showCourseSearch}
-          onClose={() => {
-            setShowCourseSearch(false);
-            setSearchQuery('');
-          }}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          courses={filteredCourses}
-          onSelect={handleAddCourse}
-          isLoading={isLoadingCourses}
-        />
-
         <GradePickerModal
-          visible={!!showGradePicker}
-          onClose={() => setShowGradePicker(null)}
-          courseCode={activeGradeCourse?.code ?? ''}
-          currentGrade={activeGradeCourse?.grade ?? 'A'}
+          visible={!!gradePickerCourseCode}
+          onClose={() => setGradePickerCourseCode(null)}
+          courseCode={gradePickerCourseCode ?? ''}
+          currentGrade={activePickerGrade}
           onSelect={(grade) => {
-            if (showGradePicker) {
-              handleGradeChange(showGradePicker, grade);
+            if (gradePickerCourseCode) {
+              handleGradeChange(gradePickerCourseCode, grade);
             }
           }}
         />
@@ -444,68 +645,6 @@ function CompletedCourseCard({
         <Text style={styles.courseCreditsText}>{course.credits} Credits</Text>
       </View>
     </Card>
-  );
-}
-
-function CourseSearchModal({
-  visible,
-  onClose,
-  searchQuery,
-  onSearchChange,
-  courses,
-  onSelect,
-  isLoading,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  searchQuery: string;
-  onSearchChange: (text: string) => void;
-  courses: ApiCourse[];
-  onSelect: (course: ApiCourse) => void;
-  isLoading: boolean;
-}) {
-  const { colors: c } = useTheme();
-  const styles = React.useMemo(() => createStyles(c), [c]);
-  return (
-    <Modal visible={visible} onClose={onClose} title="Add Completed Course">
-      <View>
-        <Input
-          placeholder="Search course code or title (e.g. CSE 215)"
-          value={searchQuery}
-          onChangeText={onSearchChange}
-          autoCapitalize="characters"
-        />
-
-        {isLoading ? (
-          <LoadingSpinner style={{ marginVertical: Spacing.lg }} />
-        ) : courses.length === 0 ? (
-          <EmptyState title="No Courses Found" subtitle="Try a different search term" />
-        ) : (
-          <FlatList
-            data={courses}
-            style={{ maxHeight: 340 }}
-            keyboardShouldPersistTaps="handled"
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.modalCourseItem}
-                onPress={() => onSelect(item)}
-              >
-                <View style={styles.modalCourseInfo}>
-                  <Text style={styles.modalCourseCode}>{item.code}</Text>
-                  <Text style={styles.modalCourseTitle}>{item.title}</Text>
-                  <Text style={styles.modalCourseMeta}>
-                    {item.department} • {resolveNsuCredits(item.code, item.credits)} Cr
-                  </Text>
-                </View>
-                <Plus size={22} color={c.nsuTeal} />
-              </TouchableOpacity>
-            )}
-            keyExtractor={(item) => item.code}
-            showsVerticalScrollIndicator={false}
-          />
-        )}
-      </View>
-    </Modal>
   );
 }
 
@@ -651,6 +790,154 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     backgroundColor: c.nsuTeal,
     borderRadius: BorderRadius.full,
   },
+  loggerCard: {
+    marginBottom: Spacing.md,
+  },
+  loggerProgramLine: {
+    ...Typography.smallBold,
+    color: c.textSecondary,
+    marginBottom: Spacing.sm,
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.sm,
+    paddingRight: Spacing.md,
+  },
+  categoryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.xs + 2,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+  },
+  categoryPillText: {
+    ...Typography.smallBold,
+  },
+  categoryPillCount: {
+    ...Typography.small,
+    fontSize: 10,
+    fontWeight: '700',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: BorderRadius.full,
+    overflow: 'hidden',
+  },
+  categoryDescription: {
+    ...Typography.small,
+    color: c.textMuted,
+    marginTop: Spacing.xs,
+  },
+  loggerShowing: {
+    ...Typography.small,
+    color: c.textSecondary,
+    marginTop: 2,
+    marginBottom: Spacing.sm,
+  },
+  loggerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.sm + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: c.border,
+  },
+  loggerCourseInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  loggerCodeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  loggerCourseCode: {
+    ...Typography.bodyBold,
+    color: c.textPrimary,
+    fontSize: 14,
+  },
+  loggerCreditsBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: c.indigoBg,
+  },
+  loggerCreditsText: {
+    ...Typography.small,
+    fontSize: 10,
+    fontWeight: '700',
+    color: c.indigo,
+  },
+  loggerCourseTitle: {
+    ...Typography.small,
+    color: c.textSecondary,
+    marginTop: 2,
+  },
+  loggerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  gradeSelectButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 1,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.background,
+  },
+  gradeSelectText: {
+    ...Typography.smallBold,
+    color: c.textPrimary,
+  },
+  addCourseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 1,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: c.nsuNavy,
+  },
+  addCourseButtonText: {
+    ...Typography.smallBold,
+    color: '#FFFFFF',
+  },
+  loggedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 1,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: c.successBg,
+    borderWidth: 1,
+    borderColor: c.success,
+  },
+  loggedBadgeText: {
+    ...Typography.smallBold,
+    color: c.success,
+  },
+  showMoreButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.sm,
+    marginTop: Spacing.xs,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: c.background,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  showMoreText: {
+    ...Typography.smallBold,
+    color: c.nsuTeal,
+  },
   courseCard: {
     marginBottom: Spacing.sm,
   },
@@ -695,30 +982,6 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   courseCreditsText: {
     ...Typography.caption,
     color: c.textSecondary,
-  },
-  modalCourseItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: c.border,
-  },
-  modalCourseInfo: { flex: 1, marginRight: Spacing.sm },
-  modalCourseCode: {
-    ...Typography.bodyBold,
-    color: c.textPrimary,
-  },
-  modalCourseTitle: {
-    ...Typography.caption,
-    color: c.textSecondary,
-    marginTop: 2,
-  },
-  modalCourseMeta: {
-    ...Typography.small,
-    color: c.textMuted,
-    marginTop: 2,
   },
   modalGradeOption: {
     flexDirection: 'row',
