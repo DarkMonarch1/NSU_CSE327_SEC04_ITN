@@ -401,9 +401,10 @@ export default function LoginPage() {
   const displayedError = localError || error;
 
   return (
-    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 items-stretch bg-slate-50 dark:bg-slate-950 selection:bg-teal-500 selection:text-white overflow-x-hidden">
-      <ThemeToggle tone="light" className="fixed top-3 right-3 z-50 shadow-sm" />
-      {/* Left Dark Navy Hero Panel */}
+    <div className="min-h-screen w-full relative bg-slate-50 dark:bg-slate-950 selection:bg-teal-500 selection:text-white overflow-x-hidden">
+      <ThemeToggle tone="light" className="fixed top-4 right-4 z-50 shadow-sm" />
+      <div className="w-full min-h-screen grid grid-cols-1 lg:grid-cols-2 items-stretch">
+        {/* Left Dark Navy Hero Panel */}
       <div className="bg-[#0F2942] text-white p-6 sm:p-10 lg:p-16 flex flex-col justify-between relative overflow-hidden">
         {/* Subtle decorative glow */}
         <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 rounded-full bg-teal-500/10 blur-3xl pointer-events-none"></div>
@@ -711,6 +712,7 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }

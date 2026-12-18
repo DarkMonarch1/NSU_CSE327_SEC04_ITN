@@ -24,6 +24,10 @@ export function ThemeToggle({ tone = 'dark', className = '' }: ThemeToggleProps)
       ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
       : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-700';
 
+  // Utility order in Tailwind puts `relative` after `fixed`, so avoid emitting
+  // both when the caller positions the toggle explicitly (e.g. top-right login).
+  const hasCustomPosition = /(?:^|\s)(?:fixed|absolute|sticky)(?:\s|$)/.test(className);
+
   return (
     <button
       type="button"
@@ -36,7 +40,7 @@ export function ThemeToggle({ tone = 'dark', className = '' }: ThemeToggleProps)
       }}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className={`relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-nsu-teal ${toneClasses} ${className}`}
+      className={`${hasCustomPosition ? '' : 'relative '}inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-nsu-teal ${toneClasses} ${className}`}
     >
       <span
         className={`absolute inset-0 flex items-center justify-center transition-all duration-500 ${
