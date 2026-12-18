@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { api, NsuProgramRegistry } from '@/lib/api';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   GraduationCap,
   Users,
@@ -400,9 +401,10 @@ export default function LoginPage() {
   const displayedError = localError || error;
 
   return (
-    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 items-stretch bg-slate-50 selection:bg-teal-500 selection:text-white">
+    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 items-stretch bg-slate-50 dark:bg-slate-950 selection:bg-teal-500 selection:text-white overflow-x-hidden">
+      <ThemeToggle tone="light" className="fixed top-3 right-3 z-50 shadow-sm" />
       {/* Left Dark Navy Hero Panel */}
-      <div className="bg-[#0F2942] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+      <div className="bg-[#0F2942] text-white p-6 sm:p-10 lg:p-16 flex flex-col justify-between relative overflow-hidden">
         {/* Subtle decorative glow */}
         <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 rounded-full bg-teal-500/10 blur-3xl pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 -ml-24 -mb-24 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
@@ -414,7 +416,7 @@ export default function LoginPage() {
             RDS GATEWAY LIVE &bull; NSU Official &bull; Bashundhara Campus
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white mb-4 leading-tight">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white mb-4 leading-tight">
             Register smarter, <br />
             <span className="bg-clip-text text-transparent bg-gradient-to-r from-teal-400 via-sky-300 to-indigo-300">
               not harder.
@@ -459,10 +461,10 @@ export default function LoginPage() {
       </div>
 
       {/* Right Authentication Card */}
-      <div className="flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8 sm:p-10">
+      <div className="flex items-center justify-center p-4 sm:p-8 lg:p-12">
+        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-800 p-5 sm:p-8 lg:p-10">
           {/* Header & Registration Phase Badge */}
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
             <div>
               <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                 {showOtpInput ? 'Enter OTP Code' : 'Portal Gateway'}
@@ -559,7 +561,7 @@ export default function LoginPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all"
                     placeholder="2412159042@northsouth.edu"
                   />
                 </div>
@@ -613,7 +615,7 @@ export default function LoginPage() {
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     required
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-2xl font-mono text-center focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all tracking-widest"
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-2xl font-mono text-center focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all tracking-widest"
                     placeholder="000000"
                     maxLength={6}
                   />
@@ -659,7 +661,7 @@ export default function LoginPage() {
             <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5 text-center">
               Quick Sign-In (Pre-Registered NSU Accounts):
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={isLoading}
@@ -700,7 +702,7 @@ export default function LoginPage() {
                 type="button"
                 disabled={isLoading}
                 onClick={() => handleQuickAccountSignIn('admin-registrar-session')}
-                className="col-span-2 py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+                className="col-span-1 min-[380px]:col-span-2 py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
               >
                 <div className="font-bold">NSU Registrar Admin</div>
                 <div className="text-[10px] text-rose-600 font-mono">IT Admin &bull; Ops</div>
