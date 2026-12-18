@@ -108,7 +108,8 @@ export function buildRouter(services: AppServices): Router {
       const email = typeof req.body?.email === 'string' ? req.body.email : '';
       const requestId = typeof req.body?.requestId === 'string' ? req.body.requestId : '';
       const code = typeof req.body?.code === 'string' ? req.body.code : '';
-      const result = await services.auth.verifyOtp(email, requestId, code);
+      const rememberDevice = req.body?.rememberDevice === true;
+      const result = await services.auth.verifyOtp(email, requestId, code, rememberDevice);
       res.json(result);
     })
   );
@@ -229,6 +230,7 @@ export function buildRouter(services: AppServices): Router {
   // ---- Advising ----
   router.post(
     '/api/advising/evaluate',
+    requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
       const { studentId, sectionId, planSectionIds } = req.body ?? {};
 
@@ -245,16 +247,12 @@ export function buildRouter(services: AppServices): Router {
     })
   );
 
-  // ---- Student Completed Courses (GET/PUT academic record) ----
+  // ---- Student Completed Courses (GET/PUT academic record, students only) ----
   router.get(
     '/api/student/completed-courses',
+    requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const token = bearerToken(req);
-      const session = token ? await services.auth.authenticate(token) : null;
-      if (!session) {
-        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
-        return;
-      }
+      const session = (req as Request & { session: { studentId: string } }).session;
       const [record, allCourses, profile, program] = await Promise.all([
         services.advising.getStudentRecord(session.studentId),
         services.catalog.listAllCourses(),
@@ -284,13 +282,9 @@ export function buildRouter(services: AppServices): Router {
 
   router.put(
     '/api/student/completed-courses',
+    requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const token = bearerToken(req);
-      const session = token ? await services.auth.authenticate(token) : null;
-      if (!session) {
-        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
-        return;
-      }
+      const session = (req as Request & { session: { studentId: string } }).session;
       const { completedCourses } = req.body ?? {};
       if (!Array.isArray(completedCourses)) {
         throw new ValidationError('completedCourses must be an array.');
@@ -301,11 +295,15 @@ export function buildRouter(services: AppServices): Router {
         creditMap.set(course.code.trim().toUpperCase(), course.credits);
       }
       const normalized = completedCourses.map((c: any) => {
+        if (!c || typeof c !== 'object' || typeof c.code !== 'string' || !c.code.trim()) {
+          throw new ValidationError('Each completed course must include a course code.');
+        }
         const code = String(c.code).trim().toUpperCase();
-        const credits = Number(c?.credits ?? creditMap.get(code) ?? 3);
+        const rawCredits = Number(c.credits ?? creditMap.get(code) ?? 3);
+        const credits = Number.isFinite(rawCredits) && rawCredits > 0 ? rawCredits : creditMap.get(code) ?? 3;
         return {
           code,
-          grade: String(c.grade ?? 'A'),
+          grade: String(c.grade ?? 'A').trim().toUpperCase() || 'A',
           credits
         };
       });
@@ -333,16 +331,12 @@ export function buildRouter(services: AppServices): Router {
     })
   );
 
-  // ---- Auto-Advisor (Dual Algorithm) ----
+  // ---- Auto-Advisor (Dual Algorithm, students only) ----
   router.post(
     '/api/student/auto-advise',
+    requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const token = bearerToken(req);
-      const session = token ? await services.auth.authenticate(token) : null;
-      if (!session) {
-        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
-        return;
-      }
+      const session = (req as Request & { session: { studentId: string } }).session;
 
       const {
         timeWindow,
@@ -419,14 +413,24 @@ export function buildRouter(services: AppServices): Router {
     })
   );
 
-  // ---- Registration ----
+  // ---- Registration (students only; identity comes from the session, never the body) ----
   router.post(
     '/api/registration',
+    requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const { studentId, termCode, sectionIds } = req.body ?? {};
+      const session = (req as Request & { session: { studentId: string } }).session;
+      const { studentId: claimedStudentId, termCode, sectionIds } = req.body ?? {};
 
-      if (typeof studentId !== 'string' || studentId.length === 0) {
-        throw new ValidationError('studentId is required.');
+      if (
+        typeof claimedStudentId === 'string' &&
+        claimedStudentId.trim().length > 0 &&
+        claimedStudentId.trim() !== session.studentId
+      ) {
+        res.status(403).json({
+          error: 'forbidden',
+          message: 'You can only register sections for your own student account.'
+        });
+        return;
       }
       if (typeof termCode !== 'string' || termCode.length === 0) {
         throw new ValidationError('termCode is required.');
@@ -436,7 +440,7 @@ export function buildRouter(services: AppServices): Router {
       }
 
       const receipt = await services.registration.register({
-        studentId,
+        studentId: session.studentId,
         termCode,
         sectionIds: sectionIds.filter((id): id is string => typeof id === 'string')
       });
@@ -448,6 +452,7 @@ export function buildRouter(services: AppServices): Router {
   // ---- Seat ledger (audit trail) ----
   router.get(
     '/api/sections/:id/seat-events',
+    requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
       const events = await services.store.seatEvents.listForSection(req.params.id);
       res.json({ events });
