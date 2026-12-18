@@ -509,7 +509,7 @@ interface SmartAdvisorContextType {
   approveException: (caseId: string) => void;
   rejectException: (caseId: string) => void;
   flagException: (caseId: string) => void;
-  expandCapacity: (sectionId: string, delta: number) => void;
+  expandCapacity: (sectionId: string, newCapacity: number) => Promise<{ ok: boolean; message?: string }>;
   toggleBypassRule: (ruleId: string) => void;
   autoScaleApiNodes: () => void;
   acknowledgeIncident: () => void;
@@ -531,6 +531,8 @@ interface SmartAdvisorContextType {
   catalogInfo: CatalogInfoResponse | null;
   sseConnected: boolean;
   catalogRevision: number;
+  /** Bumped on SSE seat_request_created / seat_request_resolved events. */
+  seatRequestRevision: number;
 }
 
 const SmartAdvisorContext = createContext<SmartAdvisorContextType | null>(null);
@@ -585,6 +587,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const [apiNotice, setApiNotice] = useState<string | null>(null);
   const [catalogInfo, setCatalogInfo] = useState<CatalogInfoResponse | null>(null);
   const [catalogRevision, setCatalogRevision] = useState<number>(0);
+  const [seatRequestRevision, setSeatRequestRevision] = useState<number>(0);
 
   const [activeModal, setActiveModal] = useState<'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section' | null>(null);
   const [modalPayload, setModalPayload] = useState<any>(null);
@@ -722,15 +725,29 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // Subscribe to SSE seat-update stream for live updates across tabs & clients
+  // Subscribe to SSE stream for live seat, capacity and seat-request updates
   const handleSeatEvent = useCallback((event: RealtimeSeatEvent) => {
-    const sectionId = event?.payload?.sectionId;
-    const delta = Number(event?.payload?.delta ?? 0);
-    if (sectionId && delta !== 0) {
+    const payload = event?.payload;
+    const sectionId = payload?.sectionId;
+    const eventType = event?.type;
+
+    if (
+      eventType === 'capacity-update' &&
+      sectionId &&
+      typeof payload?.capacity === 'number'
+    ) {
+      const nextCapacity = payload.capacity;
+      const nextMaxRoom = typeof payload.maxRoomCapacity === 'number' ? payload.maxRoomCapacity : undefined;
+      const nextEnrolled = typeof payload.enrolled === 'number' ? payload.enrolled : undefined;
       setSections((prev) =>
         prev.map((sec) =>
           sec.id === sectionId
-            ? { ...sec, enrolled: Math.max(0, Math.min(sec.capacity, sec.enrolled + delta)) }
+            ? {
+                ...sec,
+                capacity: nextCapacity,
+                enrolled: nextEnrolled ?? sec.enrolled,
+                maxRoomCapacity: nextMaxRoom ?? sec.maxRoomCapacity
+              }
             : sec
         )
       );
@@ -741,10 +758,38 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           ...prev,
           [sectionId]: {
             ...existing,
-            enrolled: Math.max(0, Math.min(existing.capacity, existing.enrolled + delta))
+            capacity: nextCapacity,
+            enrolled: nextEnrolled ?? existing.enrolled,
+            maxRoomCapacity: nextMaxRoom ?? existing.maxRoomCapacity
           }
         };
       });
+    } else {
+      const delta = Number(payload?.delta ?? 0);
+      if (sectionId && delta !== 0) {
+        setSections((prev) =>
+          prev.map((sec) =>
+            sec.id === sectionId
+              ? { ...sec, enrolled: Math.max(0, Math.min(sec.capacity, sec.enrolled + delta)) }
+              : sec
+          )
+        );
+        setStagedCache((prev) => {
+          const existing = prev[sectionId];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            [sectionId]: {
+              ...existing,
+              enrolled: Math.max(0, Math.min(existing.capacity, existing.enrolled + delta))
+            }
+          };
+        });
+      }
+    }
+
+    if (eventType === 'seat_request_created' || eventType === 'seat_request_resolved') {
+      setSeatRequestRevision((rev) => rev + 1);
     }
     setCatalogRevision((rev) => rev + 1);
   }, []);
@@ -1384,45 +1429,89 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     });
   }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, broadcastState]);
 
-  // Faculty: Expand Capacity modal action
-  const expandCapacity = useCallback((sectionId: string, delta: number) => {
-    let targetCourse = '';
-    const updatedSections = sections.map((sec) => {
-      if (sec.id === sectionId) {
-        targetCourse = `${sec.courseCode} Sec ${sec.sectionNumber}`;
-        return {
-          ...sec,
-          capacity: sec.capacity + delta
-        };
+  // Faculty: Expand Capacity (room-aware, persisted through the backend API)
+  const expandCapacity = useCallback(
+    async (sectionId: string, newCapacity: number): Promise<{ ok: boolean; message?: string }> => {
+      const targetSection = sections.find((sec) => sec.id === sectionId);
+      if (!targetSection) {
+        const message = 'Section could not be loaded for capacity expansion.';
+        setAdvisingBanner({ type: 'error', message });
+        return { ok: false, message };
       }
-      return sec;
-    });
 
-    const logItem: AuditLogItem = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: 'Dr. Nova Ahmed (Faculty)',
-      action: 'Capacity Expanded',
-      details: `Expanded ${targetCourse} capacity by +${delta} seats (Safe room cap: 55).`,
-      badgeType: 'emerald'
-    };
+      const maxRoomCapacity = targetSection.maxRoomCapacity ?? 55;
+      if (!Number.isInteger(newCapacity)) {
+        const message = 'Capacity target must be a whole number.';
+        setAdvisingBanner({ type: 'error', message });
+        return { ok: false, message };
+      }
+      if (newCapacity < targetSection.enrolled) {
+        const message = `Target capacity ${newCapacity} is below current enrollment (${targetSection.enrolled}).`;
+        setAdvisingBanner({ type: 'error', message });
+        return { ok: false, message };
+      }
+      if (newCapacity > maxRoomCapacity) {
+        const message = `Target capacity ${newCapacity} exceeds the room physical limit (${maxRoomCapacity}).`;
+        setAdvisingBanner({ type: 'error', message });
+        return { ok: false, message };
+      }
 
-    setSections(updatedSections);
-    setAuditLog((prev) => [logItem, ...prev]);
-    closeModal();
+      let resolvedCapacity = newCapacity;
+      let resolvedMaxRoom = maxRoomCapacity;
+      if (session?.token) {
+        try {
+          const { section } = await api.expandSectionCapacity(session.token, sectionId, {
+            newCapacity
+          });
+          resolvedCapacity = section.capacity;
+          resolvedMaxRoom = section.maxRoomCapacity ?? maxRoomCapacity;
+        } catch (error) {
+          const message =
+            error instanceof ApiError
+              ? error.message
+              : 'Capacity expansion could not be saved to the backend API.';
+          setAdvisingBanner({ type: 'error', message });
+          return { ok: false, message };
+        }
+      }
 
-    broadcastState({
-      sections: updatedSections,
-      stagedSectionIds,
-      exceptions,
-      bypassRules,
-      auditLog: [logItem, ...auditLog],
-      metrics,
-      escalations,
-      student,
-      receipt
-    });
-  }, [sections, stagedSectionIds, exceptions, bypassRules, auditLog, metrics, escalations, student, receipt, closeModal, broadcastState]);
+      const updatedSections = sections.map((sec) => {
+        if (sec.id === sectionId) {
+          return { ...sec, capacity: resolvedCapacity, maxRoomCapacity: resolvedMaxRoom };
+        }
+        return sec;
+      });
+
+      const delta = resolvedCapacity - targetSection.capacity;
+      const logItem: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: student.name === 'NSU Student' ? 'Faculty Portal' : student.name,
+        action: 'Capacity Expanded',
+        details: `Expanded ${targetSection.courseCode} Sec ${targetSection.sectionNumber} capacity to ${resolvedCapacity} (Room Max: ${resolvedMaxRoom}, delta ${delta >= 0 ? '+' : ''}${delta}).`,
+        badgeType: 'emerald'
+      };
+
+      setSections(updatedSections);
+      setAuditLog((prev) => [logItem, ...prev]);
+      closeModal();
+
+      broadcastState({
+        sections: updatedSections,
+        stagedSectionIds,
+        exceptions,
+        bypassRules,
+        auditLog: [logItem, ...auditLog],
+        metrics,
+        escalations,
+        student,
+        receipt
+      });
+
+      return { ok: true };
+    },
+    [sections, session?.token, stagedSectionIds, exceptions, bypassRules, auditLog, metrics, escalations, student, receipt, closeModal, broadcastState]
+  );
 
   // Faculty: Toggle bypass rule
   const toggleBypassRule = useCallback((ruleId: string) => {
@@ -1674,7 +1763,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     apiNotice,
     catalogInfo,
     sseConnected,
-    catalogRevision
+    catalogRevision,
+    seatRequestRevision
   };
 
   return <SmartAdvisorContext.Provider value={value}>{children}</SmartAdvisorContext.Provider>;
