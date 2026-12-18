@@ -90,6 +90,10 @@ const QUICK_ACCOUNTS = [
 
 const NSU_STUDENT_ID_REGEX = /^\d{10}$/;
 
+function getEmailLocalPart(value: string): string {
+  return value.trim().replace(/@northsouth\.edu$/i, '').replace(/@.*$/, '').replace(/@/g, '');
+}
+
 export default function LoginScreen() {
   const { colors: c } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
@@ -97,7 +101,7 @@ export default function LoginScreen() {
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<'otp' | 'quick'>('otp');
-  const [email, setEmail] = useState('');
+  const [emailLocalPart, setEmailLocalPart] = useState('');
   const [requestId, setRequestId] = useState('');
   const [demoCode, setDemoCode] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -174,9 +178,9 @@ export default function LoginScreen() {
   };
 
   const handleRequestOtp = async () => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail.endsWith('@northsouth.edu')) {
-      setOtpError('Please use your @northsouth.edu email address');
+    const normalizedEmail = `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`;
+    if (!emailLocalPart.trim()) {
+      setOtpError('Enter your NSU username');
       return;
     }
 
@@ -184,7 +188,6 @@ export default function LoginScreen() {
     setOtpError(undefined);
     try {
       const response = await authApi.requestOtp(normalizedEmail);
-      setEmail(response.email);
       setRequestId(response.requestId);
       setDemoCode(response.demoCode ?? null);
       setCode('');
@@ -208,7 +211,7 @@ export default function LoginScreen() {
     try {
       const newSession = await authApi.verifyOtp({
         requestId,
-        email: email.trim().toLowerCase(),
+        email: `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`,
         code: cleanCode,
         rememberDevice,
       });
@@ -462,7 +465,10 @@ export default function LoginScreen() {
                     </Text>
                   </View>
                   <Text style={styles.otpSubtitle}>
-                    Enter the 6-digit code sent to <Text style={{ fontWeight: '600' }}>{email}</Text>
+                    Enter the 6-digit code sent to{' '}
+                    <Text style={{ fontWeight: '600' }}>
+                      {`${emailLocalPart.trim().toLowerCase()}@northsouth.edu`}
+                    </Text>
                   </Text>
 
                   {demoCode && (
@@ -518,16 +524,31 @@ export default function LoginScreen() {
                     </Text>
                   </View>
                   <Text style={styles.otpSubtitle}>
-                    Enter your @northsouth.edu email to receive a one-time code
+                    Enter your NSU username to receive a one-time code
                   </Text>
 
                   <Input
-                    label="NSU Email"
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="your.name@northsouth.edu"
-                    keyboardType="email-address"
+                    label="NSU Username"
+                    value={emailLocalPart}
+                    onChangeText={(text) => setEmailLocalPart(getEmailLocalPart(text))}
+                    placeholder="first.last"
                     autoCapitalize="none"
+                    rightElement={
+                      <View
+                        style={{
+                          height: '100%',
+                          justifyContent: 'center',
+                          paddingHorizontal: Spacing.xs,
+                          borderLeftWidth: 1,
+                          borderLeftColor: c.border,
+                          backgroundColor: c.background,
+                        }}
+                      >
+                        <Text style={{ ...Typography.small, color: c.textSecondary }}>
+                          @northsouth.edu
+                        </Text>
+                      </View>
+                    }
                     error={otpError}
                   />
 

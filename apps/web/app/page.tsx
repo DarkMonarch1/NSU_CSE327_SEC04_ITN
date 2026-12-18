@@ -28,6 +28,10 @@ function isValidStudentId(value: string): boolean {
   return /^\d{10}$/.test(value.trim());
 }
 
+function getEmailLocalPart(value: string): string {
+  return value.trim().replace(/@northsouth\.edu$/i, '').replace(/@.*$/, '').replace(/@/g, '');
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const {
@@ -45,7 +49,7 @@ export default function LoginPage() {
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<UserRole>('student');
-  const [email, setEmail] = useState('jihanur.ratul.241@northsouth.edu');
+  const [emailLocalPart, setEmailLocalPart] = useState('');
   const [requestId, setRequestId] = useState<string>('');
   const [code, setCode] = useState('');
   const [showOtpInput, setShowOtpInput] = useState(false);
@@ -103,13 +107,7 @@ export default function LoginPage() {
     setActiveTab(role);
     clearError();
     setLocalError(null);
-    if (role === 'student') {
-      setEmail('jihanur.ratul.241@northsouth.edu');
-    } else if (role === 'faculty') {
-      setEmail('intisar.naheen@northsouth.edu');
-    } else if (role === 'admin') {
-      setEmail('admin.registrar@northsouth.edu');
-    }
+    setEmailLocalPart('');
     setCode('');
     setShowOtpInput(false);
     setDevCodeHint(null);
@@ -144,13 +142,13 @@ export default function LoginPage() {
     e.preventDefault();
     clearError();
     setLocalError(null);
-    const trimmed = email.trim().toLowerCase();
-    if (!trimmed.endsWith('@northsouth.edu')) {
-      setLocalError('Only @northsouth.edu institutional email addresses are accepted.');
+    const normalizedEmail = `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`;
+    if (!emailLocalPart.trim()) {
+      setLocalError('Enter your NSU username.');
       return;
     }
     try {
-      const result = await requestOtp(trimmed);
+      const result = await requestOtp(normalizedEmail);
       setRequestId(result.requestId);
       setDevCodeHint(result.demoCode ?? null);
       setShowOtpInput(true);
@@ -169,7 +167,7 @@ export default function LoginPage() {
     }
     try {
       const verifiedSession = await verifyOtp(
-        email.trim().toLowerCase(),
+        `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`,
         requestId,
         code,
         rememberDevice
@@ -626,13 +624,17 @@ export default function LoginPage() {
                     <Mail className="w-4 h-4" />
                   </div>
                   <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    type="text"
+                    value={emailLocalPart}
+                    onChange={(e) => setEmailLocalPart(getEmailLocalPart(e.target.value))}
                     required
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all"
-                    placeholder="2412159042@northsouth.edu"
+                    autoComplete="username"
+                    className="w-full pl-10 pr-40 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all"
+                    placeholder="first.last"
                   />
+                  <span className="absolute inset-y-0 right-0 flex items-center rounded-r-xl border-l border-slate-200 bg-slate-100 px-3 text-xs font-mono text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    @northsouth.edu
+                  </span>
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1">
                   Only @northsouth.edu addresses are accepted
@@ -691,7 +693,7 @@ export default function LoginPage() {
                   />
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1 text-center">
-                  Enter the 6-digit code from {email}
+                  Enter the 6-digit code from {`${emailLocalPart.trim().toLowerCase()}@northsouth.edu`}
                 </p>
               </div>
 
