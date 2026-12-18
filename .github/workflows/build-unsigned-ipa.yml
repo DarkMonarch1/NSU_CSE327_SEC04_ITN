@@ -27,7 +27,7 @@ jobs:
           node-version: 20
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci --fetch-retries=5
 
       - name: Ensure PNG assets have valid headers
         run: |
@@ -42,11 +42,8 @@ jobs:
       - name: Locate Xcode workspace and scheme
         id: locate
         run: |
-          # Find the .xcworkspace file
           WORKSPACE=$(find ios -name '*.xcworkspace' -maxdepth 1 | head -1)
-          # Find the Xcode project/scheme
           PROJECT=$(find ios -name '*.xcodeproj' -maxdepth 1 | head -1)
-          # Extract scheme name from the project (fallback to project name)
           SCHEME=$(basename "$PROJECT" .xcodeproj)
           echo "workspace=$WORKSPACE" >> $GITHUB_OUTPUT
           echo "scheme=$SCHEME" >> $GITHUB_OUTPUT
@@ -68,10 +65,10 @@ jobs:
       - name: Create unsigned IPA
         run: |
           cd build
-          zip -r SmartAdvisor-unsigned.ipa build/Payload/
+          zip -r SmartAdvisor-unsigned.ipa Payload/
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: SmartAdvisor-unsigned-ipa
-          path: build/SmartAdvisor-unsigned.ipa
+          path: apps/mobile/build/SmartAdvisor-unsigned.ipa
