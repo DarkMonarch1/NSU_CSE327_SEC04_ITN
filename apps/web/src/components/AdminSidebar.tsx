@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useMobileNav } from '@/components/MobileNavContext';
 import {
   Activity,
   Flame,
@@ -12,13 +13,14 @@ import {
   Bell,
   Settings,
   Cpu,
-  ShieldAlert,
-  HardDrive
+  X
 } from 'lucide-react';
 
 export function AdminSidebar() {
   const pathname = usePathname();
   const { escalations, metrics } = useSmartAdvisor();
+  const { openSidebar, closeMobileSidebar } = useMobileNav();
+  const isMobileOpen = openSidebar === 'admin';
 
   const openEscalationsCount = escalations.filter((e) => e.status === 'Open').length;
 
@@ -36,8 +38,8 @@ export function AdminSidebar() {
     { label: 'Infrastructure', href: '/admin/health', icon: Settings },
   ];
 
-  return (
-    <aside className="w-64 bg-slate-900 text-white border-r border-slate-800 flex flex-col justify-between shrink-0 hidden md:flex min-h-[calc(100vh-2.75rem)]">
+  const sidebarContent = (
+    <>
       <div className="p-4 space-y-6">
         {/* Title */}
         <div className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700/80">
@@ -64,6 +66,7 @@ export function AdminSidebar() {
               <Link
                 key={item.label}
                 href={item.href}
+                onClick={closeMobileSidebar}
                 className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                   isActive
                     ? 'bg-rose-600 text-white font-bold shadow-sm'
@@ -104,6 +107,45 @@ export function AdminSidebar() {
           Dhaka Edge &bull; Cluster Healthy
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop sidebar (lg and up) */}
+      <aside className="w-64 bg-slate-900 text-white border-r border-slate-800 flex-col justify-between shrink-0 hidden lg:flex min-h-[calc(100vh-2.75rem)]">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile slide-over drawer (below lg) */}
+      {isMobileOpen && (
+        <div className="lg:hidden">
+          <div
+            className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm"
+            onClick={closeMobileSidebar}
+            aria-hidden="true"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Admin navigation"
+            className="fixed inset-y-0 left-0 z-[70] w-72 max-w-[85vw] bg-slate-900 text-white border-r border-slate-800 shadow-2xl flex flex-col justify-between overflow-y-auto"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+              <span className="font-mono font-bold text-xs text-white">SmartAdvisor Admin</span>
+              <button
+                type="button"
+                onClick={closeMobileSidebar}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close navigation menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }
