@@ -7,9 +7,15 @@ import {
   CapacityError,
   CourseRepository,
   OtpChallenge,
-  SectionRepository,
+  RegistrationRecord,
+  RegistrationRepository,
   SeatEvent,
   SeatEventRepository,
+  SeatRequest,
+  SeatRequestFilter,
+  SeatRequestRepository,
+  SeatRequestStatus,
+  SectionRepository,
   StudentProfile,
   StudentRepository
 } from '../ports';
@@ -90,6 +96,8 @@ export interface StoreRepositories {
   sections: SectionRepository;
   students: StudentRepository;
   seatEvents: SeatEventRepository;
+  registrations: RegistrationRepository;
+  seatRequests: SeatRequestRepository;
 }
 
 export interface AuthRepositories {
@@ -107,6 +115,8 @@ export function createPostgresStore(db: Pool | PoolClient): AppStore {
     sections: new PostgresSectionRepository(db),
     students: new PostgresStudentRepository(db),
     seatEvents: new PostgresSeatEventRepository(db),
+    registrations: new PostgresRegistrationRepository(db),
+    seatRequests: new PostgresSeatRequestRepository(db),
     auth: {
       challenges: new PostgresAuthChallengeRepository(db),
       sessions: new PostgresAuthSessionRepository(db)
@@ -261,6 +271,29 @@ export class PostgresSectionRepository implements SectionRepository {
     }
     throw new CapacityError(`Section ${id} cannot have negative enrollment.`, id);
   }
+
+  async updateCapacity(id: string, capacity: number): Promise<Section | null> {
+    if (!Number.isInteger(capacity)) {
+      throw new CapacityError(`Section ${id} capacity must be an integer.`, id);
+    }
+
+    const result: QueryResult = await this.db.query(
+      `UPDATE sections
+          SET capacity = $2
+        WHERE id = $1 AND $2 >= enrolled
+        RETURNING *`,
+      [id, capacity]
+    );
+
+    if (result.rows[0]) return mapSection(result.rows[0]);
+
+    const existing = await this.findSection(id);
+    if (!existing) return null;
+    throw new CapacityError(
+      `Section ${existing.courseCode}-${existing.sectionNo} capacity (${capacity}) cannot be below enrolled (${existing.enrolled}).`,
+      id
+    );
+  }
 }
 
 export class PostgresStudentRepository implements StudentRepository {
@@ -345,6 +378,151 @@ export class PostgresStudentRepository implements StudentRepository {
         profile.program?.requiredCredits ?? null
       ]
     );
+  }
+}
+
+export class PostgresRegistrationRepository implements RegistrationRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async save(record: RegistrationRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO registrations
+         (transaction_id, student_id, term_code, total_credits, section_ids, issued_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (transaction_id) DO UPDATE SET
+         student_id = EXCLUDED.student_id,
+         term_code = EXCLUDED.term_code,
+         total_credits = EXCLUDED.total_credits,
+         section_ids = EXCLUDED.section_ids,
+         issued_at = EXCLUDED.issued_at`,
+      [
+        record.transactionId,
+        record.studentId,
+        record.termCode,
+        record.totalCredits,
+        record.sectionIds,
+        record.issuedAt
+      ]
+    );
+  }
+
+  async listForStudent(studentId: string): Promise<RegistrationRecord[]> {
+    const result: QueryResult = await this.db.query(
+      `SELECT transaction_id, student_id, term_code, total_credits, section_ids, issued_at
+         FROM registrations
+        WHERE student_id = $1
+        ORDER BY issued_at DESC`,
+      [studentId]
+    );
+    return result.rows.map((row) => ({
+      transactionId: String(row.transaction_id),
+      studentId: String(row.student_id),
+      termCode: String(row.term_code),
+      totalCredits: Number(row.total_credits),
+      sectionIds: Array.isArray(row.section_ids) ? row.section_ids.map(String) : [],
+      issuedAt: new Date(row.issued_at as string).toISOString()
+    }));
+  }
+}
+
+function mapSeatRequest(row: Record<string, unknown>): SeatRequest {
+  return {
+    id: String(row.id),
+    studentId: String(row.student_id),
+    studentEmail: String(row.student_email),
+    studentName: String(row.student_name),
+    sectionId: String(row.section_id),
+    courseCode: String(row.course_code),
+    sectionNumber: String(row.section_number),
+    facultyEmail: String(row.faculty_email),
+    facultyName: String(row.faculty_name),
+    reason: String(row.reason),
+    status: row.status as SeatRequestStatus,
+    approvalToken: String(row.approval_token),
+    createdAt: new Date(row.created_at as string).toISOString(),
+    ...(row.resolved_at ? { resolvedAt: new Date(row.resolved_at as string).toISOString() } : {})
+  };
+}
+
+export class PostgresSeatRequestRepository implements SeatRequestRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async save(request: SeatRequest): Promise<void> {
+    await this.db.query(
+      `INSERT INTO seat_requests (
+         id, student_id, student_email, student_name, section_id, course_code,
+         section_number, faculty_email, faculty_name, reason, status, approval_token,
+         created_at, resolved_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       ON CONFLICT (id) DO UPDATE SET
+         student_id = EXCLUDED.student_id,
+         student_email = EXCLUDED.student_email,
+         student_name = EXCLUDED.student_name,
+         section_id = EXCLUDED.section_id,
+         course_code = EXCLUDED.course_code,
+         section_number = EXCLUDED.section_number,
+         faculty_email = EXCLUDED.faculty_email,
+         faculty_name = EXCLUDED.faculty_name,
+         reason = EXCLUDED.reason,
+         status = EXCLUDED.status,
+         approval_token = EXCLUDED.approval_token,
+         created_at = EXCLUDED.created_at,
+         resolved_at = EXCLUDED.resolved_at`,
+      [
+        request.id,
+        request.studentId,
+        request.studentEmail,
+        request.studentName,
+        request.sectionId,
+        request.courseCode,
+        request.sectionNumber,
+        request.facultyEmail,
+        request.facultyName,
+        request.reason,
+        request.status,
+        request.approvalToken,
+        request.createdAt,
+        request.resolvedAt ?? null
+      ]
+    );
+  }
+
+  async findById(id: string): Promise<SeatRequest | null> {
+    const result: QueryResult = await this.db.query('SELECT * FROM seat_requests WHERE id = $1', [id]);
+    return result.rows[0] ? mapSeatRequest(result.rows[0]) : null;
+  }
+
+  async findByToken(token: string): Promise<SeatRequest | null> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM seat_requests WHERE approval_token = $1',
+      [token]
+    );
+    return result.rows[0] ? mapSeatRequest(result.rows[0]) : null;
+  }
+
+  async list(filter?: SeatRequestFilter): Promise<SeatRequest[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (filter?.status) {
+      params.push(filter.status);
+      clauses.push(`status = $${params.length}`);
+    }
+    if (filter?.studentId) {
+      params.push(filter.studentId);
+      clauses.push(`student_id = $${params.length}`);
+    }
+    if (filter?.sectionId) {
+      params.push(filter.sectionId);
+      clauses.push(`section_id = $${params.length}`);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const result: QueryResult = await this.db.query(
+      `SELECT * FROM seat_requests ${where} ORDER BY created_at DESC`,
+      params
+    );
+    return result.rows.map(mapSeatRequest);
   }
 }
 
