@@ -137,7 +137,10 @@ export default function StudentSchedulePage() {
   const handleConfirm = async () => {
     setSubmitting(true);
     try {
-      await confirmSchedule();
+      const receipt = await confirmSchedule();
+      if (!receipt) {
+        setAdvisingBanner({ type: 'error', message: 'Schedule confirmation failed.' });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -325,7 +328,7 @@ export default function StudentSchedulePage() {
                 <div className="text-xs text-slate-500 font-medium">Clash Validation Status</div>
                 <div className="text-base font-bold text-emerald-700 flex items-center gap-1">
                   <CheckCircle2 className="w-4 h-4" />
-                  0 Clashes (Verified)
+                  {clashes.length > 0 ? `${clashes.length} Clashes` : '0 Clashes (Verified)'}
                 </div>
               </div>
             </div>
