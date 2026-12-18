@@ -6,7 +6,7 @@ import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
-import { api, toCourseSection, resolveNsuCredits } from '@/lib/api';
+import { api, toCourseSection, resolveNsuCredits, ApiError, ApiSeatRequest } from '@/lib/api';
 import { CourseSection } from '@/types';
 import {
   Search,
@@ -28,7 +28,10 @@ import {
   User,
   Check,
   ArrowRight,
-  GraduationCap
+  GraduationCap,
+  Send,
+  Bell,
+  XCircle
 } from 'lucide-react';
 
 const DEPARTMENT_TABS = [
@@ -47,6 +50,13 @@ const TARGET_CREDITS_OPTIONS = [12, 15];
 
 const PAGE_LIMIT = 25;
 
+const QUICK_SEAT_REASONS = [
+  'Graduating senior - this is my final core requirement',
+  'Only section that fits my program track this term',
+  'Need this section to avoid a timetable clash',
+  'Must retake this course this term for my degree audit'
+] as const;
+
 export default function StudentDashboardPage() {
   const { session, isReady: authReady } = useAuth();
   const {
@@ -63,7 +73,8 @@ export default function StudentDashboardPage() {
     clearAdvisingBanner,
     catalogRevision,
     academicSynced,
-    dataSource
+    dataSource,
+    seatRequestRevision
   } = useSmartAdvisor();
 
   // Server-side Filter & Pagination state
@@ -78,6 +89,14 @@ export default function StudentDashboardPage() {
   const [totalCount, setTotalCount] = useState<number>(0);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
+
+  // Full-section seat requests routed exclusively to ITN
+  const [seatRequests, setSeatRequests] = useState<ApiSeatRequest[]>([]);
+  const [seatRequestTarget, setSeatRequestTarget] = useState<CourseSection | null>(null);
+  const [seatRequestReason, setSeatRequestReason] = useState<string>('');
+  const [seatRequestSubmitting, setSeatRequestSubmitting] = useState<boolean>(false);
+  const [seatRequestError, setSeatRequestError] = useState<string | null>(null);
+  const [seatRequestNotice, setSeatRequestNotice] = useState<string | null>(null);
 
   // Auto-Advisor state
   const [timeWindow, setTimeWindow] = useState<'Any' | 'Morning' | 'Midday' | 'Afternoon'>('Any');
@@ -166,6 +185,22 @@ export default function StudentDashboardPage() {
     };
   }, [selectedDept, debouncedSearch, page, catalogRevision, fallbackSections]);
 
+  useEffect(() => {
+    if (session?.role !== 'student' || !session?.token) return;
+    let cancelled = false;
+    api
+      .listStudentSeatRequests(session.token)
+      .then((res) => {
+        if (!cancelled) setSeatRequests(res.requests ?? []);
+      })
+      .catch(() => {
+        // Keep the current request list if the endpoint is temporarily unreachable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.role, session?.token, seatRequestRevision]);
+
   // Live countdown timer state (ticking every 1s)
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number }>({
     hours: 0,
@@ -192,6 +227,47 @@ export default function StudentDashboardPage() {
   const firstName = student.name.split(' ')[0] || 'Student';
   const startRow = totalCount === 0 ? 0 : (page - 1) * PAGE_LIMIT + 1;
   const endRow = Math.min(totalCount, page * PAGE_LIMIT);
+
+  const seatRequestFor = (sectionId: string) =>
+    seatRequests.find((request) => request.sectionId === sectionId);
+
+  const openSeatRequestModal = (section: CourseSection) => {
+    setSeatRequestTarget(section);
+    setSeatRequestReason('');
+    setSeatRequestError(null);
+  };
+
+  const submitSeatRequest = async () => {
+    if (!session?.token || !seatRequestTarget) return;
+    const reason = seatRequestReason.trim();
+    if (reason.length < 2) {
+      setSeatRequestError('Please provide a brief reason (at least 2 characters).');
+      return;
+    }
+
+    setSeatRequestSubmitting(true);
+    setSeatRequestError(null);
+    try {
+      const res = await api.createSeatRequest(session.token, seatRequestTarget.id, reason);
+      setSeatRequests((prev) => [
+        res.request,
+        ...prev.filter((item) => item.id !== res.request.id)
+      ]);
+      setSeatRequestNotice(
+        res.alreadyPending
+          ? `You already have a pending seat request for ${seatRequestTarget.courseCode} Sec ${seatRequestTarget.sectionNumber}. Intisar Tahmid Naheen [ITN] has been notified.`
+          : `Seat request submitted for ${seatRequestTarget.courseCode} Sec ${seatRequestTarget.sectionNumber}. Intisar Tahmid Naheen [ITN] was emailed a one-click approval link; if approved you will be auto-enrolled live.`
+      );
+      setSeatRequestTarget(null);
+      setSeatRequestReason('');
+    } catch (error) {
+      setSeatRequestError(
+        error instanceof ApiError ? error.message : 'Could not submit the seat request.'
+      );
+    } finally {
+      setSeatRequestSubmitting(false);
+    }
+  };
 
   // Auto-Advisor handler
   const handleGenerateSchedule = async () => {
@@ -394,6 +470,24 @@ export default function StudentDashboardPage() {
                   onClick={clearAdvisingBanner}
                   className="p-1 rounded hover:bg-black/5 cursor-pointer"
                   aria-label="Dismiss banner"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Seat Request Status Notice (ITN approval workflow) */}
+            {seatRequestNotice && (
+              <div className="rounded-xl px-4 py-3 border text-xs font-medium flex items-center justify-between gap-3 shadow-sm bg-teal-50 border-teal-200 text-teal-900">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-nsu-teal shrink-0" />
+                  <span>{seatRequestNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSeatRequestNotice(null)}
+                  className="p-1 rounded hover:bg-black/5 cursor-pointer"
+                  aria-label="Dismiss seat request notice"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -622,15 +716,55 @@ export default function StudentDashboardPage() {
                                       <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
                                       <span>Staged &times;</span>
                                     </button>
-                                  ) : isFull ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => stageSection(sec)}
-                                      className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-colors flex items-center gap-1 ml-auto cursor-pointer"
-                                    >
-                                      <span>Full (Swap)</span>
-                                    </button>
-                                  ) : (
+                                  ) : isFull ? (() => {
+                                    const existingRequest = seatRequestFor(sec.id);
+                                    const isPending = existingRequest?.status === 'pending';
+                                    const isApproved = existingRequest?.status === 'approved';
+                                    return (
+                                      <div className="flex flex-col items-end gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={isPending || isApproved || sec.isArchived}
+                                          onClick={() => openSeatRequestModal(sec)}
+                                          title={
+                                            sec.isArchived
+                                              ? 'Archived sections cannot be requested'
+                                              : 'Full section: request ITN approval to add a seat and auto-enroll'
+                                          }
+                                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ml-auto border ${
+                                            isPending
+                                              ? 'bg-amber-50 text-amber-800 border-amber-200 cursor-default'
+                                              : isApproved
+                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 cursor-default'
+                                              : sec.isArchived
+                                              ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                              : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 cursor-pointer'
+                                          }`}
+                                        >
+                                          {isPending ? (
+                                            <Clock className="w-3.5 h-3.5" />
+                                          ) : isApproved ? (
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                          ) : (
+                                            <Send className="w-3.5 h-3.5" />
+                                          )}
+                                          <span>
+                                            {isPending
+                                              ? 'Pending ITN Approval'
+                                              : isApproved
+                                              ? 'Seat Approved & Enrolled'
+                                              : 'Request Seat (ITN Approval)'}
+                                          </span>
+                                        </button>
+                                        {existingRequest?.status === 'rejected' && (
+                                          <span className="text-[10px] font-semibold text-rose-700 flex items-center gap-1">
+                                            <XCircle className="w-3 h-3" />
+                                            Previous request rejected
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })() : (
                                     <button
                                       type="button"
                                       onClick={() => stageSection(sec)}
@@ -928,6 +1062,126 @@ export default function StudentDashboardPage() {
             </div>
           </div>
         </main>
+
+        {/* Full-Section Seat Request Modal (routed exclusively to ITN) */}
+        {seatRequestTarget && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+            onClick={() => !seatRequestSubmitting && setSeatRequestTarget(null)}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center">
+                    <Send className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-sm">
+                      Request Seat &bull; ITN Approval Required
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {seatRequestTarget.courseCode} Sec {seatRequestTarget.sectionNumber} &bull;{' '}
+                      {seatRequestTarget.enrolled}/{seatRequestTarget.capacity} Full &bull; Room max{' '}
+                      {seatRequestTarget.maxRoomCapacity ?? 55}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={seatRequestSubmitting}
+                  onClick={() => setSeatRequestTarget(null)}
+                  className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-600 cursor-pointer disabled:opacity-50"
+                  aria-label="Close seat request modal"
+                >
+                  <XIcon className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-4">
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[11px] text-amber-900 leading-relaxed">
+                  Only <strong className="font-bold">Intisar Tahmid Naheen [ITN]</strong>{' '}
+                  (<span className="font-mono">intisar.naheen@northsouth.edu</span>) receives this request.
+                  On one-click approval, section capacity expands by 1 seat (within the room physical limit)
+                  and you are <strong>auto-enrolled immediately</strong>.
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="seat-request-reason"
+                    className="text-xs font-semibold text-slate-700"
+                  >
+                    Reason for seat request
+                  </label>
+                  <textarea
+                    id="seat-request-reason"
+                    rows={3}
+                    minLength={2}
+                    maxLength={500}
+                    value={seatRequestReason}
+                    onChange={(e) => setSeatRequestReason(e.target.value)}
+                    placeholder="Explain why you need this full section (graduation, program requirement, timetable)..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                  />
+                  <div className="text-[10px] text-slate-400 font-mono text-right">
+                    {seatRequestReason.trim().length}/500
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Quick reason templates
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_SEAT_REASONS.map((quickReason) => (
+                      <button
+                        key={quickReason}
+                        type="button"
+                        onClick={() => setSeatRequestReason(quickReason)}
+                        className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-medium text-slate-600 transition-colors cursor-pointer"
+                      >
+                        {quickReason}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {seatRequestError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium px-3 py-2 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{seatRequestError}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50/50">
+                <button
+                  type="button"
+                  disabled={seatRequestSubmitting}
+                  onClick={() => setSeatRequestTarget(null)}
+                  className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={seatRequestSubmitting || seatRequestReason.trim().length < 2}
+                  onClick={() => void submitSeatRequest()}
+                  className="px-4 py-2 rounded-lg bg-nsu-navy hover:bg-nsu-teal text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {seatRequestSubmitting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>{seatRequestSubmitting ? 'Submitting...' : 'Submit to ITN'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Comparison Modal */}
         {showComparisonModal && (
