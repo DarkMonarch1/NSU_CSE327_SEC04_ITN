@@ -78,6 +78,28 @@ CREATE TABLE IF NOT EXISTS seat_events (
 CREATE INDEX IF NOT EXISTS idx_seat_events_section ON seat_events (section_id);
 CREATE INDEX IF NOT EXISTS idx_seat_events_created_at ON seat_events (created_at DESC);
 
+CREATE TABLE IF NOT EXISTS seat_requests (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  student_email TEXT NOT NULL,
+  student_name TEXT NOT NULL,
+  section_id TEXT NOT NULL REFERENCES sections(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  course_code TEXT NOT NULL,
+  section_number TEXT NOT NULL,
+  faculty_email TEXT NOT NULL,
+  faculty_name TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  approval_token TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_seat_requests_status ON seat_requests (status);
+CREATE INDEX IF NOT EXISTS idx_seat_requests_student ON seat_requests (student_id);
+CREATE INDEX IF NOT EXISTS idx_seat_requests_section ON seat_requests (section_id);
+CREATE INDEX IF NOT EXISTS idx_seat_requests_token ON seat_requests (approval_token);
+
 CREATE TABLE IF NOT EXISTS auth_challenges (
   request_id TEXT PRIMARY KEY,
   email TEXT NOT NULL,
