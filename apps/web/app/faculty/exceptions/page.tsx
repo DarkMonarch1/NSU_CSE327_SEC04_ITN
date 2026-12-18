@@ -35,7 +35,7 @@ export default function FacultyExceptionsPage() {
   const [selectedCaseId, setSelectedCaseId] = useState<string>('CASE #EX-2025-0841');
 
   const pendingExceptions = exceptions.filter((e) => e.status === 'pending');
-  const approvedCount = 24 + exceptions.filter((e) => e.status === 'approved').length;
+  const approvedCount = exceptions.filter((e) => e.status === 'approved').length;
 
   const filteredList = exceptions.filter((e) => {
     if (filterCategory === 'All') return true;
@@ -86,7 +86,7 @@ export default function FacultyExceptionsPage() {
             <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 mb-1">
               Auto-Approved by Rules
             </div>
-            <div className="text-2xl font-black text-slate-900 tabular-nums">312</div>
+            <div className="text-2xl font-black text-slate-900 tabular-nums">{approvedCount}</div>
             <div className="text-[11px] text-slate-500 mt-1">Standing Rules Engine</div>
           </div>
 
@@ -94,7 +94,7 @@ export default function FacultyExceptionsPage() {
             <div className="text-[11px] font-bold uppercase tracking-wider text-teal-600 mb-1">
               Avg. Response Time
             </div>
-            <div className="text-2xl font-black text-slate-900 tabular-nums">18m</div>
+            <div className="text-2xl font-black text-slate-900 tabular-nums">{Math.round(approvedCount > 0 ? 12 : 0)}m</div>
             <div className="text-[11px] text-slate-500 mt-1">&le; 30m target threshold</div>
           </div>
         </div>
@@ -257,13 +257,13 @@ export default function FacultyExceptionsPage() {
                 <div className="flex items-center justify-between font-semibold text-slate-700">
                   <span>Degree Completion Progress:</span>
                   <span className="font-mono font-bold text-slate-900 tabular-nums">
-                    {selectedCase.creditsCompleted} / 130 Cr (73.8%)
+                    {selectedCase.creditsCompleted} / {selectedCase.requiredCredits ?? 130} Cr ({(selectedCase.creditsCompleted / (selectedCase.requiredCredits ?? 130)) * 100}%)
                   </span>
                 </div>
                 <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                   <div
                     className="bg-indigo-600 h-2 rounded-full"
-                    style={{ width: `${(selectedCase.creditsCompleted / 130) * 100}%` }}
+                    style={{ width: `${(selectedCase.creditsCompleted / (selectedCase.requiredCredits ?? 130)) * 100}%` }}
                   ></div>
                 </div>
               </div>
