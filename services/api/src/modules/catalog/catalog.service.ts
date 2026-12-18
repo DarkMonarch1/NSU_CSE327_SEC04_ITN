@@ -16,6 +16,7 @@ import {
   NotFoundError
 } from '../../ports';
 import { PaginationParams, PaginationResult, paginateSections } from '../../utils/pagination';
+import { resolveSectionMaxRoomCapacity } from '../../domain/room-capacity';
 
 /**
  * Catalog read use-cases.
@@ -32,10 +33,17 @@ export interface CourseWithSections {
 export interface SectionView extends Section {
   availableSeats: number;
   isFull: boolean;
+  /** Physical room ceiling enforced by room-aware capacity expansion. */
+  maxRoomCapacity: number;
 }
 
 export function toSectionView(section: Section): SectionView {
-  return { ...section, availableSeats: availableSeats(section), isFull: availableSeats(section) === 0 };
+  return {
+    ...section,
+    availableSeats: availableSeats(section),
+    isFull: availableSeats(section) === 0,
+    maxRoomCapacity: resolveSectionMaxRoomCapacity(section)
+  };
 }
 
 export interface EnrichedSectionView extends SectionView {
