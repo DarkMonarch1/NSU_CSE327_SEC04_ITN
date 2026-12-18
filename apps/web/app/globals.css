@@ -3,10 +3,26 @@
 @tailwind utilities;
 
 @layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     background-color: #F8FAFC;
     color: #0F172A;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 300ms ease, color 300ms ease;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html.dark body {
+    background-color: #020617;
+    color: #F1F5F9;
   }
 }
 
@@ -32,3 +48,163 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
 }
+
+/* View Transitions API circular reveal used by ThemeToggle */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Global dark mode surface remapping (Tailwind class strategy)        */
+/* Keeps all 13 routes legible in dark mode, including older surfaces  */
+/* that only use light slate utilities.                                */
+/* ------------------------------------------------------------------ */
+.dark .bg-white { background-color: #0F172A !important; }
+.dark .bg-slate-50 { background-color: #020617 !important; }
+.dark .bg-slate-50\/80,
+.dark .bg-slate-50\/70,
+.dark .bg-slate-50\/60,
+.dark .bg-slate-50\/50,
+.dark .bg-slate-50\/40,
+.dark .bg-slate-50\/30 { background-color: rgba(15, 23, 42, 0.85) !important; }
+.dark .bg-slate-100 { background-color: #1E293B !important; }
+.dark .bg-slate-100\/80,
+.dark .bg-slate-100\/70 { background-color: rgba(30, 41, 59, 0.85) !important; }
+.dark .bg-slate-200 { background-color: #334155 !important; }
+.dark .bg-slate-200\/80 { background-color: rgba(51, 65, 85, 0.8) !important; }
+.dark .bg-white\/80,
+.dark .bg-white\/90,
+.dark .bg-white\/70,
+.dark .bg-white\/95 { background-color: rgba(15, 23, 42, 0.88) !important; }
+
+.dark .text-slate-900 { color: #F8FAFC !important; }
+.dark .text-slate-800 { color: #F1F5F9 !important; }
+.dark .text-slate-700 { color: #E2E8F0 !important; }
+.dark .text-slate-600 { color: #CBD5E1 !important; }
+.dark .text-slate-500 { color: #94A3B8 !important; }
+.dark .text-slate-400 { color: #7C8EA6 !important; }
+.dark .text-slate-300 { color: #CBD5E1 !important; }
+.dark .text-slate-950 { color: #F8FAFC !important; }
+
+.dark .border-slate-100 { border-color: #1E293B !important; }
+.dark .border-slate-200 { border-color: #1E293B !important; }
+.dark .border-slate-200\/90,
+.dark .border-slate-200\/80,
+.dark .border-slate-300 { border-color: #334155 !important; }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1E293B !important; }
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #1E293B !important; }
+.dark .border-white\/20,
+.dark .border-white\/15,
+.dark .border-white\/10 { border-color: rgba(148, 163, 184, 0.25) !important; }
+
+/* Soft tinted badges, alerts and panels */
+.dark .bg-indigo-50,
+.dark .bg-indigo-50\/70,
+.dark .bg-indigo-50\/60 { background-color: rgba(99, 102, 241, 0.16) !important; }
+.dark .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.26) !important; }
+.dark .text-indigo-900,
+.dark .text-indigo-800,
+.dark .text-indigo-700,
+.dark .text-indigo-600 { color: #C7D2FE !important; }
+.dark .border-indigo-200,
+.dark .border-indigo-100 { border-color: rgba(129, 140, 248, 0.35) !important; }
+
+.dark .bg-teal-50,
+.dark .bg-teal-50\/70,
+.dark .bg-teal-50\/60,
+.dark .bg-teal-50\/40 { background-color: rgba(20, 184, 166, 0.14) !important; }
+.dark .bg-teal-100 { background-color: rgba(20, 184, 166, 0.24) !important; }
+.dark .text-teal-900,
+.dark .text-teal-800,
+.dark .text-teal-700,
+.dark .text-teal-600 { color: #99F6E4 !important; }
+.dark .border-teal-200 { border-color: rgba(45, 212, 191, 0.35) !important; }
+
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/70 { background-color: rgba(16, 185, 129, 0.14) !important; }
+.dark .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.24) !important; }
+.dark .text-emerald-900,
+.dark .text-emerald-800,
+.dark .text-emerald-700,
+.dark .text-emerald-600 { color: #6EE7B7 !important; }
+.dark .border-emerald-200 { border-color: rgba(52, 211, 153, 0.35) !important; }
+
+.dark .bg-amber-50,
+.dark .bg-amber-50\/70,
+.dark .bg-amber-50\/30 { background-color: rgba(245, 158, 11, 0.14) !important; }
+.dark .bg-amber-100 { background-color: rgba(245, 158, 11, 0.24) !important; }
+.dark .text-amber-900,
+.dark .text-amber-800,
+.dark .text-amber-700,
+.dark .text-amber-600 { color: #FCD34D !important; }
+.dark .border-amber-200,
+.dark .border-amber-200\/80 { border-color: rgba(251, 191, 36, 0.35) !important; }
+
+.dark .bg-rose-50,
+.dark .bg-rose-50\/80,
+.dark .bg-rose-50\/70,
+.dark .bg-rose-50\/50 { background-color: rgba(244, 63, 94, 0.14) !important; }
+.dark .bg-rose-100 { background-color: rgba(244, 63, 94, 0.24) !important; }
+.dark .text-rose-900,
+.dark .text-rose-800,
+.dark .text-rose-700,
+.dark .text-rose-600 { color: #FDA4AF !important; }
+.dark .border-rose-200,
+.dark .border-rose-200\/80 { border-color: rgba(251, 113, 133, 0.35) !important; }
+
+.dark .bg-purple-50 { background-color: rgba(168, 85, 247, 0.16) !important; }
+.dark .text-purple-900,
+.dark .text-purple-800,
+.dark .text-purple-700 { color: #D8B4FE !important; }
+.dark .border-purple-200 { border-color: rgba(192, 132, 252, 0.35) !important; }
+
+/* Hover states */
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover,
+.dark .hover\:bg-slate-50\/50:hover,
+.dark .hover\:bg-slate-50\/70:hover,
+.dark .hover\:bg-slate-50\/80:hover { background-color: #1E293B !important; }
+.dark .hover\:bg-white:hover { background-color: #1E293B !important; }
+.dark .hover\:text-slate-900:hover,
+.dark .hover\:text-slate-800:hover { color: #F8FAFC !important; }
+.dark .hover\:border-slate-300:hover { border-color: #475569 !important; }
+
+/* Form controls */
+.dark input:not([type='checkbox']):not([type='radio']),
+.dark select,
+.dark textarea {
+  background-color: #0F172A;
+  border-color: #334155;
+  color: #F1F5F9;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748B;
+}
+.dark input:focus,
+.dark select:focus,
+.dark textarea:focus {
+  background-color: #0B1220;
+}
+
+/* Scrollbars */
+.dark ::-webkit-scrollbar-track { background: #0F172A; }
+.dark ::-webkit-scrollbar-thumb { background: #334155; }
+.dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
