@@ -20,6 +20,8 @@ export interface SectionRepository {
   upsertSections(sections: readonly Section[]): Promise<{ inserted: number; updated: number }>;
   /** Returns the section after applying the delta, or null if it does not exist. */
   adjustEnrollment(id: string, delta: number): Promise<Section | null>;
+  /** Sets a new capacity when it is not below the current enrollment. */
+  updateCapacity(id: string, capacity: number): Promise<Section | null>;
 }
 
 /** Resolved NSU program persisted with a student's academic record. */
@@ -58,6 +60,78 @@ export interface SeatEvent {
 export interface SeatEventRepository {
   record(event: SeatEvent): Promise<void>;
   listForSection(sectionId: string): Promise<SeatEvent[]>;
+}
+
+/** Persisted enrollment receipt (mirrors the PostgreSQL `registrations` table). */
+export interface RegistrationRecord {
+  transactionId: string;
+  studentId: string;
+  termCode: string;
+  totalCredits: number;
+  sectionIds: string[];
+  issuedAt: string;
+}
+
+export interface RegistrationRepository {
+  save(record: RegistrationRecord): Promise<void>;
+  listForStudent(studentId: string): Promise<RegistrationRecord[]>;
+}
+
+export type SeatRequestStatus = 'pending' | 'approved' | 'rejected';
+
+/**
+ * Full-seat request routed exclusively to the course supervisor ITN.
+ * The approval token is the capability embedded in the emailed one-click link.
+ */
+export interface SeatRequest {
+  id: string;
+  studentId: string;
+  studentEmail: string;
+  studentName: string;
+  sectionId: string;
+  courseCode: string;
+  sectionNumber: string;
+  facultyEmail: string;
+  facultyName: string;
+  reason: string;
+  status: SeatRequestStatus;
+  approvalToken: string;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface SeatRequestFilter {
+  status?: SeatRequestStatus;
+  studentId?: string;
+  sectionId?: string;
+}
+
+export interface SeatRequestRepository {
+  save(request: SeatRequest): Promise<void>;
+  findById(id: string): Promise<SeatRequest | null>;
+  findByToken(token: string): Promise<SeatRequest | null>;
+  list(filter?: SeatRequestFilter): Promise<SeatRequest[]>;
+}
+
+export interface SeatRequestEmailLinks {
+  approveUrl: string;
+  portalUrl: string;
+}
+
+/**
+ * Outbound port for seat-request notifications.
+ *
+ * Implementations MUST route approval-request notifications exclusively to
+ * Intisar Tahmid Naheen [ITN] and decision confirmations only to the requesting
+ * student's @northsouth.edu address.
+ */
+export interface SeatRequestNotifier {
+  sendApprovalRequest(request: SeatRequest, links: SeatRequestEmailLinks): Promise<void>;
+  sendDecisionConfirmation(
+    request: SeatRequest,
+    decision: 'approved' | 'rejected',
+    links: SeatRequestEmailLinks
+  ): Promise<void>;
 }
 
 /**
