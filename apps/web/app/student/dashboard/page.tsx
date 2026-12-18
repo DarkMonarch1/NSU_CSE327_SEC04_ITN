@@ -495,7 +495,7 @@ export default function StudentDashboardPage() {
             )}
 
             {/* Top Banner: Welcome + Advising Clearance + Slot Countdown */}
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div id="advising-clearance" className="scroll-mt-20 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
@@ -541,7 +541,7 @@ export default function StudentDashboardPage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Center + Left Column: Course Radar & Search (2 Columns on large screens) */}
-              <div className="lg:col-span-2 space-y-5">
+              <div id="course-radar" className="lg:col-span-2 space-y-5 scroll-mt-20">
                 {/* Department Filter Pills + Search */}
                 <div className="space-y-3">
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1">

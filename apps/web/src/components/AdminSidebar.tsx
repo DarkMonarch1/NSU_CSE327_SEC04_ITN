@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
@@ -21,6 +21,14 @@ export function AdminSidebar() {
   const { escalations, metrics } = useSmartAdvisor();
   const { openSidebar, closeMobileSidebar } = useMobileNav();
   const isMobileOpen = openSidebar === 'admin';
+  const [hash, setHash] = useState('');
+
+  useEffect(() => {
+    const syncHash = () => setHash(window.location.hash);
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, [pathname]);
 
   const openEscalationsCount = escalations.filter((e) => e.status === 'Open').length;
 
@@ -32,10 +40,10 @@ export function AdminSidebar() {
       icon: Flame,
       badge: openEscalationsCount > 0 ? `${openEscalationsCount} SEV-1` : undefined
     },
-    { label: 'Service Nodes', href: '/admin/health', icon: Server, badge: `${metrics.apiNodes} Active` },
-    { label: 'Database Pool', href: '/admin/health', icon: Database, badge: `${metrics.poolUsed}/${metrics.poolTotal}` },
-    { label: 'Alert Log', href: '/admin/health', icon: Bell },
-    { label: 'Infrastructure', href: '/admin/health', icon: Settings },
+    { label: 'Service Nodes', href: '/admin/health#service-nodes', icon: Server, badge: `${metrics.apiNodes} Active` },
+    { label: 'Database Pool', href: '/admin/health#database-pool', icon: Database, badge: `${metrics.poolUsed}/${metrics.poolTotal}` },
+    { label: 'Alert Log', href: '/admin/health#alert-log', icon: Bell },
+    { label: 'Infrastructure', href: '/admin/health#infrastructure', icon: Settings },
   ];
 
   const sidebarContent = (
@@ -60,7 +68,9 @@ export function AdminSidebar() {
             Telemetry &amp; Infrastructure
           </div>
           {navItems.map((item) => {
-            const isActive = pathname === item.href;
+            const [itemPath, itemHash = ''] = item.href.split('#');
+            const expectedHash = itemHash ? `#${itemHash}` : '';
+            const isActive = pathname === itemPath && hash === expectedHash;
             const Icon = item.icon;
             return (
               <Link

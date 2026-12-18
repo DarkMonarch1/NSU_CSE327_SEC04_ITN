@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
@@ -19,13 +19,21 @@ export function StudentSidebar() {
   const { student, stagedSectionIds } = useSmartAdvisor();
   const { openSidebar, closeMobileSidebar } = useMobileNav();
   const isMobileOpen = openSidebar === 'student';
+  const [hash, setHash] = useState('');
+
+  useEffect(() => {
+    const syncHash = () => setHash(window.location.hash);
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, [pathname]);
 
   const navItems = [
     { label: 'Dashboard', href: '/student/dashboard', icon: LayoutDashboard },
-    { label: 'Courses Radar', href: '/student/dashboard', icon: BookOpen },
+    { label: 'Courses Radar', href: '/student/dashboard#course-radar', icon: BookOpen },
     { label: 'Weekly Schedule', href: '/student/schedule', icon: CalendarDays, badge: `${stagedSectionIds.length} staged` },
     { label: 'Completed Courses', href: '/student/completed-courses', icon: ShieldCheck },
-    { label: 'Advising Clearance', href: '/student/dashboard', icon: ShieldCheck, badge: 'Cleared' }
+    { label: 'Advising Clearance', href: '/student/dashboard#advising-clearance', icon: ShieldCheck, badge: 'Cleared' }
   ];
 
   const initials = student.name
@@ -85,7 +93,9 @@ export function StudentSidebar() {
             Advising Workspace
           </div>
           {navItems.map((item) => {
-            const isActive = pathname === item.href && (item.label === 'Dashboard' ? pathname === '/student/dashboard' : true);
+            const [itemPath, itemHash = ''] = item.href.split('#');
+            const expectedHash = itemHash ? `#${itemHash}` : '';
+            const isActive = pathname === itemPath && hash === expectedHash;
             const Icon = item.icon;
             return (
               <Link
