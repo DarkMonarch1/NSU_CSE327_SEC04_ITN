@@ -76,27 +76,34 @@ function wireServices(
     sessions: new InMemoryAuthSessionRepository()
   };
 
-  // Seed 4 pre-registered accounts for demo and production use
+  // Seed 5 pre-registered accounts for demo and production use
   seedAuthSessions(authRepo);
 
-  // Seed the demo student's display profile + detected program (persisted in
+  // Seed the demo students' display profiles + detected programs (persisted in
   // academic_records). Best effort: a fresh database may still be migrating the
   // profile columns.
-  const demoProgram = resolveProgram('2412159042');
-  void store.students
-    .upsertStudentProfile({
-      studentId: '2412159042',
-      name: 'Jihanur Rahman Ratul',
-      program: {
-        programCode: demoProgram.code,
-        programName: demoProgram.name,
-        department: demoProgram.department,
-        requiredCredits: demoProgram.requiredCredits
-      }
-    })
-    .catch((error: unknown) => {
-      console.warn('Could not seed the demo student profile:', error);
-    });
+  const seededStudentProfiles = [
+    { studentId: '2412159042', name: 'Jihanur Rahman Ratul' },
+    { studentId: '2412159142', name: 'Md Junayed Uddin' }
+  ] as const;
+
+  for (const { studentId, name } of seededStudentProfiles) {
+    const demoProgram = resolveProgram(studentId);
+    void store.students
+      .upsertStudentProfile({
+        studentId,
+        name,
+        program: {
+          programCode: demoProgram.code,
+          programName: demoProgram.name,
+          department: demoProgram.department,
+          requiredCredits: demoProgram.requiredCredits
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn(`Could not seed the demo student profile (${studentId}):`, error);
+      });
+  }
 
   const registration = new RegistrationService(
     store.courses,
@@ -206,7 +213,7 @@ function filterArchivedReferenceCourses(sections: readonly Section[]): Course[] 
 }
 
 function seedAuthSessions(authRepo: any): void {
-  // Seed 4 pre-registered accounts with roles for demo and production use
+  // Seed 5 pre-registered accounts with roles for demo and production use
   const seedSessions: AuthSession[] = [
     {
       token: 'admin-registrar-session',
@@ -236,6 +243,14 @@ function seedAuthSessions(authRepo: any): void {
       token: 'student-ratul-session',
       studentId: '2412159042',
       email: 'jihanur.ratul.241@northsouth.edu',
+      role: 'student' as const,
+      issuedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    },
+    {
+      token: 'student-junayed-session',
+      studentId: '2412159142',
+      email: 'md.junayed.241@northsouth.edu',
       role: 'student' as const,
       issuedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()

@@ -4,41 +4,46 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, RefreshControl } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Alert,
+  StyleSheet,
+} from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { adminApi } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
 import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
   Screen,
   Card,
   Button,
-  Badge,
-  Divider,
   SectionHeader,
   LoadingSpinner,
   EmptyState,
-  Header,
 } from '@/components/UI';
 import {
-  ShieldCheck,
   Database,
   Server,
   Wifi,
-  WifiOff,
-  Loader2,
-  CheckCircle2,
   AlertCircle,
   Info,
-  ChevronDown,
-  ChevronUp,
   RefreshCw,
+  ChevronRight,
 } from 'lucide-react-native';
-import { AdminHealth } from '@/types/api';
 import { useQuery } from '@tanstack/react-query';
+
+const SERVICE_META: Record<string, { label: string; icon: React.ComponentType<any> }> = {
+  api: { label: 'API Server', icon: Wifi },
+  postgres: { label: 'PostgreSQL', icon: Database },
+  redis: { label: 'Redis Cache', icon: Server },
+};
 
 export default function AdminScreen() {
   const { session } = useAuth();
-  
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
@@ -53,11 +58,10 @@ export default function AdminScreen() {
     queryKey: ['adminHealth'],
     queryFn: adminApi.getHealth,
     enabled: session?.role === 'admin',
-    staleTime: 30000, // 30 seconds
+    staleTime: 30000,
     refetchInterval: autoRefresh ? 30000 : false,
   });
 
-  // Update last refresh time when data updates
   useEffect(() => {
     if (dataUpdatedAt) {
       setLastRefresh(new Date(dataUpdatedAt));
@@ -69,7 +73,7 @@ export default function AdminScreen() {
   };
 
   const toggleAutoRefresh = () => {
-    setAutoRefresh(prev => !prev);
+    setAutoRefresh((prev) => !prev);
   };
 
   if (isLoading && !health) {
@@ -82,120 +86,125 @@ export default function AdminScreen() {
 
   return (
     <Screen>
-      <Header 
-        title="System Health" 
-        rightAction={
-          <View style={styles.headerActions}>
-            <TouchableOpacity
+      {/* Controls Bar */}
+      <View style={styles.toolbar}>
+        <Text style={styles.lastRefreshText}>
+          {lastRefresh ? `Updated ${lastRefresh.toLocaleTimeString()}` : 'System Monitor'}
+        </Text>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={[
+              styles.autoRefreshButton,
+              autoRefresh && styles.autoRefreshButtonActive,
+            ]}
+            onPress={toggleAutoRefresh}
+          >
+            <Text
               style={[
-                styles.autoRefreshButton,
-                autoRefresh && styles.autoRefreshButtonActive,
-              ]}
-              onPress={toggleAutoRefresh}
-            >
-              <Text style={[
                 Typography.smallBold,
                 autoRefresh ? styles.autoRefreshTextActive : styles.autoRefreshText,
-              ]}>
-                {autoRefresh ? 'Auto: ON' : 'Auto: OFF'}
-              </Text>
-            </TouchableOpacity>
-            <Button variant="ghost" size="sm" onPress={handleRefresh} title="Refresh" />
-          </View>
-        } 
-      />
-      
-      {lastRefresh && (
-        <View style={styles.lastRefresh}>
-          <Text style={styles.lastRefreshText}>
-            Last updated: {lastRefresh.toLocaleTimeString()}
-          </Text>
+              ]}
+            >
+              {autoRefresh ? 'Auto: ON' : 'Auto: OFF'}
+            </Text>
+          </TouchableOpacity>
+          <Button
+            variant="ghost"
+            size="sm"
+            onPress={handleRefresh}
+            title="Refresh"
+            style={{ width: 'auto' }}
+          />
         </View>
-      )}
+      </View>
 
       {health && (
         <>
           {/* Overall Status */}
           <Card style={styles.statusCard}>
             <View style={styles.statusHeader}>
-              <View style={[
-                styles.statusIndicator,
-                health.status === 'healthy' ? styles.statusHealthy : styles.statusUnhealthy,
-              ]} />
-              <View>
-                <Text style={[
-                  Typography.h3,
-                  health.status === 'healthy' ? styles.statusTitleHealthy : styles.statusTitleUnhealthy,
-                ]}>
-                  {health.status === 'healthy' ? 'System Healthy' : 'System Issues Detected'}
+              <View
+                style={[
+                  styles.statusIndicator,
+                  health.status === 'healthy' ? styles.statusHealthy : styles.statusUnhealthy,
+                ]}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    Typography.h3,
+                    health.status === 'healthy'
+                      ? styles.statusTitleHealthy
+                      : styles.statusTitleUnhealthy,
+                  ]}
+                >
+                  {health.status === 'healthy' ? 'System Healthy' : `Status: ${health.status}`}
                 </Text>
                 <Text style={styles.statusTimestamp}>
-                  {health.timestamp}
+                  Active Term: {health.termCode} • Catalog Source: {health.catalogInfo.source}
                 </Text>
               </View>
             </View>
           </Card>
 
           {/* Service Checks */}
-          <SectionHeader title="Service Checks" subtitle="Real-time infrastructure status" />
-          
+          <SectionHeader title="Service Checks" subtitle="Registered backend components" />
+
           <View style={styles.servicesGrid}>
-            <ServiceCard
-              title="Database"
-              status={health.database}
-              icon={Database}
-              healthyColor={Colors.success}
-              unhealthyColor={Colors.error}
-            />
-            {health.redis && (
-              <ServiceCard
-                title="Redis Cache"
-                status={health.redis}
-                icon={Server}
-                healthyColor={Colors.success}
-                unhealthyColor={Colors.error}
-              />
-            )}
-            <ServiceCard
-              title="API Server"
-              status="connected"
-              icon={Wifi}
-              healthyColor={Colors.nsuTeal}
-              unhealthyColor={Colors.error}
-            />
+            {health.services.map((serviceKey) => {
+              const meta = SERVICE_META[serviceKey.toLowerCase()] ?? {
+                label: serviceKey.toUpperCase(),
+                icon: Server,
+              };
+              return (
+                <ServiceCard
+                  key={serviceKey}
+                  title={meta.label}
+                  status={health.status === 'healthy' ? 'online' : health.status}
+                  icon={meta.icon}
+                  healthyColor={Colors.success}
+                  unhealthyColor={Colors.error}
+                />
+              );
+            })}
           </View>
 
-          {/* System Info */}
-          <SectionHeader title="System Information" />
-          
+          {/* Catalog & System Info */}
+          <SectionHeader title="Catalog & System Info" />
+
           <Card style={styles.infoCard}>
-            <InfoRow label="Status" value={health.status} />
-            <InfoRow label="Database" value={health.database} />
-            {health.redis && <InfoRow label="Redis" value={health.redis} />}
-            <InfoRow label="Timestamp" value={health.timestamp} />
+            <InfoRow label="Health Status" value={health.status} />
+            <InfoRow label="Term Code" value={health.termCode} />
+            <InfoRow label="Catalog Source" value={health.catalogInfo.source} />
+            <InfoRow label="Courses Loaded" value={String(health.catalogInfo.courses)} />
+            <InfoRow label="Total Sections" value={String(health.catalogInfo.sections)} />
+            <InfoRow label="Archived Sections" value={String(health.catalogInfo.archivedSections)} />
+            {health.catalogInfo.file && (
+              <InfoRow label="Source File" value={health.catalogInfo.file} />
+            )}
+            <InfoRow label="Services" value={health.services.join(', ')} isLast />
           </Card>
 
           {/* Actions */}
           <SectionHeader title="Admin Actions" />
-          
+
           <View style={styles.actionsGrid}>
             <ActionButton
-              title="View Logs"
-              subtitle="Check system logs"
-              icon={Info}
-              onPress={() => Alert.alert('Logs', 'Log viewing not implemented in mobile app')}
-            />
-            <ActionButton
-              title="Clear Cache"
-              subtitle="Flush Redis cache"
+              title="Refresh Health Snapshot"
+              subtitle="Re-query /api/admin/health now"
               icon={RefreshCw}
-              onPress={() => Alert.alert('Cache', 'Cache clearing not implemented in mobile app')}
+              onPress={handleRefresh}
             />
             <ActionButton
-              title="Restart Workers"
-              subtitle="Restart background workers"
-              icon={Server}
-              onPress={() => Alert.alert('Workers', 'Worker restart not implemented in mobile app')}
+              title="Catalog Summary"
+              subtitle={`${health.catalogInfo.courses} courses, ${health.catalogInfo.sections} sections`}
+              icon={Info}
+              onPress={() =>
+                Alert.alert(
+                  'Catalog Info',
+                  `Term: ${health.catalogInfo.termCode}\nSource: ${health.catalogInfo.source}\nCourses: ${health.catalogInfo.courses}\nSections: ${health.catalogInfo.sections}\nArchived: ${health.catalogInfo.archivedSections}`
+                )
+              }
             />
           </View>
         </>
@@ -213,15 +222,21 @@ export default function AdminScreen() {
   );
 }
 
-function ServiceCard({ title, status, icon: Icon, healthyColor, unhealthyColor }: {
+function ServiceCard({
+  title,
+  status,
+  icon: Icon,
+  healthyColor,
+  unhealthyColor,
+}: {
   title: string;
   status: string;
   icon: React.ComponentType<any>;
   healthyColor: string;
   unhealthyColor: string;
 }) {
-  const isHealthy = status === 'connected' || status === 'healthy' || status === 'ok';
-  
+  const isHealthy = status === 'online' || status === 'connected' || status === 'healthy' || status === 'ok';
+
   return (
     <Card style={styles.serviceCard}>
       <View style={styles.serviceIconContainer}>
@@ -230,14 +245,18 @@ function ServiceCard({ title, status, icon: Icon, healthyColor, unhealthyColor }
       <View style={styles.serviceContent}>
         <Text style={styles.serviceTitle}>{title}</Text>
         <View style={styles.serviceStatusRow}>
-          <View style={[
-            styles.serviceStatusDot,
-            isHealthy ? styles.serviceStatusDotHealthy : styles.serviceStatusDotUnhealthy,
-          ]} />
-          <Text style={[
-            Typography.captionBold,
-            isHealthy ? styles.serviceStatusTextHealthy : styles.serviceStatusTextUnhealthy,
-          ]}>
+          <View
+            style={[
+              styles.serviceStatusDot,
+              isHealthy ? styles.serviceStatusDotHealthy : styles.serviceStatusDotUnhealthy,
+            ]}
+          />
+          <Text
+            style={[
+              Typography.captionBold,
+              isHealthy ? styles.serviceStatusTextHealthy : styles.serviceStatusTextUnhealthy,
+            ]}
+          >
             {status.charAt(0).toUpperCase() + status.slice(1)}
           </Text>
         </View>
@@ -246,16 +265,29 @@ function ServiceCard({ title, status, icon: Icon, healthyColor, unhealthyColor }
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
+function InfoRow({
+  label,
+  value,
+  isLast = false,
+}: {
+  label: string;
+  value: string;
+  isLast?: boolean;
+}) {
   return (
-    <View style={styles.infoRow}>
+    <View style={[styles.infoRow, isLast && { borderBottomWidth: 0 }]}>
       <Text style={styles.infoLabel}>{label}</Text>
       <Text style={styles.infoValue}>{value}</Text>
     </View>
   );
 }
 
-function ActionButton({ title, subtitle, icon: Icon, onPress }: {
+function ActionButton({
+  title,
+  subtitle,
+  icon: Icon,
+  onPress,
+}: {
   title: string;
   subtitle: string;
   icon: React.ComponentType<any>;
@@ -275,10 +307,13 @@ function ActionButton({ title, subtitle, icon: Icon, onPress }: {
   );
 }
 
-import { StyleSheet, TouchableOpacity, Alert } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
-
 const styles = StyleSheet.create({
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -299,14 +334,9 @@ const styles = StyleSheet.create({
   autoRefreshTextActive: {
     color: Colors.success,
   },
-  lastRefresh: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
-  },
   lastRefreshText: {
     ...Typography.small,
     color: Colors.textMuted,
-    textAlign: 'center',
   },
   statusCard: {
     marginBottom: Spacing.md,
@@ -332,6 +362,7 @@ const styles = StyleSheet.create({
   statusTimestamp: {
     ...Typography.caption,
     color: Colors.textSecondary,
+    marginTop: 2,
   },
   servicesGrid: {
     flexDirection: 'row',
@@ -351,6 +382,7 @@ const styles = StyleSheet.create({
     ...Typography.captionBold,
     color: Colors.textPrimary,
     marginBottom: Spacing.xs,
+    textAlign: 'center',
   },
   serviceStatusRow: {
     flexDirection: 'row',
@@ -372,6 +404,7 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: Spacing.md,
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
@@ -383,6 +416,8 @@ const styles = StyleSheet.create({
   infoValue: {
     ...Typography.bodyBold,
     color: Colors.textPrimary,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   actionsGrid: {
     gap: Spacing.md,

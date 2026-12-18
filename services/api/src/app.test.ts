@@ -61,6 +61,43 @@ describe('OTP authentication API', () => {
     expect(unauthorized.status).toBe(401);
     expect(unauthorized.body.error).toBe('unauthorized');
   });
+
+  it('supports pre-seeded Quick Sign-In for Md Junayed Uddin without overwriting Ratul', async () => {
+    const app = freshApp();
+
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer student-junayed-session');
+    expect(me.status).toBe(200);
+    expect(me.body.session).toMatchObject({
+      token: 'student-junayed-session',
+      studentId: '2412159142',
+      email: 'md.junayed.241@northsouth.edu',
+      role: 'student'
+    });
+
+    const junayedTranscript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', 'Bearer student-junayed-session');
+    expect(junayedTranscript.status).toBe(200);
+    expect(junayedTranscript.body.record).toMatchObject({
+      studentId: '2412159142',
+      name: 'Md Junayed Uddin',
+      programCode: 'CSE',
+      requiredCredits: 130,
+      creditsCompleted: 96,
+      cgpa: 3.64
+    });
+
+    const ratulTranscript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', 'Bearer student-ratul-session');
+    expect(ratulTranscript.status).toBe(200);
+    expect(ratulTranscript.body.record).toMatchObject({
+      studentId: '2412159042',
+      name: 'Jihanur Rahman Ratul'
+    });
+  });
 });
 
 describe('PUT /api/auth/profile', () => {

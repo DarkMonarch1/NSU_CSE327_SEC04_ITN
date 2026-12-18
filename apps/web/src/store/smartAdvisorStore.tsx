@@ -651,10 +651,14 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   // Keep student identity synced with the active student session.
   useEffect(() => {
     if (session?.role === 'student') {
+      const seededDemoNames: Record<string, string> = {
+        'jihanur.ratul.241@northsouth.edu': 'Jihanur Rahman Ratul',
+        'md.junayed.241@northsouth.edu': 'Md Junayed Uddin'
+      };
       setStudent((prev) => {
         const studentId = session.studentId || prev.id;
         const email = session.email || prev.email;
-        const isSeededDemo = email === 'jihanur.ratul.241@northsouth.edu';
+        const seededDemoName = seededDemoNames[email.trim().toLowerCase()];
         const sameAccount = email === prev.email;
         return {
           ...prev,
@@ -662,8 +666,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           email,
           cartToken: `NSU-${studentId}`,
           // Placeholder until the transcript returns the saved display name.
-          name: isSeededDemo
-            ? 'Jihanur Rahman Ratul'
+          name: seededDemoName
+            ? seededDemoName
             : sameAccount
             ? prev.name
             : 'NSU Student'

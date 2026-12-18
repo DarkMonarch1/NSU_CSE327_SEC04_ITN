@@ -3,44 +3,56 @@
  * Server-side paginated catalog with department filters, search, and enrollment
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, FlatList, RefreshControl, Platform, Alert, TouchableOpacity, ScrollView } from 'react-native';
-import { useAuth } from '@/hooks/useAuth';
-import { catalogApi, studentApi, resolveNsuCredits, formatTimeRange, getDepartmentDisplayName } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Screen,
+  View,
+  Text,
+  TextInput,
+  FlatList,
+  RefreshControl,
+  Alert,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+} from 'react-native';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  catalogApi,
+  studentApi,
+  resolveNsuCredits,
+  formatTimeRange,
+  getDepartmentDisplayName,
+} from '@/lib/api';
+import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
+  ScreenWithoutScroll,
   Card,
-  Input,
   Button,
   Badge,
-  Divider,
-  SectionHeader,
   LoadingSpinner,
   EmptyState,
-  ListItem,
   AlertBanner,
   Modal,
-  Select,
+  Input,
 } from '@/components/UI';
 import {
   Search,
   Filter,
-  ChevronDown,
-  ChevronUp,
   BookOpen,
   Users,
   MapPin,
   Clock,
   AlertTriangle,
   CheckCircle2,
-  Plus,
-  Loader2,
   X,
 } from 'lucide-react-native';
-import { DEPARTMENT_FILTERS } from '@/constants/api';
+import { CURRENT_TERM, DEPARTMENT_FILTERS } from '@/constants/api';
 import { EnrichedSection, SeatRequest } from '@/types/api';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 const QUICK_SEAT_REASONS = [
   'Graduating senior - final core requirement',
@@ -52,7 +64,7 @@ const QUICK_SEAT_REASONS = [
 export default function CatalogScreen() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
-  
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('All');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -63,7 +75,7 @@ export default function CatalogScreen() {
   const [requestTarget, setRequestTarget] = useState<EnrichedSection | null>(null);
   const [requestReason, setRequestReason] = useState('');
   const [requestError, setRequestError] = useState<string | null>(null);
-  
+
   // Debounce search
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -72,33 +84,46 @@ export default function CatalogScreen() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Fetch sections with pagination
+  // Fetch sections with server-side pagination
   const {
     data: sectionsData,
     isLoading,
+    isRefetching,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
     refetch,
     error,
-  } = useQuery({
+  } = useInfiniteQuery({
     queryKey: ['sections', CURRENT_TERM, selectedDepartment, debouncedSearch],
-    queryFn: async () => {
-      const response = await catalogApi.getSections({
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      catalogApi.getSections({
         term: CURRENT_TERM,
         department: selectedDepartment !== 'All' ? selectedDepartment : undefined,
         search: debouncedSearch || undefined,
-        page: 1,
+        page: pageParam,
         limit: 25,
         includeArchived: selectedDepartment === 'Archived ITN',
-      });
-      return response;
-    },
-    staleTime: 1000 * 60 * 2, // 2 minutes
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+    staleTime: 1000 * 60 * 2,
   });
+
+  const sections = useMemo(
+    () => sectionsData?.pages.flatMap((page) => page.items) ?? [],
+    [sectionsData]
+  );
+  const totalSections = sectionsData?.pages[0]?.total ?? 0;
+  const isStudent = session?.role === 'student';
 
   const seatRequestsQuery = useQuery({
     queryKey: ['studentSeatRequests'],
     queryFn: studentApi.listMySeatRequests,
-    enabled: session?.role === 'student',
+    enabled: isStudent,
     staleTime: 1000 * 15,
+    refetchInterval: 15000,
   });
 
   const createSeatRequestMutation = useMutation({
@@ -121,8 +146,12 @@ export default function CatalogScreen() {
     },
   });
 
-  const seatRequestFor = (sectionId: string): SeatRequest | undefined =>
-    (seatRequestsQuery.data?.requests ?? []).find((req) => req.sectionId === sectionId);
+  const seatRequestFor = (sectionId: string): SeatRequest | undefined => {
+    const matches = (seatRequestsQuery.data?.requests ?? [])
+      .filter((req) => req.sectionId === sectionId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return matches.find((req) => req.status === 'pending') ?? matches[0];
+  };
 
   const openSeatRequestModal = (section: EnrichedSection) => {
     setRequestTarget(section);
@@ -142,64 +171,73 @@ export default function CatalogScreen() {
 
   const handleRefresh = () => {
     refetch();
-    if (session?.role === 'student') seatRequestsQuery.refetch();
+    if (isStudent) seatRequestsQuery.refetch();
   };
 
   const handleStageSection = async (section: EnrichedSection) => {
-    const newStaging = new Set(stagingSections);
-    newStaging.add(section.id);
-    setStagingSections(newStaging);
-    
+    if (!isStudent || !session?.studentId) {
+      Alert.alert(
+        'Student Account Required',
+        'Please sign in with a student account to enroll in sections.'
+      );
+      return;
+    }
+
+    setStagingSections((prev) => {
+      const next = new Set(prev);
+      next.add(section.id);
+      return next;
+    });
+
     try {
-      await studentApi.register([section]);
-      Alert.alert('Success', 'Section enrolled successfully!');
-      newStaging.delete(section.id);
-      setStagingSections(newStaging);
+      const receipt = await studentApi.register({
+        studentId: session.studentId,
+        termCode: CURRENT_TERM,
+        sectionIds: [section.id],
+      });
+      Alert.alert(
+        'Enrolled Successfully',
+        `${section.courseCode} (Sec ${section.sectionNo})\nReceipt: ${receipt.transactionId}`
+      );
       queryClient.invalidateQueries({ queryKey: ['sections'] });
-    } catch (error: any) {
-      newStaging.delete(section.id);
-      setStagingSections(newStaging);
-      Alert.alert('Error', error.message ?? 'Failed to enroll. Please try again.');
+    } catch (err: any) {
+      Alert.alert('Enrollment Failed', err?.message ?? 'Failed to enroll. Please try again.');
+    } finally {
+      setStagingSections((prev) => {
+        const next = new Set(prev);
+        next.delete(section.id);
+        return next;
+      });
     }
   };
 
-  const renderSection = ({ item }: { item: EnrichedSection }) => (
-    <SectionCard
-      section={item}
-      isStaging={stagingSections.has(item.id)}
-      onPress={() => handleStageSection(item)}
-      seatRequest={seatRequestFor(item.id)}
-      onRequestSeat={() => openSeatRequestModal(item)}
-    />
-  );
-
-  if (isLoading) {
-    return (
-      <Screen style={{ flex: 1, justifyContent: 'center' }}>
-        <LoadingSpinner />
-      </Screen>
-    );
-  }
-
   return (
-    <Screen>
+    <ScreenWithoutScroll style={styles.screenContainer}>
       {/* Header with Search */}
       <View style={styles.header}>
         <View style={styles.searchContainer}>
-          <Search size={20} color={Colors.textMuted} style={styles.searchIcon} />
-          <Input
+          <Search size={18} color={Colors.textMuted} style={styles.searchIcon} />
+          <TextInput
             placeholder="Search courses, sections, faculty..."
+            placeholderTextColor={Colors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
             style={styles.searchInput}
             autoCapitalize="none"
+            autoCorrect={false}
           />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
+              <X size={18} color={Colors.textMuted} />
+            </TouchableOpacity>
+          )}
         </View>
         <TouchableOpacity
           style={styles.filterButton}
           onPress={() => setShowFilters(true)}
+          accessibilityLabel="Department Filters"
         >
-          <Filter size={24} color={Colors.textPrimary} />
+          <Filter size={22} color={Colors.textPrimary} />
         </TouchableOpacity>
       </View>
 
@@ -219,12 +257,14 @@ export default function CatalogScreen() {
             ]}
             onPress={() => setSelectedDepartment(dept)}
           >
-            <Text style={[
-              Typography.captionBold,
-              selectedDepartment === dept
-                ? styles.filterPillTextActive
-                : styles.filterPillText,
-            ]}>
+            <Text
+              style={[
+                Typography.captionBold,
+                selectedDepartment === dept
+                  ? styles.filterPillTextActive
+                  : styles.filterPillText,
+              ]}
+            >
               {dept}
             </Text>
           </TouchableOpacity>
@@ -234,34 +274,79 @@ export default function CatalogScreen() {
       {/* Results Count */}
       <View style={styles.resultsInfo}>
         <Text style={styles.resultsText}>
-          {sectionsData?.total ?? 0} section{sectionsData?.total !== 1 ? 's' : ''} found
+          {totalSections} section{totalSections !== 1 ? 's' : ''} found
         </Text>
       </View>
 
-      {/* Sections List */}
-      <FlatList
-        data={sectionsData?.items ?? []}
-        renderItem={renderSection}
-        keyExtractor={(item) => item.id}
-        ListEmptyComponent={
-          <EmptyState
-            title="No Sections Found"
-            subtitle={debouncedSearch
-              ? `No sections match "${debouncedSearch}" in ${selectedDepartment}`
-              : `No sections available in ${selectedDepartment}`}
-            icon={<BookOpen size={48} color={Colors.textMuted} />}
-          />
-        }
-        refreshControl={
-          <RefreshControl
-            refreshing={isLoading}
-            onRefresh={handleRefresh}
-            colors={[Colors.nsuTeal]}
-          />
-        }
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      />
+      {error && (
+        <AlertBanner
+          message={error instanceof Error ? error.message : 'Failed to load sections'}
+          variant="error"
+          style={{ marginHorizontal: Spacing.md }}
+        />
+      )}
+
+      {isLoading ? (
+        <LoadingSpinner style={{ flex: 1 }} />
+      ) : (
+        <FlatList
+          data={sections}
+          renderItem={({ item }) => (
+            <SectionCard
+              section={item}
+              canEnroll={isStudent}
+              isStaging={stagingSections.has(item.id)}
+              onPress={() => handleStageSection(item)}
+              seatRequest={seatRequestFor(item.id)}
+              onRequestSeat={() => openSeatRequestModal(item)}
+            />
+          )}
+          keyExtractor={(item) => item.id}
+          ListEmptyComponent={
+            <EmptyState
+              title="No Sections Found"
+              subtitle={
+                debouncedSearch
+                  ? `No sections match "${debouncedSearch}" in ${selectedDepartment}`
+                  : `No sections available in ${selectedDepartment}`
+              }
+              icon={<BookOpen size={48} color={Colors.textMuted} />}
+            />
+          }
+          ListFooterComponent={
+            hasNextPage ? (
+              <View style={styles.loadMoreContainer}>
+                {isFetchingNextPage ? (
+                  <ActivityIndicator size="small" color={Colors.nsuTeal} />
+                ) : (
+                  <Button
+                    title="Load More"
+                    variant="outline"
+                    size="sm"
+                    onPress={() => fetchNextPage()}
+                    style={styles.loadMoreButton}
+                  />
+                )}
+              </View>
+            ) : null
+          }
+          onEndReached={() => {
+            if (hasNextPage && !isFetchingNextPage) {
+              fetchNextPage();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          refreshControl={
+            <RefreshControl
+              refreshing={(isRefetching && !isFetchingNextPage) || seatRequestsQuery.isFetching}
+              onRefresh={handleRefresh}
+              colors={[Colors.nsuTeal]}
+            />
+          }
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+        />
+      )}
 
       {/* Seat Request Modal (full section -> ITN approval -> auto-enroll) */}
       <Modal
@@ -278,7 +363,7 @@ export default function CatalogScreen() {
                 {requestTarget.courseCode} Sec {requestTarget.sectionNo}
               </Text>
               <Text style={styles.seatRequestStatus}>
-                Full: {requestTarget.enrolled}/{requestTarget.capacity} &bull; Room max{' '}
+                Full: {requestTarget.enrolled}/{requestTarget.capacity} • Room max{' '}
                 {requestTarget.maxRoomCapacity ?? 55}
               </Text>
             </View>
@@ -310,9 +395,7 @@ export default function CatalogScreen() {
               ))}
             </View>
 
-            {requestError && (
-              <Text style={styles.seatRequestError}>{requestError}</Text>
-            )}
+            {requestError && <Text style={styles.seatRequestError}>{requestError}</Text>}
 
             <View style={styles.seatRequestButtons}>
               <Button
@@ -341,10 +424,9 @@ export default function CatalogScreen() {
       <Modal
         visible={showFilters}
         onClose={() => setShowFilters(false)}
-        title="Filters"
+        title="Department Filter"
       >
-        <View style={styles.modalContent}>
-          <Text style={styles.modalSectionTitle}>Department</Text>
+        <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
           {DEPARTMENT_FILTERS.map((dept) => (
             <TouchableOpacity
               key={dept}
@@ -357,10 +439,12 @@ export default function CatalogScreen() {
                 setShowFilters(false);
               }}
             >
-              <Text style={[
-                Typography.body,
-                selectedDepartment === dept ? styles.modalOptionTextActive : styles.modalOptionText,
-              ]}>
+              <Text
+                style={[
+                  Typography.body,
+                  selectedDepartment === dept ? styles.modalOptionTextActive : styles.modalOptionText,
+                ]}
+              >
                 {dept}
               </Text>
               {selectedDepartment === dept && (
@@ -368,23 +452,23 @@ export default function CatalogScreen() {
               )}
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
       </Modal>
-    </Screen>
+    </ScreenWithoutScroll>
   );
 }
-
-const CURRENT_TERM = '271';
 
 // Section Card Component
 function SectionCard({
   section,
+  canEnroll,
   isStaging,
   onPress,
   seatRequest,
   onRequestSeat,
 }: {
   section: EnrichedSection;
+  canEnroll: boolean;
   isStaging: boolean;
   onPress: () => void;
   seatRequest?: SeatRequest;
@@ -395,10 +479,12 @@ function SectionCard({
   const isFull = availableSeats <= 0;
   const meeting = section.meetings?.[0];
   const department = getDepartmentDisplayName(section.department ?? '');
-  const missingPrereqs = section.prerequisiteCodes?.length ? 'Prerequisites required' : null;
+  const missingPrereqs = section.prerequisiteCodes?.length
+    ? `Prereq: ${section.prerequisiteCodes.join(', ')}`
+    : null;
 
   return (
-    <Card style={styles.sectionCard} onPress={isStaging || isFull ? undefined : onPress}>
+    <Card style={styles.sectionCard}>
       {/* Header */}
       <View style={styles.sectionHeader}>
         <View style={styles.sectionCodeContainer}>
@@ -436,10 +522,12 @@ function SectionCard({
           <Users size={14} color={Colors.textMuted} />
           <Text style={styles.detailText}>{section.instructor ?? 'TBA'}</Text>
         </View>
-        <View style={styles.detailRow}>
-          <BookOpen size={14} color={Colors.textMuted} />
-          <Text style={styles.detailText}>{department}</Text>
-        </View>
+        {department.length > 0 && (
+          <View style={styles.detailRow}>
+            <BookOpen size={14} color={Colors.textMuted} />
+            <Text style={styles.detailText}>{department}</Text>
+          </View>
+        )}
         {missingPrereqs && (
           <View style={styles.detailRow}>
             <AlertTriangle size={14} color={Colors.warning} />
@@ -449,70 +537,72 @@ function SectionCard({
       </View>
 
       {/* Action Button */}
-      <View style={styles.sectionAction}>
-        {isStaging ? (
-          <Button
-            title="Enrolling..."
-            variant="secondary"
-            disabled
-            loading
-            size="sm"
-            style={{ width: '100%' }}
-          />
-        ) : isFull ? (
-          <View style={styles.fullActionContainer}>
-            {seatRequest?.status === 'pending' ? (
-              <Button
-                title="Pending ITN Approval"
-                variant="outline"
-                disabled
-                size="sm"
-                style={{ width: '100%' }}
-              />
-            ) : seatRequest?.status === 'approved' ? (
-              <Button
-                title="Seat Approved & Enrolled"
-                variant="secondary"
-                disabled
-                size="sm"
-                style={{ width: '100%' }}
-              />
-            ) : (
-              <Button
-                title="Request Seat (ITN Approval)"
-                variant="danger"
-                size="sm"
-                disabled={section.isArchived}
-                onPress={onRequestSeat}
-                style={{ width: '100%' }}
-              />
-            )}
-            {seatRequest?.status === 'rejected' && (
-              <Text style={styles.seatRequestRejected}>
-                Previous seat request rejected by ITN
-              </Text>
-            )}
-          </View>
-        ) : (
-          <Button
-            title="Enroll"
-            variant="primary"
-            size="sm"
-            onPress={onPress}
-            style={{ width: '100%' }}
-          />
-        )}
-      </View>
+      {canEnroll && (
+        <View style={styles.sectionAction}>
+          {isStaging ? (
+            <Button
+              title="Enrolling..."
+              variant="secondary"
+              disabled
+              loading
+              size="sm"
+            />
+          ) : isFull ? (
+            <View style={styles.fullActionContainer}>
+              {seatRequest?.status === 'pending' ? (
+                <Button
+                  title="Pending ITN Approval"
+                  variant="outline"
+                  disabled
+                  size="sm"
+                />
+              ) : seatRequest?.status === 'approved' ? (
+                <Button
+                  title="Seat Approved & Enrolled"
+                  variant="secondary"
+                  disabled
+                  size="sm"
+                />
+              ) : (
+                <Button
+                  title="Request Seat (ITN Approval)"
+                  variant="danger"
+                  size="sm"
+                  disabled={section.isArchived}
+                  onPress={onRequestSeat}
+                />
+              )}
+              {seatRequest?.status === 'rejected' && (
+                <Text style={styles.seatRequestRejected}>
+                  Previous seat request rejected by ITN
+                </Text>
+              )}
+            </View>
+          ) : (
+            <Button
+              title="Enroll"
+              variant="primary"
+              size="sm"
+              onPress={onPress}
+            />
+          )}
+        </View>
+      )}
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
+  screenContainer: {
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   searchContainer: {
     flex: 1,
@@ -523,24 +613,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
+    height: 44,
   },
   searchIcon: {
     marginRight: Spacing.sm,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: Spacing.sm,
     ...Typography.body,
+    color: Colors.textPrimary,
+    paddingVertical: 0,
   },
   filterButton: {
-    padding: Spacing.sm,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: Colors.border,
   },
   filterPillsScroll: {
-    marginBottom: Spacing.md,
+    flexGrow: 0,
+    marginBottom: Spacing.sm,
   },
   filterPillsContainer: {
     paddingHorizontal: Spacing.md,
@@ -582,10 +678,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   loadMoreButton: {
+    width: 'auto',
     minWidth: 160,
   },
   sectionCard: {
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -692,15 +789,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
   },
-  modalContent: {
-    gap: Spacing.xs,
-  },
-  modalSectionTitle: {
-    ...Typography.captionBold,
-    color: Colors.textSecondary,
-    marginBottom: Spacing.sm,
-    marginTop: Spacing.md,
-  },
   modalOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -720,5 +808,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-
-import { StyleSheet } from 'react-native';

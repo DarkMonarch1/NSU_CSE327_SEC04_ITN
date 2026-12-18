@@ -1,36 +1,49 @@
 /**
- * Tab navigation layout
+ * Tab navigation layout using Expo Router file-based Tabs
  */
 
 import React from 'react';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native';
+import { Tabs, Redirect, useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
-import { Colors, Typography } from '@/components/UI';
-import { GraduationCap, CalendarDays, FileCheck2, Users, Settings, BookOpen, AlertTriangle, ShieldCheck } from 'lucide-react-native';
-import CatalogScreen from '@/app/(tabs)/catalog';
-import ScheduleScreen from '@/app/(tabs)/schedule';
-import TranscriptScreen from '@/app/(tabs)/transcript';
-import FacultyScreen from '@/app/(tabs)/faculty';
-import AdminScreen from '@/app/(tabs)/admin';
+import { Colors, LoadingSpinner, Spacing } from '@/components/UI';
+import {
+  BookOpen,
+  CalendarDays,
+  FileCheck2,
+  Users,
+  ShieldCheck,
+  LogOut,
+} from 'lucide-react-native';
 
-const Tab = createBottomTabNavigator();
+function SignOutButton() {
+  const { logout } = useAuth();
+  const router = useRouter();
 
-const TAB_ICONS = {
-  catalog: BookOpen,
-  schedule: CalendarDays,
-  transcript: FileCheck2,
-  faculty: Users,
-  admin: ShieldCheck,
-};
+  const handleSignOut = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          router.replace('/login');
+        },
+      },
+    ]);
+  };
 
-function TabBarIcon({ focused, name }: { focused: boolean; name: keyof typeof TAB_ICONS }) {
-  const Icon = TAB_ICONS[name];
   return (
-    <Icon
-      size={24}
-      color={focused ? Colors.nsuTeal : Colors.textMuted}
-      strokeWidth={focused ? 2.5 : 2}
-    />
+    <TouchableOpacity
+      onPress={handleSignOut}
+      style={styles.signOutButton}
+      activeOpacity={0.75}
+      accessibilityLabel="Sign Out"
+    >
+      <LogOut size={16} color={Colors.white} />
+      <Text style={styles.signOutText}>Sign Out</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -39,15 +52,25 @@ export default function TabsLayout() {
   const role = session?.role;
 
   if (!isReady) {
-    return null;
+    return (
+      <View style={styles.loadingContainer}>
+        <LoadingSpinner />
+      </View>
+    );
+  }
+
+  if (!session) {
+    return <Redirect href="/login" />;
   }
 
   return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        tabBarIcon: ({ focused }) => (
-          <TabBarIcon focused={focused} name={route.name as keyof typeof TAB_ICONS} />
-        ),
+    <Tabs
+      screenOptions={{
+        headerShown: true,
+        headerStyle: { backgroundColor: Colors.nsuNavy },
+        headerTintColor: Colors.white,
+        headerTitleStyle: { fontWeight: '700' },
+        headerRight: () => <SignOutButton />,
         tabBarActiveTintColor: Colors.nsuTeal,
         tabBarInactiveTintColor: Colors.textMuted,
         tabBarLabelStyle: {
@@ -59,41 +82,82 @@ export default function TabsLayout() {
           backgroundColor: Colors.white,
           borderTopWidth: 1,
           borderTopColor: Colors.border,
-          paddingBottom: 8,
+          paddingBottom: 6,
           height: 60,
         },
-        headerShown: false,
-      })}
+      }}
     >
-      <Tab.Screen
+      <Tabs.Screen
         name="catalog"
-        component={CatalogScreen}
-        options={{ title: 'Course Radar' }}
+        options={{
+          title: 'Course Radar',
+          tabBarIcon: ({ color, focused }) => (
+            <BookOpen size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
+        }}
       />
-      <Tab.Screen
+      <Tabs.Screen
         name="schedule"
-        component={ScheduleScreen}
-        options={{ title: 'Auto-Advisor' }}
+        options={{
+          title: 'Auto-Advisor',
+          tabBarIcon: ({ color, focused }) => (
+            <CalendarDays size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
+        }}
       />
-      <Tab.Screen
+      <Tabs.Screen
         name="transcript"
-        component={TranscriptScreen}
-        options={{ title: 'Transcript' }}
+        options={{
+          title: 'Transcript',
+          tabBarIcon: ({ color, focused }) => (
+            <FileCheck2 size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
+        }}
       />
-      {role === 'faculty' && (
-        <Tab.Screen
-          name="faculty"
-          component={FacultyScreen}
-          options={{ title: 'My Sections' }}
-        />
-      )}
-      {role === 'admin' && (
-        <Tab.Screen
-          name="admin"
-          component={AdminScreen}
-          options={{ title: 'Admin' }}
-        />
-      )}
-    </Tab.Navigator>
+      <Tabs.Screen
+        name="faculty"
+        options={{
+          title: 'My Sections',
+          href: role === 'faculty' ? undefined : null,
+          tabBarIcon: ({ color, focused }) => (
+            <Users size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="admin"
+        options={{
+          title: 'Admin',
+          href: role === 'admin' ? undefined : null,
+          tabBarIcon: ({ color, focused }) => (
+            <ShieldCheck size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+          ),
+        }}
+      />
+    </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: Colors.background,
+  },
+  signOutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    marginRight: Spacing.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  signOutText: {
+    color: Colors.white,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+});

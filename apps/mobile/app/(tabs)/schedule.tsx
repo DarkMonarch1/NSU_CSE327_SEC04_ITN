@@ -3,12 +3,25 @@
  * Configure preferences, compare plans, auto-execute registration
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { View, Text, FlatList, ScrollView, Alert, Platform } from 'react-native';
-import { useAuth } from '@/hooks/useAuth';
-import { studentApi, formatTimeRange, resolveNsuCredits, calculateEarnedCredits } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
+import React, { useState, useEffect } from 'react';
 import {
+  View,
+  Text,
+  ScrollView,
+  Alert,
+  Platform,
+  StyleSheet,
+  KeyboardAvoidingView,
+  TouchableOpacity,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/hooks/useAuth';
+import { studentApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
+import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
   Screen,
   Card,
   Button,
@@ -21,48 +34,50 @@ import {
   Modal,
   Input,
   Select,
-  Header,
 } from '@/components/UI';
 import {
   CalendarDays,
   Clock,
   Zap,
   Sparkles,
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
-  Loader2,
-  ChevronDown,
-  ChevronUp,
   X,
   Settings,
   ShieldCheck,
   ChevronRight,
+  SlidersHorizontal,
 } from 'lucide-react-native';
-import { PREFERRED_DAYS_OPTIONS, TIME_WINDOWS, GRADE_OPTIONS } from '@/constants/api';
-import { AutoAdvisorPreferences, GeneratedPlan, EnrichedSection } from '@/types/api';
+import { CURRENT_TERM, PREFERRED_DAYS_OPTIONS, TIME_WINDOWS } from '@/constants/api';
+import {
+  ApiCourse,
+  AutoAdvisorPreferences,
+  GeneratedPlan,
+  EnrichedSection,
+  PreferredDaysOption,
+  TimeWindowOption,
+} from '@/types/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 export default function ScheduleScreen() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
-  
+
   const [preferences, setPreferences] = useState<AutoAdvisorPreferences>({
-    preferredTimeWindow: '08:00-17:50',
-    preferredDays: 'ST',
-    preferredFaculty: '',
-    targetCredits: 12,
-    maxCourses: 5,
+    timeWindow: 'Any',
+    preferredDays: 'Any',
+    preferredFacultyInitials: [],
+    targetCredits: 15,
+    weightPrereq: 40,
+    weightGaps: 30,
+    weightPreference: 30,
   });
-  
+
   const [activePlan, setActivePlan] = useState<'milestone-first' | 'minimize-gaps'>('milestone-first');
   const [showPreferences, setShowPreferences] = useState(false);
-  const [showPlanComparison, setShowPlanComparison] = useState(false);
   const [executedSections, setExecutedSections] = useState<EnrichedSection[] | null>(null);
   const [executeError, setExecuteError] = useState<string | null>(null);
-  
+
+  const isStudent = session?.role === 'student';
+
   // Fetch auto-advice
   const {
     data: adviseData,
@@ -70,19 +85,31 @@ export default function ScheduleScreen() {
     refetch: refetchAdvise,
     error: adviseError,
   } = useQuery({
-    queryKey: ['autoAdvise', preferences],
+    queryKey: ['autoAdvise', session?.studentId, preferences],
     queryFn: () => studentApi.getAutoAdvise(preferences),
-    enabled: session?.role === 'student',
+    enabled: isStudent,
     staleTime: 1000 * 60 * 5,
   });
 
   // Execute registration mutation
   const executeMutation = useMutation({
-    mutationFn: (sections: EnrichedSection[]) => studentApi.register(sections),
-    onSuccess: (receipt: { sections: EnrichedSection[]; totalCredits: number }) => {
+    mutationFn: (sections: EnrichedSection[]) => {
+      if (!session?.studentId) {
+        throw new Error('Student ID is required to register.');
+      }
+      return studentApi.register({
+        studentId: session.studentId,
+        termCode: CURRENT_TERM,
+        sectionIds: sections.map((s) => s.id),
+      });
+    },
+    onSuccess: (receipt) => {
       setExecutedSections(receipt.sections);
       setExecuteError(null);
-      Alert.alert('Registration Successful', `Enrolled in ${receipt.sections.length} sections (${receipt.totalCredits} credits)`);
+      Alert.alert(
+        'Registration Successful',
+        `${receipt.transactionId}\nEnrolled in ${receipt.sections.length} section(s) (${receipt.totalCredits} credits)`
+      );
       queryClient.invalidateQueries({ queryKey: ['sections'] });
     },
     onError: (error: any) => {
@@ -90,22 +117,28 @@ export default function ScheduleScreen() {
     },
   });
 
-  const milestonePlan = adviseData?.plans.find((p: GeneratedPlan) => p.algorithm === 'milestone-first');
-  const minimizeGapsPlan = adviseData?.plans.find((p: GeneratedPlan) => p.algorithm === 'minimize-gaps');
-  
+  if (!isStudent) {
+    return (
+      <Screen>
+        <EmptyState
+          title="Student Advising Only"
+          subtitle="Auto-Advisor generates personalized schedules when signed in with a student account."
+          icon={<Sparkles size={48} color={Colors.textMuted} />}
+        />
+      </Screen>
+    );
+  }
+
+  const milestonePlan = adviseData?.plans.find((p) => p.algorithm === 'milestone-first');
+  const minimizeGapsPlan = adviseData?.plans.find((p) => p.algorithm === 'minimize-gaps');
+
   const selectedPlan = activePlan === 'milestone-first' ? milestonePlan : minimizeGapsPlan;
   const otherPlan = activePlan === 'milestone-first' ? minimizeGapsPlan : milestonePlan;
 
   const handleAutoExecute = () => {
-    if (!selectedPlan) return;
+    if (!selectedPlan || selectedPlan.sections.length === 0) return;
     executeMutation.mutate(selectedPlan.sections);
   };
-
-  const handlePreferenceChange = <K extends keyof AutoAdvisorPreferences>(key: K, value: AutoAdvisorPreferences[K]) => {
-    setPreferences(prev => ({ ...prev, [key]: value }));
-  };
-
-  const totalCredits = session?.role === 'student' ? calculateEarnedCredits([]) : 0;
 
   if (isAdvising && !adviseData) {
     return (
@@ -115,13 +148,15 @@ export default function ScheduleScreen() {
     );
   }
 
+  const facultyLabel = preferences.preferredFacultyInitials.join(', ');
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={{ flex: 1, backgroundColor: Colors.background }}
       keyboardVerticalOffset={0}
     >
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['left', 'right']}>
         <ScrollView
           contentContainerStyle={{
             paddingHorizontal: Spacing.md,
@@ -131,40 +166,46 @@ export default function ScheduleScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <Header title="Auto-Advisor" rightAction={
-              <TouchableOpacity onPress={() => setShowPreferences(true)}>
-                <Settings size={24} color={Colors.textPrimary} />
-              </TouchableOpacity>
-            } />
-          </View>
-
           {/* Preferences Summary */}
           <Card style={styles.preferencesCard}>
+            <SectionHeader
+              title="Advising Preferences"
+              subtitle="Tune time, days, faculty, and credit cap"
+              action={
+                <TouchableOpacity
+                  onPress={() => setShowPreferences(true)}
+                  style={styles.settingsButton}
+                  accessibilityLabel="Edit Advisor Preferences"
+                >
+                  <Settings size={20} color={Colors.nsuNavy} />
+                </TouchableOpacity>
+              }
+            />
             <View style={styles.prefRow}>
-              {/* @ts-ignore - string type inference issue with getTimeWindowLabel */}
-              <PreferenceChip icon={Clock} label="Time" value={getTimeWindowLabel(preferences.preferredTimeWindow) ?? '08:00-17:50'} />
-              {/* @ts-ignore - string type inference issue with getDaysLabel */}
-              <PreferenceChip icon={CalendarDays} label="Days" value={getDaysLabel(preferences.preferredDays) ?? 'ST'} />
+              <PreferenceChip icon={Clock} label="Time" value={getTimeWindowLabel(preferences.timeWindow)} />
+              <PreferenceChip icon={CalendarDays} label="Days" value={getDaysLabel(preferences.preferredDays)} />
             </View>
             <View style={styles.prefRow}>
               <PreferenceChip icon={Zap} label="Target" value={`${preferences.targetCredits} Cr`} />
-              {preferences.preferredFaculty && (
-                <PreferenceChip icon={ShieldCheck} label="Faculty" value={preferences.preferredFaculty ?? ''} />
+              {facultyLabel.length > 0 && (
+                <PreferenceChip icon={ShieldCheck} label="Faculty" value={facultyLabel} />
               )}
             </View>
             <TouchableOpacity
               style={styles.editPreferencesButton}
               onPress={() => setShowPreferences(true)}
             >
+              <SlidersHorizontal size={16} color={Colors.nsuTeal} />
               <Text style={styles.editPreferencesText}>Edit Preferences</Text>
-              <ChevronDown size={16} color={Colors.nsuTeal} />
             </TouchableOpacity>
           </Card>
 
           {adviseError && (
-            <AlertBanner message={adviseError instanceof Error ? adviseError.message : 'An error occurred'} variant="error" style={{ marginTop: Spacing.md }} />
+            <AlertBanner
+              message={adviseError instanceof Error ? adviseError.message : 'Failed to generate plans'}
+              variant="error"
+              style={{ marginBottom: Spacing.md }}
+            />
           )}
 
           {/* Plan Comparison Toggle */}
@@ -173,13 +214,13 @@ export default function ScheduleScreen() {
               <View style={styles.planTabs}>
                 <PlanTab
                   title="Plan A: Milestone First"
-                  subtitle={`${milestonePlan.sections.length} courses • ${milestonePlan.totalCredits} Cr • ${milestonePlan.coursesUnlocked} unlocks`}
+                  subtitle={`${milestonePlan.sections.length} courses • ${milestonePlan.totalCredits} Cr • ${milestonePlan.coursesUnlocked.length} unlocks`}
                   active={activePlan === 'milestone-first'}
                   onPress={() => setActivePlan('milestone-first')}
                 />
                 <PlanTab
                   title="Plan B: Minimize Gaps"
-                  subtitle={`${minimizeGapsPlan.sections.length} courses • ${minimizeGapsPlan.totalCredits} Cr • ${minimizeGapsPlan.coursesUnlocked} unlocks`}
+                  subtitle={`${minimizeGapsPlan.sections.length} courses • ${minimizeGapsPlan.totalCredits} Cr • ${minimizeGapsPlan.totalIdleGapMinutes}m gap`}
                   active={activePlan === 'minimize-gaps'}
                   onPress={() => setActivePlan('minimize-gaps')}
                 />
@@ -204,10 +245,10 @@ export default function ScheduleScreen() {
                     Typography.captionBold,
                     activePlan === 'milestone-first' ? styles.otherPlanLabelB : styles.otherPlanLabelA,
                   ]}>
-                    {activePlan === 'milestone-first' ? 'Plan B' : 'Plan A'}
+                    Switch to {activePlan === 'milestone-first' ? 'Plan B: Minimize Gaps' : 'Plan A: Milestone First'}
                   </Text>
                   <Text style={styles.otherPlanSubtitle}>
-                    {otherPlan.sections.length} courses • {otherPlan.totalCredits} Cr • {otherPlan.coursesUnlocked} unlocks
+                    {otherPlan.sections.length} courses • {otherPlan.totalCredits} Cr • {otherPlan.coursesUnlocked.length} unlocks • {otherPlan.totalIdleGapMinutes}m gap
                   </Text>
                 </View>
                 <ChevronRight size={20} color={Colors.textMuted} />
@@ -216,7 +257,7 @@ export default function ScheduleScreen() {
           )}
 
           {/* Execute Button */}
-          {selectedPlan && !executedSections && (
+          {selectedPlan && selectedPlan.sections.length > 0 && !executedSections && (
             <View style={styles.executeSection}>
               <Button
                 title="Auto-Execute Advising"
@@ -225,7 +266,7 @@ export default function ScheduleScreen() {
                 onPress={handleAutoExecute}
                 loading={executeMutation.isPending}
                 leftIcon={<ShieldCheck size={20} color={Colors.white} />}
-                style={{ marginTop: Spacing.md }}
+                style={{ marginTop: Spacing.sm }}
               />
               {executeError && (
                 <AlertBanner message={executeError} variant="error" style={{ marginTop: Spacing.md }} />
@@ -250,6 +291,17 @@ export default function ScheduleScreen() {
             />
           )}
         </ScrollView>
+
+        <PreferencesModal
+          visible={showPreferences}
+          onClose={() => setShowPreferences(false)}
+          preferences={preferences}
+          onApply={(next) => {
+            setPreferences(next);
+            setExecutedSections(null);
+            setShowPreferences(false);
+          }}
+        />
       </SafeAreaView>
     </KeyboardAvoidingView>
   );
@@ -257,19 +309,37 @@ export default function ScheduleScreen() {
 
 // Helper Components
 
-function PreferenceChip({ icon: Icon, label, value }: { icon: React.ComponentType<any>; label: string; value: string }) {
+function PreferenceChip({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: React.ComponentType<any>;
+  label: string;
+  value: string;
+}) {
   return (
     <View style={styles.prefChip}>
       <Icon size={14} color={Colors.nsuTeal} />
       <View style={styles.prefChipText}>
         <Text style={styles.prefChipLabel}>{label}</Text>
-        <Text style={styles.prefChipValue}>{value}</Text>
+        <Text style={styles.prefChipValue} numberOfLines={1}>{value}</Text>
       </View>
     </View>
   );
 }
 
-function PlanTab({ title, subtitle, active, onPress }: { title: string; subtitle: string; active: boolean; onPress: () => void }) {
+function PlanTab({
+  title,
+  subtitle,
+  active,
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  active: boolean;
+  onPress: () => void;
+}) {
   return (
     <TouchableOpacity
       style={[
@@ -297,7 +367,18 @@ function PlanTab({ title, subtitle, active, onPress }: { title: string; subtitle
   );
 }
 
-function PlanDetailCard({ plan, algorithm }: { plan: GeneratedPlan; algorithm: 'milestone-first' | 'minimize-gaps' }) {
+function PlanDetailCard({
+  plan,
+  algorithm,
+}: {
+  plan: GeneratedPlan;
+  algorithm: 'milestone-first' | 'minimize-gaps';
+}) {
+  const courseMap = new Map<string, ApiCourse>();
+  for (const course of plan.courses) {
+    courseMap.set(course.code, course);
+  }
+
   return (
     <Card style={styles.planDetailCard}>
       <View style={styles.planDetailHeader}>
@@ -310,20 +391,41 @@ function PlanDetailCard({ plan, algorithm }: { plan: GeneratedPlan; algorithm: '
         <View style={styles.planDetailStats}>
           <StatItem label="Courses" value={plan.sections.length} />
           <StatItem label="Credits" value={`${plan.totalCredits} Cr`} />
-          <StatItem label="Unlocks" value={plan.coursesUnlocked} />
+          <StatItem label="Unlocks" value={plan.coursesUnlocked.length} />
+          <StatItem label="Gap" value={`${plan.totalIdleGapMinutes}m`} />
           <StatItem label="Score" value={plan.preferenceScore} />
         </View>
       </View>
 
-      <FlatList
-        data={plan.sections}
-        renderItem={({ item }) => (
-          <PlanSectionRow section={item} />
-        )}
-        keyExtractor={item => item.id}
-        ListHeaderComponent={<Divider />}
-        showsVerticalScrollIndicator={false}
-      />
+      <Divider />
+
+      {plan.sections.length === 0 ? (
+        <EmptyState
+          title="No Eligible Sections"
+          subtitle="Try relaxing your time window or days filter, or verify completed courses in Transcript."
+        />
+      ) : (
+        plan.sections.map((section) => (
+          <PlanSectionRow
+            key={section.id}
+            section={section}
+            course={courseMap.get(section.courseCode)}
+          />
+        ))
+      )}
+
+      {plan.coursesUnlocked.length > 0 && (
+        <View style={styles.unlockedContainer}>
+          <Text style={styles.unlockedTitle}>Downstream Courses Unlocked</Text>
+          <View style={styles.unlockedBadges}>
+            {plan.coursesUnlocked.map((code) => (
+              <Badge key={code} variant="info">
+                {code}
+              </Badge>
+            ))}
+          </View>
+        </View>
+      )}
     </Card>
   );
 }
@@ -337,11 +439,17 @@ function StatItem({ label, value }: { label: string; value: number | string }) {
   );
 }
 
-function PlanSectionRow({ section }: { section: EnrichedSection }) {
-  const credits = resolveNsuCredits(section.courseCode, section.credits);
+function PlanSectionRow({
+  section,
+  course,
+}: {
+  section: EnrichedSection;
+  course?: ApiCourse;
+}) {
+  const credits = resolveNsuCredits(section.courseCode, course?.credits ?? section.credits);
   const meeting = section.meetings?.[0];
   const available = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
-  
+
   return (
     <View style={styles.planSectionRow}>
       <View style={styles.planSectionInfo}>
@@ -349,7 +457,7 @@ function PlanSectionRow({ section }: { section: EnrichedSection }) {
           <Text style={styles.planSectionCode}>{section.courseCode}</Text>
           <Text style={styles.planSectionNumber}>Sec {section.sectionNo}</Text>
         </View>
-        <Text style={styles.planSectionTitle}>{section.courseTitle ?? section.courseCode}</Text>
+        <Text style={styles.planSectionTitle}>{course?.title ?? section.courseTitle ?? section.courseCode}</Text>
         <View style={styles.planSectionMeta}>
           {meeting && (
             <Text style={styles.planSectionMetaText}>
@@ -366,7 +474,13 @@ function PlanSectionRow({ section }: { section: EnrichedSection }) {
   );
 }
 
-function ExecutedScheduleView({ sections, onClose }: { sections: EnrichedSection[]; onClose: () => void }) {
+function ExecutedScheduleView({
+  sections,
+  onClose,
+}: {
+  sections: EnrichedSection[];
+  onClose: () => void;
+}) {
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const timeSlots = [
     { label: '08:00-09:30', start: 480, end: 570 },
@@ -378,10 +492,12 @@ function ExecutedScheduleView({ sections, onClose }: { sections: EnrichedSection
   ];
 
   const getSectionForSlot = (day: string, slot: { start: number; end: number }) => {
-    return sections.find(sec =>
-      sec.meetings?.some(m =>
-        m.days.some(d => d.toLowerCase().startsWith(day.toLowerCase().slice(0, 3))) &&
-        m.startMinutes === slot.start && m.endMinutes === slot.end
+    return sections.find((sec) =>
+      sec.meetings?.some(
+        (m) =>
+          m.days.some((d) => d.toLowerCase().startsWith(day.toLowerCase().slice(0, 3))) &&
+          m.startMinutes === slot.start &&
+          m.endMinutes === slot.end
       )
     );
   };
@@ -398,126 +514,195 @@ function ExecutedScheduleView({ sections, onClose }: { sections: EnrichedSection
         </TouchableOpacity>
       </View>
 
-      {/* Schedule Grid */}
-      <View style={styles.scheduleGrid}>
-        {/* Time Column Header */}
-        <View style={styles.scheduleCellHeader}>Time</View>
-        {days.map(day => (
-          <View key={day} style={styles.scheduleCellHeader}>
-            <Text style={styles.scheduleDayHeader}>{day.slice(0, 3)}</Text>
-          </View>
-        ))}
-
-        {timeSlots.map(slot => (
-          <View key={slot.label} style={styles.scheduleRow}>
-            <View style={styles.scheduleTimeCell}>
-              <Text style={styles.scheduleTimeText}>{slot.label}</Text>
+      {/* Horizontally scrollable 7-day grid */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View>
+          <View style={styles.scheduleRow}>
+            <View style={styles.scheduleCellHeader}>
+              <Text style={styles.scheduleDayHeader}>Time</Text>
             </View>
-            {days.map(day => {
-              const section = getSectionForSlot(day, slot);
-              return (
-                <View key={day} style={styles.scheduleCell}>
-                  {section ? (
-                    <View style={styles.scheduleSection}>
-                      <Text style={styles.scheduleSectionCode}>{section.courseCode}</Text>
-                      <Text style={styles.scheduleSectionNumber}>Sec {section.sectionNo}</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.scheduleEmpty} />
-                  )}
-                </View>
-              );
-            })}
+            {days.map((day) => (
+              <View key={day} style={styles.scheduleDayCellHeader}>
+                <Text style={styles.scheduleDayHeader}>{day.slice(0, 3)}</Text>
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
+
+          {timeSlots.map((slot) => (
+            <View key={slot.label} style={styles.scheduleRow}>
+              <View style={styles.scheduleTimeCell}>
+                <Text style={styles.scheduleTimeText}>{slot.label}</Text>
+              </View>
+              {days.map((day) => {
+                const section = getSectionForSlot(day, slot);
+                return (
+                  <View key={day} style={styles.scheduleCell}>
+                    {section ? (
+                      <View style={styles.scheduleSection}>
+                        <Text style={styles.scheduleSectionCode}>{section.courseCode}</Text>
+                        <Text style={styles.scheduleSectionNumber}>Sec {section.sectionNo}</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.scheduleEmpty} />
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
     </Card>
   );
 }
 
 // Preferences Modal
-function PreferencesModal({ visible, onClose, preferences, onChange }: {
+function PreferencesModal({
+  visible,
+  onClose,
+  preferences,
+  onApply,
+}: {
   visible: boolean;
   onClose: () => void;
   preferences: AutoAdvisorPreferences;
-  onChange: <K extends keyof AutoAdvisorPreferences>(key: K, value: AutoAdvisorPreferences[K]) => void;
+  onApply: (next: AutoAdvisorPreferences) => void;
 }) {
-  if (!visible) return null;
+  const [draft, setDraft] = useState<AutoAdvisorPreferences>(preferences);
+  const [facultyText, setFacultyText] = useState(preferences.preferredFacultyInitials.join(', '));
+  const [targetCreditsText, setTargetCreditsText] = useState(String(preferences.targetCredits));
+  const [weightPrereqText, setWeightPrereqText] = useState(String(preferences.weightPrereq));
+  const [weightGapsText, setWeightGapsText] = useState(String(preferences.weightGaps));
+  const [weightPrefText, setWeightPrefText] = useState(String(preferences.weightPreference));
+
+  useEffect(() => {
+    if (visible) {
+      setDraft(preferences);
+      setFacultyText(preferences.preferredFacultyInitials.join(', '));
+      setTargetCreditsText(String(preferences.targetCredits));
+      setWeightPrereqText(String(preferences.weightPrereq));
+      setWeightGapsText(String(preferences.weightGaps));
+      setWeightPrefText(String(preferences.weightPreference));
+    }
+  }, [visible, preferences]);
+
+  const handleApply = () => {
+    const initials = facultyText
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    const parsedCredits = parseInt(targetCreditsText, 10);
+    const targetCredits = Number.isFinite(parsedCredits)
+      ? Math.max(1, Math.min(18, parsedCredits))
+      : 15;
+    const clampWeight = (raw: string, fallback: number) => {
+      const n = parseInt(raw, 10);
+      return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : fallback;
+    };
+
+    onApply({
+      ...draft,
+      preferredFacultyInitials: initials,
+      targetCredits,
+      weightPrereq: clampWeight(weightPrereqText, 40),
+      weightGaps: clampWeight(weightGapsText, 30),
+      weightPreference: clampWeight(weightPrefText, 30),
+    });
+  };
 
   return (
     <Modal visible={visible} onClose={onClose} title="Advisor Preferences">
-      <View style={styles.modalContent}>
-        <SectionHeader title="Preferred Time Window" />
+      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Select
-          label="Time Window"
-          value={preferences.preferredTimeWindow ?? '08:00-17:50'}
-          onChange={(v: string) => onChange('preferredTimeWindow', v)}
-          options={TIME_WINDOWS as any}
+          label="Preferred Time Window"
+          value={draft.timeWindow}
+          onChange={(v) => setDraft((prev) => ({ ...prev, timeWindow: v as TimeWindowOption }))}
+          options={TIME_WINDOWS}
         />
 
-        <SectionHeader title="Preferred Days" />
         <Select
-          label="Days"
-          value={preferences.preferredDays ?? 'ST'}
-          onChange={(v: string) => onChange('preferredDays', v)}
-          options={PREFERRED_DAYS_OPTIONS as any}
+          label="Preferred Days"
+          value={draft.preferredDays}
+          onChange={(v) => setDraft((prev) => ({ ...prev, preferredDays: v as PreferredDaysOption }))}
+          options={PREFERRED_DAYS_OPTIONS}
         />
 
-        <SectionHeader title="Preferred Faculty (Optional)" />
         <Input
-          label="Faculty Initials"
-          value={preferences.preferredFaculty ?? ''}
-          onChangeText={(v) => onChange('preferredFaculty', v)}
-          placeholder="e.g. NM, ITN, FR"
+          label="Preferred Faculty Initials (Optional)"
+          value={facultyText}
+          onChangeText={setFacultyText}
+          placeholder="e.g. ITN, NvA, AWKM"
           autoCapitalize="characters"
         />
 
-        <SectionHeader title="Target Credits" />
         <Input
-          label="Target Credits"
-          value={String(preferences.targetCredits)}
-          onChangeText={(v) => onChange('targetCredits', parseInt(v) || 0)}
+          label="Target Credits (1–18)"
+          value={targetCreditsText}
+          onChangeText={(v) => setTargetCreditsText(v.replace(/\D/g, ''))}
           keyboardType="numeric"
-          placeholder="12"
+          placeholder="15"
         />
 
-        <SectionHeader title="Max Courses" />
-        <Input
-          label="Max Courses"
-          value={String(preferences.maxCourses ?? 5)}
-          onChangeText={(v) => onChange('maxCourses', parseInt(v) || 5)}
-          keyboardType="numeric"
-          placeholder="5"
-        />
+        <View style={styles.weightsRow}>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Prereq Wt"
+              value={weightPrereqText}
+              onChangeText={(v) => setWeightPrereqText(v.replace(/\D/g, ''))}
+              keyboardType="numeric"
+              placeholder="40"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Gap Wt"
+              value={weightGapsText}
+              onChangeText={(v) => setWeightGapsText(v.replace(/\D/g, ''))}
+              keyboardType="numeric"
+              placeholder="30"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Pref Wt"
+              value={weightPrefText}
+              onChangeText={(v) => setWeightPrefText(v.replace(/\D/g, ''))}
+              keyboardType="numeric"
+              placeholder="30"
+            />
+          </View>
+        </View>
 
         <View style={styles.modalActions}>
-          <Button variant="outline" onPress={onClose} title="Cancel" />
-          <Button onPress={() => { onClose(); }} title="Generate Plans" />
+          <Button variant="outline" onPress={onClose} title="Cancel" style={{ flex: 1 }} />
+          <Button onPress={handleApply} title="Generate Plans" style={{ flex: 1 }} />
         </View>
-      </View>
+      </ScrollView>
     </Modal>
   );
 }
 
 // Helper functions
-function getTimeWindowLabel(value: string): string {
-  return TIME_WINDOWS.find(t => t.value === value)?.label ?? value;
+function getTimeWindowLabel(value: TimeWindowOption): string {
+  return TIME_WINDOWS.find((t) => t.value === value)?.label ?? value;
 }
 
-function getDaysLabel(value: string): string {
-  return PREFERRED_DAYS_OPTIONS.find(d => d.value === value)?.label ?? value;
+function getDaysLabel(value: PreferredDaysOption): string {
+  return PREFERRED_DAYS_OPTIONS.find((d) => d.value === value)?.label ?? value;
 }
 
 const styles = StyleSheet.create({
-  header: {
-    marginBottom: Spacing.md,
-  },
   preferencesCard: {
     marginBottom: Spacing.md,
   },
+  settingsButton: {
+    padding: Spacing.xs,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: Colors.background,
+  },
   prefRow: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     marginBottom: Spacing.sm,
   },
   prefChip: {
@@ -525,7 +710,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    padding: Spacing.md,
+    padding: Spacing.sm,
     backgroundColor: Colors.nsuTeal + '10',
     borderRadius: BorderRadius.md,
     borderWidth: 1,
@@ -545,7 +730,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.xs,
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs,
     paddingVertical: Spacing.sm,
   },
   editPreferencesText: {
@@ -557,6 +742,7 @@ const styles = StyleSheet.create({
   },
   planTabs: {
     flexDirection: 'row',
+    gap: Spacing.sm,
   },
   planTab: {
     flex: 1,
@@ -579,7 +765,7 @@ const styles = StyleSheet.create({
   planTabTitle: { color: Colors.textPrimary },
   planTabTitleActive: { color: Colors.white },
   planTabSubtitle: { color: Colors.textMuted, marginTop: 2 },
-  planTabSubtitleActive: { color: Colors.textSecondary, marginTop: 2 },
+  planTabSubtitleActive: { color: Colors.border, marginTop: 2 },
   planDetailCard: {
     marginBottom: Spacing.md,
   },
@@ -587,7 +773,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
   },
   planDetailBadge: {
     flexDirection: 'row',
@@ -604,13 +791,13 @@ const styles = StyleSheet.create({
   },
   planDetailStats: {
     flexDirection: 'row',
-    gap: Spacing.lg,
+    gap: Spacing.md,
   },
   statItem: {
     alignItems: 'center',
   },
   statItemValue: {
-    ...Typography.h3,
+    ...Typography.bodyBold,
     color: Colors.textPrimary,
   },
   statItemLabel: {
@@ -624,6 +811,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
+    gap: Spacing.sm,
   },
   planSectionInfo: { flex: 1 },
   planSectionCodeRow: {
@@ -650,6 +838,20 @@ const styles = StyleSheet.create({
     ...Typography.small,
     color: Colors.textMuted,
   },
+  unlockedContainer: {
+    marginTop: Spacing.md,
+    paddingTop: Spacing.sm,
+  },
+  unlockedTitle: {
+    ...Typography.captionBold,
+    color: Colors.textSecondary,
+    marginBottom: Spacing.xs,
+  },
+  unlockedBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
   otherPlanCard: {
     marginBottom: Spacing.md,
   },
@@ -672,7 +874,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   executeSection: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
   },
   executedCard: {
     marginTop: Spacing.md,
@@ -697,13 +899,22 @@ const styles = StyleSheet.create({
     color: Colors.white,
   },
   closeButton: { padding: Spacing.xs },
-  scheduleGrid: {
+  scheduleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
   },
   scheduleCellHeader: {
-    width: 50,
-    height: 40,
+    width: 78,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.nsuNavy,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: Colors.white,
+  },
+  scheduleDayCellHeader: {
+    width: 82,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.nsuNavy,
@@ -715,28 +926,26 @@ const styles = StyleSheet.create({
     ...Typography.captionBold,
     color: Colors.white,
   },
-  scheduleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
   scheduleTimeCell: {
-    width: 50,
-    height: 60,
+    width: 78,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.nsuNavy + '20',
+    backgroundColor: Colors.nsuNavy + '15',
     borderRightWidth: 1,
     borderBottomWidth: 1,
     borderColor: Colors.border,
+    paddingHorizontal: 2,
   },
   scheduleTimeText: {
-    ...Typography.small,
+    fontSize: 10,
+    fontWeight: '600',
     color: Colors.textSecondary,
+    textAlign: 'center',
   },
   scheduleCell: {
-    flex: 1,
-    minWidth: 0,
-    height: 60,
+    width: 82,
+    height: 56,
     borderRightWidth: 1,
     borderBottomWidth: 1,
     borderColor: Colors.border,
@@ -746,26 +955,28 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.nsuTeal + '20',
     borderRadius: BorderRadius.sm,
-    padding: Spacing.xs,
+    padding: 2,
     justifyContent: 'center',
   },
   scheduleSectionCode: {
-    ...Typography.smallBold,
+    fontSize: 11,
+    fontWeight: '700',
     color: Colors.nsuTeal,
     textAlign: 'center',
   },
   scheduleSectionNumber: {
-    ...Typography.small,
+    fontSize: 10,
     color: Colors.textSecondary,
     textAlign: 'center',
   },
   scheduleEmpty: { flex: 1 },
-  modalContent: { gap: Spacing.md },
+  weightsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
   modalActions: {
     flexDirection: 'row',
     gap: Spacing.md,
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
   },
 });
-
-import { StyleSheet, KeyboardAvoidingView, SafeAreaView, TouchableOpacity } from 'react-native';

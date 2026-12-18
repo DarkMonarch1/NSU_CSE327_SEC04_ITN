@@ -17,9 +17,13 @@ import {
 } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
 import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
   Screen,
+  ScreenWithoutScroll,
   Card,
   Button,
   Badge,
@@ -27,7 +31,6 @@ import {
   SectionHeader,
   LoadingSpinner,
   EmptyState,
-  Header,
 } from '@/components/UI';
 import {
   BookOpen,
@@ -37,9 +40,7 @@ import {
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  CheckCircle2,
   Bell,
-  XCircle,
   Layers,
 } from 'lucide-react-native';
 import { FacultySection, SeatRequest } from '@/types/api';
@@ -53,17 +54,17 @@ export default function FacultyScreen() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const isItn = session?.email?.trim().toLowerCase() === ITN_EMAIL;
-
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
   const {
-    data: sections,
+    data,
     isLoading,
+    isRefetching,
     isError,
     refetch,
     error,
   } = useQuery({
-    queryKey: ['facultySections'],
+    queryKey: ['facultySections', session?.email],
     queryFn: facultyApi.getMySections,
     enabled: session?.role === 'faculty',
     staleTime: 1000 * 60 * 2,
@@ -74,24 +75,13 @@ export default function FacultyScreen() {
     queryFn: () => facultyApi.listSeatRequests({ status: 'pending' }),
     enabled: session?.role === 'faculty' && isItn,
     staleTime: 1000 * 15,
+    refetchInterval: isItn ? 15000 : false,
   });
 
   const expandMutation = useMutation({
     mutationFn: ({ sectionId, newCapacity }: { sectionId: string; newCapacity: number }) =>
       facultyApi.expandSectionCapacity(sectionId, { newCapacity }),
-    onSuccess: (res) => {
-      queryClient.setQueryData<FacultySection[]>(['facultySections'], (prev) =>
-        (prev ?? []).map((item) =>
-          item.id === res.section.id
-            ? {
-                ...item,
-                capacity: res.section.capacity,
-                enrolled: res.section.enrolled,
-                maxRoomCapacity: res.section.maxRoomCapacity ?? item.maxRoomCapacity,
-              }
-            : item
-        )
-      );
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['facultySections'] });
     },
   });
@@ -121,6 +111,9 @@ export default function FacultyScreen() {
       Alert.alert('Decision Failed', err.message ?? 'Could not resolve the seat request.');
     },
   });
+
+  const sections = data?.sections ?? [];
+  const total = data?.total ?? sections.length;
 
   const handleRefresh = () => {
     refetch();
@@ -208,100 +201,56 @@ export default function FacultyScreen() {
   const decidingId = decideMutation.isPending ? decideMutation.variables?.requestId : null;
 
   return (
-    <Screen>
-      <Header
-        title="My Sections"
-        rightAction={
-          <Button variant="ghost" size="sm" onPress={handleRefresh} title="Refresh" />
-        }
-      />
-
+    <ScreenWithoutScroll style={styles.screenContainer}>
       <FlatList
-        data={sections ?? []}
+        data={sections}
         renderItem={({ item }) => (
           <FacultySectionCard
             section={item}
             expanded={expandedSection === item.id}
             onToggle={() => toggleExpand(item.id)}
             onExpand={(target) => handleExpand(item, target)}
-            expanding={expandMutation.isPending && expandMutation.variables?.sectionId === item.id}
+            expanding={
+              expandMutation.isPending && expandMutation.variables?.sectionId === item.id
+            }
           />
         )}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
           <View style={styles.listHeader}>
-            {isItn && (
-              <View style={styles.seatRequestPanel}>
-                <View style={styles.seatRequestHeader}>
-                  <View style={styles.seatRequestTitleRow}>
-                    <Bell size={16} color={Colors.warning} />
-                    <Text style={styles.seatRequestTitle}>Pending Seat Requests</Text>
-                    {pendingRequests.length > 0 && (
-                      <Badge variant="warning">{pendingRequests.length}</Badge>
-                    )}
-                  </View>
-                  <Text style={styles.seatRequestSubtitle}>
-                    Routed exclusively to Intisar Tahmid Naheen [ITN] &bull; Approve expands capacity +1 and auto-enrolls
-                  </Text>
-                </View>
-
-                {seatRequestsQuery.isLoading ? (
-                  <Text style={styles.seatRequestEmpty}>Loading pending seat requests...</Text>
-                ) : pendingRequests.length === 0 ? (
-                  <Text style={styles.seatRequestEmpty}>No pending seat requests.</Text>
-                ) : (
-                  pendingRequests.map((request) => (
-                    <View key={request.id} style={styles.seatRequestCard}>
-                      <View style={styles.seatRequestCardTop}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.seatRequestStudent}>
-                            {request.studentName} &bull; {request.studentId}
-                          </Text>
-                          <Text style={styles.seatRequestMeta}>
-                            {request.courseCode} Sec {request.sectionNumber} &bull; {request.studentEmail}
-                          </Text>
-                        </View>
-                        <Badge variant="warning">Pending ITN</Badge>
-                      </View>
-                      <Text style={styles.seatRequestReason}>“{request.reason}”</Text>
-                      <View style={styles.seatRequestActions}>
-                        <Button
-                          title="Approve & Auto-Enroll"
-                          variant="secondary"
-                          size="sm"
-                          loading={decidingId === request.id}
-                          disabled={decideMutation.isPending}
-                          onPress={() => handleDecide(request, 'approve')}
-                          style={{ flex: 1 }}
-                        />
-                        <Button
-                          title="Reject"
-                          variant="danger"
-                          size="sm"
-                          disabled={decideMutation.isPending}
-                          onPress={() => handleDecide(request, 'reject')}
-                          style={{ flex: 1 }}
-                        />
-                      </View>
-                    </View>
-                  ))
-                )}
-              </View>
-            )}
-            {sections && sections.length === 0 ? (
-              <EmptyState
-                title="No Assigned Sections"
-                subtitle="You don't have any sections assigned for this term"
-                icon={<BookOpen size={48} color={Colors.textMuted} />}
+            <View style={styles.summaryBar}>
+              <Text style={styles.summaryText}>
+                Showing {sections.length} of {total} assigned section{total !== 1 ? 's' : ''}
+              </Text>
+              <Button
+                variant="ghost"
+                size="sm"
+                onPress={handleRefresh}
+                title="Refresh"
+                style={{ width: 'auto' }}
               />
-            ) : (
-              <Divider />
+            </View>
+            {isItn && (
+              <SeatRequestQueue
+                requests={pendingRequests}
+                loading={seatRequestsQuery.isLoading}
+                decidingId={decidingId}
+                busy={decideMutation.isPending}
+                onDecide={handleDecide}
+              />
             )}
           </View>
         }
+        ListEmptyComponent={
+          <EmptyState
+            title="No Assigned Sections"
+            subtitle="You don't have any sections assigned for this term"
+            icon={<BookOpen size={48} color={Colors.textMuted} />}
+          />
+        }
         refreshControl={
           <RefreshControl
-            refreshing={isLoading || seatRequestsQuery.isFetching}
+            refreshing={isRefetching || seatRequestsQuery.isFetching}
             onRefresh={handleRefresh}
             colors={[Colors.nsuTeal]}
           />
@@ -309,7 +258,78 @@ export default function FacultyScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
       />
-    </Screen>
+    </ScreenWithoutScroll>
+  );
+}
+
+function SeatRequestQueue({
+  requests,
+  loading,
+  decidingId,
+  busy,
+  onDecide,
+}: {
+  requests: SeatRequest[];
+  loading: boolean;
+  decidingId: string | null;
+  busy: boolean;
+  onDecide: (request: SeatRequest, decision: 'approve' | 'reject') => void;
+}) {
+  return (
+    <View style={styles.seatRequestPanel}>
+      <View style={styles.seatRequestHeader}>
+        <View style={styles.seatRequestTitleRow}>
+          <Bell size={16} color={Colors.warning} />
+          <Text style={styles.seatRequestTitle}>Pending Seat Requests</Text>
+          {requests.length > 0 && <Badge variant="warning">{requests.length}</Badge>}
+        </View>
+        <Text style={styles.seatRequestSubtitle}>
+          Routed exclusively to Intisar Tahmid Naheen [ITN] • Approve expands capacity +1 and auto-enrolls
+        </Text>
+      </View>
+
+      {loading ? (
+        <Text style={styles.seatRequestEmpty}>Loading pending seat requests...</Text>
+      ) : requests.length === 0 ? (
+        <Text style={styles.seatRequestEmpty}>No pending seat requests.</Text>
+      ) : (
+        requests.map((request) => (
+          <View key={request.id} style={styles.seatRequestCard}>
+            <View style={styles.seatRequestCardTop}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.seatRequestStudent}>
+                  {request.studentName} • {request.studentId}
+                </Text>
+                <Text style={styles.seatRequestMeta}>
+                  {request.courseCode} Sec {request.sectionNumber} • {request.studentEmail}
+                </Text>
+              </View>
+              <Badge variant="warning">Pending ITN</Badge>
+            </View>
+            <Text style={styles.seatRequestReason}>Reason: {request.reason}</Text>
+            <View style={styles.seatRequestActions}>
+              <Button
+                title="Approve & Auto-Enroll"
+                variant="secondary"
+                size="sm"
+                loading={decidingId === request.id}
+                disabled={busy}
+                onPress={() => onDecide(request, 'approve')}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Reject"
+                variant="danger"
+                size="sm"
+                disabled={busy}
+                onPress={() => onDecide(request, 'reject')}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        ))
+      )}
+    </View>
   );
 }
 
@@ -361,13 +381,13 @@ function FacultySectionCard({
           <Badge variant={availableSeats > 0 ? 'success' : 'error'}>
             {availableSeats} / {section.capacity}
           </Badge>
-        </View>
-        <View style={styles.expandIcon}>
-          {expanded ? (
-            <ChevronUp size={20} color={Colors.textMuted} />
-          ) : (
-            <ChevronDown size={20} color={Colors.textMuted} />
-          )}
+          <View style={styles.expandIcon}>
+            {expanded ? (
+              <ChevronUp size={20} color={Colors.textMuted} />
+            ) : (
+              <ChevronDown size={20} color={Colors.textMuted} />
+            )}
+          </View>
         </View>
       </TouchableOpacity>
 
@@ -393,7 +413,7 @@ function FacultySectionCard({
         <View style={styles.detailRow}>
           <Users size={14} color={Colors.textMuted} />
           <Text style={styles.detailText}>
-            {section.enrolledStudents ?? section.enrolled} enrolled &bull;{' '}
+            {section.enrolledStudents ?? section.enrolled} enrolled •{' '}
             {section.waitlistedStudents ?? section.waitlisted} waitlisted
           </Text>
         </View>
@@ -439,7 +459,7 @@ function FacultySectionCard({
                 placeholderTextColor={Colors.textMuted}
               />
               <Text style={styles.capacityHint}>
-                min {section.enrolled} &le; {roomMax}
+                min {section.enrolled} • max {roomMax}
               </Text>
             </View>
 
@@ -472,7 +492,11 @@ function FacultySectionCard({
             )}
 
             <Button
-              title={expanding ? 'Saving...' : `Apply Target (${Number.isFinite(target) ? target : '-'} seats)`}
+              title={
+                expanding
+                  ? 'Saving...'
+                  : `Apply Target (${Number.isFinite(target) ? target : '-'} seats)`
+              }
               variant="primary"
               size="sm"
               loading={expanding}
@@ -487,7 +511,7 @@ function FacultySectionCard({
               <SectionHeader title="Prerequisites" />
               <View style={styles.prereqList}>
                 {section.prerequisiteCodes.map((code, index) => (
-                  <Badge key={index} variant="default" style={styles.prereqBadge}>
+                  <Badge key={index} variant="default">
                     {code}
                   </Badge>
                 ))}
@@ -519,12 +543,27 @@ function InfoItem({ label, value }: { label: string; value: number }) {
 }
 
 const styles = StyleSheet.create({
+  screenContainer: {
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+  },
+  listHeader: {
+    gap: Spacing.sm,
+  },
+  summaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.xs,
+  },
+  summaryText: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+    flex: 1,
+  },
   listContent: {
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.lg,
-    gap: Spacing.md,
-  },
-  listHeader: {
     gap: Spacing.md,
   },
   seatRequestPanel: {
@@ -534,6 +573,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     padding: Spacing.md,
     gap: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   seatRequestHeader: {
     gap: 4,
@@ -580,7 +620,7 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.textPrimary,
     backgroundColor: Colors.white,
-    borderRadius: BorderRadius.sm ?? 8,
+    borderRadius: BorderRadius.sm,
     padding: Spacing.sm,
   },
   seatRequestActions: {
@@ -610,10 +650,11 @@ const styles = StyleSheet.create({
   },
   sectionBadges: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.xs,
   },
   expandIcon: {
-    padding: Spacing.xs,
+    paddingLeft: Spacing.xs,
   },
   sectionTitle: {
     ...Typography.body,
@@ -695,7 +736,7 @@ const styles = StyleSheet.create({
     width: 72,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: BorderRadius.sm ?? 8,
+    borderRadius: BorderRadius.sm,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
     backgroundColor: Colors.white,
@@ -716,7 +757,7 @@ const styles = StyleSheet.create({
   quickStep: {
     paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
-    borderRadius: BorderRadius.sm ?? 8,
+    borderRadius: BorderRadius.sm,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.white,
@@ -739,7 +780,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.xs,
   },
-  prereqBadge: {},
   archivedNotice: {
     flexDirection: 'row',
     alignItems: 'center',
