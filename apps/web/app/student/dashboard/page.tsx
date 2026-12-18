@@ -440,11 +440,11 @@ export default function StudentDashboardPage() {
 
   return (
     <AuthGuard allowedRole="student">
-      <div className="flex bg-slate-50 min-h-[calc(100vh-2.75rem)]">
+      <div className="flex w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
         <StudentSidebar />
 
         {/* Main Content Area */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-7xl mx-auto space-y-6">
             {/* Advising Validation Banner */}
             {advisingBanner && (
@@ -607,7 +607,7 @@ export default function StudentDashboardPage() {
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full min-w-[760px] text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50/80 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
                           <th className="py-3 px-4">Course &amp; Title</th>
@@ -1070,7 +1070,7 @@ export default function StudentDashboardPage() {
             onClick={() => !seatRequestSubmitting && setSeatRequestTarget(null)}
           >
             <div
-              className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden"
+              className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl shadow-xl w-[95vw] max-w-lg max-h-[88vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-4 border-b border-slate-100 flex items-center justify-between">
@@ -1186,9 +1186,9 @@ export default function StudentDashboardPage() {
         {/* Comparison Modal */}
         {showComparisonModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowComparisonModal(null)}>
-            <div className="bg-white rounded-2xl shadow-xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl shadow-xl w-[95vw] max-w-5xl max-h-[88vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
               {/* Modal Header */}
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
+              <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between sticky top-0 bg-white dark:bg-slate-900 z-10">
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">Auto-Advisor Comparison</h3>
                   <p className="text-[11px] text-slate-500">Review both generated plans side-by-side and execute your preferred schedule</p>

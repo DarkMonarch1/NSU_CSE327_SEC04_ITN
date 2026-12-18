@@ -193,10 +193,10 @@ export default function CompletedCoursesPage() {
 
   return (
     <AuthGuard allowedRole="student">
-      <div className="flex bg-slate-50 min-h-[calc(100vh-2.75rem)]">
+      <div className="flex w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
         <StudentSidebar />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-7xl mx-auto space-y-6">
             {/* Header */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -289,14 +289,14 @@ export default function CompletedCoursesPage() {
 
                 {/* Course Catalog Grid */}
                 <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-                  <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                  <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
                       <h2 className="font-bold text-sm text-slate-900 tracking-tight">
                         NSU Catalog &bull; Term 271
                       </h2>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                       <label className="text-[11px] text-slate-600 flex items-center gap-1">
                         <input type="checkbox" checked={showAllSections} onChange={(e) => setShowAllSections(e.target.checked)} />
                         Show all 4,270 sections
@@ -308,7 +308,7 @@ export default function CompletedCoursesPage() {
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full min-w-[760px] text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50/80 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
                           <th className="py-3 px-4">Course & Title</th>

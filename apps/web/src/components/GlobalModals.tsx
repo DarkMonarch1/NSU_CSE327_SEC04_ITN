@@ -45,10 +45,10 @@ export function GlobalModals() {
   if (!activeModal) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
       {/* 1. RULE 4.2 / CREDIT STANDING ALERT MODAL */}
       {activeModal === 'rule_alert' && (
-        <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl w-[95vw] max-w-lg max-h-[88vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
           <div className="bg-amber-500 text-white p-5 flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-amber-600 rounded-xl">
@@ -80,7 +80,7 @@ export function GlobalModals() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <div className="text-slate-500 mb-0.5">Your Completed Credits</div>
                 <div className="font-bold text-base text-slate-800 tabular-nums">
@@ -136,7 +136,7 @@ export function GlobalModals() {
 
       {/* 2. SECTION FULL ALTERNATIVES MODAL */}
       {activeModal === 'section_full' && (
-        <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl w-[95vw] max-w-xl max-h-[88vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
           <div className="bg-rose-600 text-white p-5 flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-rose-700 rounded-xl">
@@ -234,7 +234,7 @@ export function GlobalModals() {
 
       {/* 3. FACULTY CAPACITY EXPANSION MODAL */}
       {activeModal === 'capacity_expand' && (
-        <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl w-[95vw] max-w-md max-h-[88vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
           <div className="bg-nsu-navy text-white p-5 flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-nsu-teal rounded-xl">
@@ -330,7 +330,7 @@ export function GlobalModals() {
 
       {/* 4. SCHEDULE CONFIRMATION RECEIPT MODAL */}
       {activeModal === 'receipt' && (
-        <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl w-[95vw] max-w-lg max-h-[88vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
           <div className="bg-emerald-600 text-white p-5 flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-emerald-700 rounded-xl">
@@ -424,7 +424,7 @@ export function GlobalModals() {
 
       {/* 5. EMERGENCY SECTION MODAL (IT ADMIN) */}
       {activeModal === 'emergency_section' && (
-        <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl w-[95vw] max-w-md max-h-[88vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
           <div className="bg-rose-700 text-white p-5 flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-rose-800 rounded-xl">

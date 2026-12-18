@@ -232,10 +232,10 @@ export default function StudentSchedulePage() {
 
   return (
     <AuthGuard allowedRole="student">
-    <div className="flex bg-slate-50 min-h-[calc(100vh-2.75rem)]">
+    <div className="flex w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
       <StudentSidebar />
 
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           {advisingBanner && (
             <div
@@ -273,7 +273,7 @@ export default function StudentSchedulePage() {
             </div>
 
             {/* Action Bar */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center flex-wrap gap-3">
               <div className="text-right">
                 <div className="text-xs text-slate-500 font-medium">Selected Load</div>
                 <div className="text-sm font-bold text-indigo-700 tabular-nums font-mono">
@@ -337,7 +337,7 @@ export default function StudentSchedulePage() {
               <table className="w-full border-collapse text-left min-w-[980px]">
                 <thead>
                   <tr className="bg-slate-100/80 text-slate-700 text-xs font-bold uppercase tracking-wider border-b border-slate-200">
-                    <th className="py-3 px-4 w-32 border-r border-slate-200 text-slate-500 font-mono text-[11px]">
+                    <th className="py-3 px-4 w-32 sticky left-0 z-20 bg-slate-100 border-r border-slate-200 text-slate-500 font-mono text-[11px]">
                       Time Slot
                     </th>
                     {days.map((day) => (
@@ -351,7 +351,7 @@ export default function StudentSchedulePage() {
                   {slots.map((slot) => (
                       <tr key={slot.id} className="hover:bg-slate-50/50 transition-colors">
                         {/* Time Slot Label */}
-                        <td className="py-3.5 px-4 font-mono font-medium text-[11px] text-slate-500 border-r border-slate-200 whitespace-nowrap bg-slate-50/30">
+                        <td className="py-3.5 px-4 font-mono font-medium text-[11px] text-slate-500 border-r border-slate-200 whitespace-nowrap bg-white sticky left-0 z-10">
                           {slot.label}
                         </td>
 
@@ -423,7 +423,7 @@ export default function StudentSchedulePage() {
           onClick={() => setSlotModal(null)}
         >
           <div
-            className="bg-white rounded-2xl shadow-xl max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col"
+            className="bg-white dark:bg-slate-900 dark:border dark:border-slate-800 rounded-2xl shadow-xl w-[95vw] max-w-3xl max-h-[88vh] overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
