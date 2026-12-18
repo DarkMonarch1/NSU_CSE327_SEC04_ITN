@@ -7,9 +7,21 @@ export interface RealtimeSeatEvent {
   type: string;
   payload?: {
     sectionId?: string;
+    sectionNumber?: string;
     courseCode?: string;
     delta?: number;
+    capacity?: number;
+    enrolled?: number;
+    maxRoomCapacity?: number;
+    status?: string;
+    decision?: string;
+    reason?: string;
+    id?: string;
+    studentId?: string;
+    studentName?: string;
+    studentEmail?: string;
     transactionId?: string;
+    [key: string]: unknown;
   };
   timestamp?: string;
 }

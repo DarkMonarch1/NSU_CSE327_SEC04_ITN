@@ -33,6 +33,7 @@ export interface CourseSection {
   capacity: number; // 40
   enrolled: number; // 12
   waitlisted: number; // 0
+  maxRoomCapacity?: number; // 55 (room-aware physical ceiling)
   minCreditsRequired?: number; // 100 for CSE 425
   prerequisites: string[]; // ["CSE 215"]
   isLab?: boolean;
@@ -130,3 +131,20 @@ export interface ScheduleReceipt {
 
 /** Where the current data came from, surfaced in the header. */
 export type DataSource = 'demo' | 'live';
+
+/** Public full-seat request record (routed exclusively to ITN). */
+export interface SeatRequest {
+  id: string;
+  studentId: string;
+  studentEmail: string;
+  studentName: string;
+  sectionId: string;
+  courseCode: string;
+  sectionNumber: string;
+  facultyEmail: string;
+  facultyName: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  resolvedAt?: string;
+}
