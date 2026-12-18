@@ -20,6 +20,8 @@ import type {
   AutoAdviseResponse,
   RegistrationReceipt,
   FacultySection,
+  SeatRequest,
+  SeatRequestDecision,
   AdminHealth,
   CatalogInfo,
 } from '@/types/api';
@@ -249,12 +251,68 @@ export const studentApi = {
       body: JSON.stringify({ sections: sections.map(s => s.id) }),
     });
   },
+
+  async createSeatRequest(
+    sectionId: string,
+    reason: string
+  ): Promise<{ request: SeatRequest; alreadyPending: boolean }> {
+    return request<{ request: SeatRequest; alreadyPending: boolean }>(
+      ENDPOINTS.student.seatRequests,
+      {
+        method: 'POST',
+        body: JSON.stringify({ sectionId, reason }),
+      }
+    );
+  },
+
+  async listMySeatRequests(): Promise<{ requests: SeatRequest[] }> {
+    return request<{ requests: SeatRequest[] }>(ENDPOINTS.student.seatRequests);
+  },
 };
 
 // Faculty API
 export const facultyApi = {
   async getMySections(): Promise<FacultySection[]> {
     return request<FacultySection[]>(ENDPOINTS.faculty.mySections);
+  },
+
+  async listSeatRequests(params: {
+    status?: 'pending' | 'approved' | 'rejected';
+    sectionId?: string;
+  } = {}): Promise<{ requests: SeatRequest[]; total: number }> {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set('status', params.status);
+    if (params.sectionId) qs.set('sectionId', params.sectionId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ requests: SeatRequest[]; total: number }>(
+      `${ENDPOINTS.faculty.seatRequests}${query}`
+    );
+  },
+
+  async decideSeatRequest(
+    requestId: string,
+    decision: 'approve' | 'reject'
+  ): Promise<SeatRequestDecision> {
+    return request<SeatRequestDecision>(
+      `${ENDPOINTS.faculty.seatRequests}/${encodeURIComponent(requestId)}/decide`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      }
+    );
+  },
+
+  async expandSectionCapacity(
+    sectionId: string,
+    payload: { newCapacity?: number; seatsToAdd?: number }
+  ): Promise<{ section: ApiSection }> {
+    return request<{ section: ApiSection }>(
+      `/api/faculty/sections/${encodeURIComponent(sectionId)}/expand-capacity`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
   },
 };
 
