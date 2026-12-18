@@ -4,6 +4,12 @@ import { NotFoundError, ValidationError, CapacityError } from './ports';
 import { PaginationParams } from './utils/pagination';
 import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
 import { summarizeTranscript } from './domain/advising';
+import { isItnEmail } from './domain/seat-request';
+import { toPublicSeatRequest } from './modules/registration/seat-request.service';
+import {
+  renderSeatRequestDecisionPage,
+  renderSeatRequestErrorPage
+} from './modules/registration/seat-request-notifier';
 import {
   GENERAL_UNDERGRADUATE_PROGRAM,
   NSU_PROGRAMS,
@@ -66,6 +72,21 @@ function requireRole(services: AppServices, role: 'student' | 'faculty' | 'admin
     (req as Request & { session?: typeof session }).session = session;
     next();
   });
+}
+
+/** Seat requests are exclusively managed by the course supervisor ITN. */
+function requireItn(services: AppServices) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const email = String((req as any).session?.email ?? '');
+    if (!isItnEmail(email)) {
+      res.status(403).json({
+        error: 'forbidden',
+        message: 'Seat requests are exclusively managed by Intisar Tahmid Naheen [ITN].'
+      });
+      return;
+    }
+    next();
+  };
 }
 
 export function buildRouter(services: AppServices): Router {
@@ -451,19 +472,154 @@ export function buildRouter(services: AppServices): Router {
         }
       };
 
-      const unsubscribe = services.eventBus.subscribe(
-        'seat-update',
-        (event) => sendEvent({ type: 'update', data: event })
-      );
+      const forward = (event: any): void => sendEvent({ type: 'update', data: event });
+      const unsubscribeSeat = services.eventBus.subscribe('seat-update', forward);
+      const unsubscribeCreated = services.eventBus.subscribe('seat_request_created', forward);
+      const unsubscribeResolved = services.eventBus.subscribe('seat_request_resolved', forward);
+      const unsubscribeCapacity = services.eventBus.subscribe('capacity-update', forward);
 
       req.on('close', () => {
-        unsubscribe();
+        unsubscribeSeat();
+        unsubscribeCreated();
+        unsubscribeResolved();
+        unsubscribeCapacity();
       });
     })
   );
 
+  // ---- Student seat requests (full-section -> ITN approval -> auto-enroll) ----
+  router.post(
+    '/api/student/seat-requests',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const session = (req as any).session;
+      const sectionId = typeof req.body?.sectionId === 'string' ? req.body.sectionId : '';
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+      const profile = await services.store.students.findStudentProfile(session.studentId);
+      const studentName =
+        profile?.name?.trim() ||
+        String(session.email ?? '').split('@')[0] ||
+        'NSU Student';
+
+      const result = await services.seatRequests.createRequest({
+        studentId: session.studentId,
+        studentEmail: session.email,
+        studentName,
+        sectionId,
+        reason
+      });
+
+      res.status(result.alreadyPending ? 200 : 201).json({
+        request: toPublicSeatRequest(result.request),
+        alreadyPending: result.alreadyPending
+      });
+    })
+  );
+
+  router.get(
+    '/api/student/seat-requests',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const studentId = String((req as any).session?.studentId ?? '');
+      const requests = await services.seatRequests.list({ studentId });
+      res.json({ requests });
+    })
+  );
+
+  // ---- One-click approval link embedded in ITN's email (capability token) ----
+  router.get('/api/faculty/seat-requests/approve-link', async (req, res, next) => {
+    const wantsJson =
+      req.query.format === 'json' ||
+      (req.header('accept') ?? '').includes('application/json');
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const rawDecision =
+      typeof req.query.decision === 'string' ? req.query.decision.toLowerCase() : 'approved';
+    const decision: 'approved' | 'rejected' = rawDecision.startsWith('reject')
+      ? 'rejected'
+      : 'approved';
+
+    try {
+      const result = await services.seatRequests.decideByToken(token, decision);
+      if (wantsJson) {
+        res.json({
+          request: toPublicSeatRequest(result.request),
+          decision: result.request.status,
+          receipt: result.receipt
+        });
+        return;
+      }
+      res.status(200).type('html').send(renderSeatRequestDecisionPage(result.request));
+    } catch (error) {
+      if (wantsJson) {
+        toHttpError(error, res, next);
+        return;
+      }
+      const status =
+        error instanceof NotFoundError
+          ? 404
+          : error instanceof ValidationError
+          ? 422
+          : error instanceof CapacityError
+          ? 409
+          : 500;
+      const message = error instanceof Error ? error.message : 'Unexpected error';
+      res.status(status).type('html').send(renderSeatRequestErrorPage(message));
+    }
+  });
+
   // ---- Faculty endpoints (RBAC: faculty only) ----
   router.use('/api/faculty', requireRole(services, 'faculty'));
+
+  // ---- Seat request approval queue (RBAC: ITN only) ----
+  router.get(
+    '/api/faculty/seat-requests',
+    requireItn(services),
+    asyncHandler(async (req, res) => {
+      const statusParam = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const status =
+        statusParam === 'pending' || statusParam === 'approved' || statusParam === 'rejected'
+          ? statusParam
+          : undefined;
+      const sectionId = typeof req.query.sectionId === 'string' ? req.query.sectionId : undefined;
+      const requests = await services.seatRequests.list({ status, sectionId });
+      res.json({ requests, total: requests.length });
+    })
+  );
+
+  router.post(
+    '/api/faculty/seat-requests/:id/decide',
+    requireItn(services),
+    asyncHandler(async (req, res) => {
+      const raw = String(req.body?.decision ?? '').toLowerCase();
+      const decision: 'approved' | 'rejected' | null =
+        raw === 'approve' || raw === 'approved'
+          ? 'approved'
+          : raw === 'reject' || raw === 'rejected'
+          ? 'rejected'
+          : null;
+      if (!decision) {
+        throw new ValidationError("decision must be 'approve' or 'reject'.");
+      }
+      const result = await services.seatRequests.decide(req.params.id, decision);
+      res.json({
+        request: toPublicSeatRequest(result.request),
+        receipt: result.receipt
+      });
+    })
+  );
+
+  // ---- Room-aware capacity expansion ----
+  router.post(
+    '/api/faculty/sections/:id/expand-capacity',
+    asyncHandler(async (req, res) => {
+      const { newCapacity, seatsToAdd } = req.body ?? {};
+      const section = await services.capacity.expandCapacity(req.params.id, {
+        newCapacity,
+        seatsToAdd
+      });
+      res.json({ section });
+    })
+  );
 
   router.get(
     '/api/faculty/my-sections',
