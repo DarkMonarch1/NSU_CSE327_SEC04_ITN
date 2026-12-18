@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { AuthGuard } from '@/components/AuthGuard';
 import { FacultyHeader } from '@/components/FacultyHeader';
+import { SeatRequestQueue } from '@/components/SeatRequestQueue';
 import { ExceptionCase } from '@/types';
 import {
   FileCheck2,
@@ -53,6 +54,9 @@ export default function FacultyExceptionsPage() {
       <FacultyHeader />
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* Live pending full-seat requests routed exclusively to ITN */}
+        <SeatRequestQueue showWhenEmpty />
+
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
