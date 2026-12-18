@@ -146,7 +146,7 @@ export default function AdminHealthPage() {
                 {isBreached ? (
                   <>
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    <span>Breached SLA Ceiling (+18 ms)</span>
+                    <span>SLA Status: {metrics.p95LatencyMs <= 200 ? 'Within SLA' : 'Breached'}</span>
                   </>
                 ) : (
                   <>
@@ -170,7 +170,7 @@ export default function AdminHealthPage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
+            <div id="database-pool" className="scroll-mt-20 p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                 PostgreSQL Pool
               </div>
@@ -178,13 +178,13 @@ export default function AdminHealthPage() {
                 {metrics.poolUsed} / {metrics.poolTotal}
               </div>
               <div className="text-[11px] text-slate-500 mt-1 font-mono">
-                {Math.round((metrics.poolUsed / metrics.poolTotal) * 100)}% Used &bull; 44 slots reserve
+                {Math.round((metrics.poolUsed / metrics.poolTotal) * 100)}% Used &bull; {metrics.poolTotal} slots reserve
               </div>
             </div>
           </div>
 
           {/* Interactive SVG Dual-Axis Chart */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+          <div id="infrastructure" className="scroll-mt-20 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -306,7 +306,7 @@ export default function AdminHealthPage() {
           </div>
 
           {/* Active Alerts & Actionable Incident Resolution Box */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+          <div id="alert-log" className="scroll-mt-20 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
@@ -350,7 +350,7 @@ export default function AdminHealthPage() {
           </div>
 
           {/* Core Services Status Cards Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div id="service-nodes" className="scroll-mt-20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between mb-1">
                 <span className="font-bold text-xs text-slate-800">API Gateway</span>
