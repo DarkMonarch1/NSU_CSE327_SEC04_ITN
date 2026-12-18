@@ -35,10 +35,10 @@ export default function AdminEscalationsPage() {
 
   return (
     <AuthGuard allowedRole="admin">
-    <div className="flex bg-slate-100 min-h-[calc(100vh-2.75rem)]">
+    <div className="flex w-full overflow-x-hidden bg-slate-100 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
       <AdminSidebar />
 
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           {/* SEV-1 Alert: Critical Shortage Banner */}
           <div className="bg-rose-600 text-white p-5 rounded-2xl shadow-md border border-rose-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -179,7 +179,7 @@ export default function AdminEscalationsPage() {
                     <span className="font-mono text-slate-400 text-[11px]">Interval: 30m</span>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-2 text-center text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
                     {selectedEscalation.demandSurge?.map((pt, idx) => (
                       <div key={idx} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                         <div className="text-[10px] font-mono text-slate-400">{pt.time}</div>

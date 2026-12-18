@@ -95,7 +95,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
 
   return (
     <section
-      className={`bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden ${
+      className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden ${
         compact ? 'p-4 space-y-3' : 'p-5 space-y-4'
       }`}
     >
@@ -110,7 +110,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
             )}
           </span>
           <div>
-            <h2 className="font-bold text-sm text-slate-900 tracking-tight flex items-center gap-2">
+            <h2 className="font-bold text-sm text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2">
               Pending Seat Requests
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
                 ITN Approval Only
@@ -126,7 +126,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
           type="button"
           onClick={() => void loadRequests()}
           disabled={loading}
-          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -153,7 +153,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
         </div>
       ) : requests.length === 0 ? (
         showWhenEmpty ? (
-          <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
             No pending seat requests. New ITN approval requests will appear here live.
           </div>
         ) : null
@@ -164,7 +164,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
             return (
               <div
                 key={request.id}
-                className="p-4 rounded-xl border border-amber-200/80 bg-amber-50/30 space-y-3"
+                className="p-4 rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/30 dark:bg-amber-500/5 space-y-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -191,7 +191,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
                   </span>
                 </div>
 
-                <p className="text-xs text-slate-700 bg-white/80 border border-slate-200/80 rounded-lg p-2.5 leading-relaxed">
+                <p className="text-xs text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-lg p-2.5 leading-relaxed break-words">
                   &ldquo;{request.reason}&rdquo;
                 </p>
 
@@ -213,7 +213,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
                     type="button"
                     disabled={busy || decidingId !== null}
                     onClick={() => void handleDecision(request, 'reject')}
-                    className="px-3 py-2 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="px-3 py-2 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>Reject</span>

@@ -50,10 +50,10 @@ export default function FacultyExceptionsPage() {
 
   return (
     <AuthGuard allowedRole="faculty">
-    <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex flex-col">
+    <div className="min-h-[calc(100vh-2.75rem)] w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 flex flex-col">
       <FacultyHeader />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3 sm:p-6 lg:p-8 space-y-6">
         {/* Live pending full-seat requests routed exclusively to ITN */}
         <SeatRequestQueue showWhenEmpty />
 
@@ -103,14 +103,14 @@ export default function FacultyExceptionsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Queue List (5 Columns) */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-bold text-sm text-slate-900">Advising Exception Queue</h2>
                 <p className="text-xs text-slate-500">Select case to inspect rule audit</p>
               </div>
 
               {/* Filter pills */}
-              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs overflow-x-auto">
                 {['All', 'Standing', 'Capacity', 'Prereqs'].map((cat) => (
                   <button
                     key={cat}
