@@ -3,13 +3,24 @@
  * View assigned sections with enrollment details
  */
 
-import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, RefreshControl, Alert, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  RefreshControl,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
 import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
   Screen,
+  ScreenWithoutScroll,
   Card,
   Button,
   Badge,
@@ -17,7 +28,6 @@ import {
   SectionHeader,
   LoadingSpinner,
   EmptyState,
-  Header,
 } from '@/components/UI';
 import {
   BookOpen,
@@ -26,35 +36,38 @@ import {
   Clock,
   ChevronDown,
   ChevronUp,
-  Loader2,
   AlertCircle,
-  CheckCircle2,
 } from 'lucide-react-native';
 import { FacultySection } from '@/types/api';
 import { useQuery } from '@tanstack/react-query';
 
 export default function FacultyScreen() {
   const { session } = useAuth();
-  
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
   const {
-    data: sections,
+    data,
     isLoading,
+    isRefetching,
     isError,
     refetch,
     error,
   } = useQuery({
-    queryKey: ['facultySections'],
+    queryKey: ['facultySections', session?.email],
     queryFn: facultyApi.getMySections,
     enabled: session?.role === 'faculty',
     staleTime: 1000 * 60 * 2,
   });
 
-  const handleRefresh = () => refetch();
+  const sections = data?.sections ?? [];
+  const total = data?.total ?? sections.length;
+
+  const handleRefresh = () => {
+    refetch();
+  };
 
   const toggleExpand = (sectionId: string) => {
-    setExpandedSection(prev => prev === sectionId ? null : sectionId);
+    setExpandedSection((prev) => (prev === sectionId ? null : sectionId));
   };
 
   if (isLoading) {
@@ -79,12 +92,21 @@ export default function FacultyScreen() {
   }
 
   return (
-    <Screen>
-      <Header title="My Sections" rightAction={
-        <Button variant="ghost" size="sm" onPress={handleRefresh} title="Refresh" />
-      } />
-      
-      {sections && sections.length === 0 ? (
+    <ScreenWithoutScroll style={styles.screenContainer}>
+      <View style={styles.summaryBar}>
+        <Text style={styles.summaryText}>
+          Showing {sections.length} of {total} assigned section{total !== 1 ? 's' : ''}
+        </Text>
+        <Button
+          variant="ghost"
+          size="sm"
+          onPress={handleRefresh}
+          title="Refresh"
+          style={{ width: 'auto' }}
+        />
+      </View>
+
+      {sections.length === 0 ? (
         <EmptyState
           title="No Assigned Sections"
           subtitle="You don't have any sections assigned for this term"
@@ -92,7 +114,7 @@ export default function FacultyScreen() {
         />
       ) : (
         <FlatList
-          data={sections ?? []}
+          data={sections}
           renderItem={({ item }) => (
             <FacultySectionCard
               section={item}
@@ -100,11 +122,10 @@ export default function FacultyScreen() {
               onToggle={() => toggleExpand(item.id)}
             />
           )}
-          keyExtractor={item => item.id}
-          ListHeaderComponent={<Divider />}
+          keyExtractor={(item) => item.id}
           refreshControl={
             <RefreshControl
-              refreshing={isLoading}
+              refreshing={isRefetching}
               onRefresh={handleRefresh}
               colors={[Colors.nsuTeal]}
             />
@@ -113,11 +134,19 @@ export default function FacultyScreen() {
           contentContainerStyle={styles.listContent}
         />
       )}
-    </Screen>
+    </ScreenWithoutScroll>
   );
 }
 
-function FacultySectionCard({ section, expanded, onToggle }: { section: FacultySection; expanded: boolean; onToggle: () => void }) {
+function FacultySectionCard({
+  section,
+  expanded,
+  onToggle,
+}: {
+  section: FacultySection;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const credits = resolveNsuCredits(section.courseCode, section.credits);
   const availableSeats = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
   const meeting = section.meetings?.[0];
@@ -135,9 +164,13 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
           <Badge variant={availableSeats > 0 ? 'success' : 'error'}>
             {availableSeats} / {section.capacity}
           </Badge>
-        </View>
-        <View style={styles.expandIcon}>
-          {expanded ? <ChevronUp size={20} color={Colors.textMuted} /> : <ChevronDown size={20} color={Colors.textMuted} />}
+          <View style={styles.expandIcon}>
+            {expanded ? (
+              <ChevronUp size={20} color={Colors.textMuted} />
+            ) : (
+              <ChevronDown size={20} color={Colors.textMuted} />
+            )}
+          </View>
         </View>
       </TouchableOpacity>
 
@@ -163,7 +196,8 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
         <View style={styles.detailRow}>
           <Users size={14} color={Colors.textMuted} />
           <Text style={styles.detailText}>
-            {section.enrolledStudents ?? section.enrolled} enrolled • {section.waitlistedStudents ?? section.waitlisted} waitlisted
+            {section.enrolledStudents ?? section.enrolled} enrolled •{' '}
+            {section.waitlistedStudents ?? section.waitlisted} waitlisted
           </Text>
         </View>
       </View>
@@ -172,9 +206,9 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
       {expanded && (
         <View style={styles.expandedContent}>
           <Divider />
-          
+
           <SectionHeader title="Enrollment Details" />
-          
+
           <View style={styles.infoGrid}>
             <InfoItem label="Capacity" value={section.capacity} />
             <InfoItem label="Enrolled" value={section.enrolledStudents ?? section.enrolled} />
@@ -188,14 +222,14 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
               <SectionHeader title="Prerequisites" />
               <View style={styles.prereqList}>
                 {section.prerequisiteCodes.map((code, index) => (
-                  <Badge key={index} variant="default" style={styles.prereqBadge}>
+                  <Badge key={index} variant="default">
                     {code}
                   </Badge>
                 ))}
               </View>
             </View>
           )}
-          
+
           {section.isArchived && (
             <View style={styles.archivedNotice}>
               <AlertCircle size={14} color={Colors.warning} />
@@ -220,6 +254,21 @@ function InfoItem({ label, value }: { label: string; value: number }) {
 }
 
 const styles = StyleSheet.create({
+  screenContainer: {
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+  },
+  summaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  summaryText: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+  },
   listContent: {
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.lg,
@@ -248,10 +297,11 @@ const styles = StyleSheet.create({
   },
   sectionBadges: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.xs,
   },
   expandIcon: {
-    padding: Spacing.xs,
+    paddingLeft: Spacing.xs,
   },
   sectionTitle: {
     ...Typography.body,
@@ -302,7 +352,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.xs,
   },
-  prereqBadge: {},
   archivedNotice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -318,5 +367,3 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
-
-import { StyleSheet } from 'react-native';

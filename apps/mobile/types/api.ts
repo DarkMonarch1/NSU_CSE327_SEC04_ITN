@@ -1,5 +1,5 @@
 /**
- * TypeScript types matching the backend API responses
+ * TypeScript types matching the backend API responses (services/api)
  */
 
 export interface ApiCourse {
@@ -9,6 +9,13 @@ export interface ApiCourse {
   department: string;
   prerequisiteCodes: string[];
   minCreditsRequired?: number;
+}
+
+export interface SectionMeeting {
+  days: string[];
+  startMinutes: number;
+  endMinutes: number;
+  room: string;
 }
 
 export interface ApiSection {
@@ -21,15 +28,8 @@ export interface ApiSection {
   enrolled: number;
   waitlisted: number;
   meetings: SectionMeeting[];
-  isArchived: boolean;
+  isArchived?: boolean;
   archivedNote?: string;
-}
-
-export interface SectionMeeting {
-  days: string[];
-  startMinutes: number;
-  endMinutes: number;
-  room: string;
 }
 
 export interface EnrichedSection extends ApiSection {
@@ -42,8 +42,14 @@ export interface EnrichedSection extends ApiSection {
   isFull?: boolean;
 }
 
+export interface CourseWithSections {
+  course: ApiCourse;
+  sections: EnrichedSection[];
+}
+
 export interface PaginatedResponse<T> {
   items: T[];
+  sections?: T[];
   total: number;
   page: number;
   limit: number;
@@ -53,15 +59,23 @@ export interface PaginatedResponse<T> {
 export interface AuthSession {
   token: string;
   studentId: string;
-  role: 'student' | 'faculty' | 'admin';
   email: string;
+  role: 'student' | 'faculty' | 'admin';
+  issuedAt: string;
+  expiresAt: string;
   name?: string;
   programCode?: string;
 }
 
+export interface AuthSessionResponse {
+  session: AuthSession;
+}
+
 export interface OtpRequestResponse {
   requestId: string;
-  message: string;
+  email: string;
+  expiresAt: string;
+  demoCode?: string;
 }
 
 export interface OtpVerifyRequest {
@@ -73,6 +87,7 @@ export interface OtpVerifyRequest {
 export interface StudentProgram {
   programCode: string;
   programName: string;
+  department: string;
   requiredCredits: number;
 }
 
@@ -84,9 +99,28 @@ export interface CompletedCourse {
 
 export interface AcademicRecord {
   studentId: string;
+  name?: string | null;
+  programCode?: string;
+  programName?: string;
+  department?: string;
+  requiredCredits?: number;
   completedCourses: CompletedCourse[];
   creditsCompleted: number;
   cgpa: number;
+}
+
+export interface AcademicRecordResponse {
+  record: AcademicRecord;
+}
+
+export interface ProfileUpdateResponse {
+  session: AuthSession;
+  record: AcademicRecord;
+  profile: {
+    studentId: string;
+    name: string;
+    program: StudentProgram;
+  };
 }
 
 export interface NsuProgram {
@@ -94,18 +128,35 @@ export interface NsuProgram {
   name: string;
   department: string;
   requiredCredits: number;
-  corePrefixes: string[];
-  curriculumPrefixes?: string[];
-  curriculumCodes?: string[];
-  idSuffixes: string[];
+  corePrefixes: readonly string[] | string[];
+  curriculumPrefixes?: readonly string[] | string[];
+  curriculumCodes?: readonly string[] | string[];
+  idSuffixes: readonly string[] | string[];
 }
 
+export interface NsuProgramsResponse {
+  programs: NsuProgram[];
+  fallback: NsuProgram;
+}
+
+export type TimeWindowOption = 'Any' | 'Morning' | 'Midday' | 'Afternoon';
+export type PreferredDaysOption = 'Any' | 'ST' | 'MW' | 'RA';
+
 export interface AutoAdvisorPreferences {
-  preferredTimeWindow?: string;
-  preferredDays?: string;
-  preferredFaculty?: string;
+  timeWindow: TimeWindowOption;
+  preferredDays: PreferredDaysOption;
+  preferredFacultyInitials: string[];
   targetCredits: number;
-  maxCourses?: number;
+  weightPrereq: number;
+  weightGaps: number;
+  weightPreference: number;
+}
+
+export interface ScheduleClash {
+  courseCodeA: string;
+  courseCodeB: string;
+  day: string;
+  message: string;
 }
 
 export interface GeneratedPlan {
@@ -113,21 +164,29 @@ export interface GeneratedPlan {
   sections: EnrichedSection[];
   courses: ApiCourse[];
   totalCredits: number;
+  totalIdleGapMinutes: number;
   preferenceScore: number;
-  coursesUnlocked: number;
+  coursesUnlocked: string[];
+  clashes: ScheduleClash[];
 }
 
 export interface AutoAdviseResponse {
   plans: GeneratedPlan[];
 }
 
-export interface RegistrationReceipt {
-  id: string;
+export interface RegistrationRequest {
   studentId: string;
   termCode: string;
-  sections: EnrichedSection[];
+  sectionIds: string[];
+}
+
+export interface RegistrationReceipt {
+  transactionId: string;
+  studentId: string;
+  termCode: string;
   totalCredits: number;
-  timestamp: string;
+  sections: EnrichedSection[];
+  issuedAt: string;
 }
 
 export interface FacultySection extends EnrichedSection {
@@ -135,17 +194,23 @@ export interface FacultySection extends EnrichedSection {
   waitlistedStudents?: number;
 }
 
-export interface AdminHealth {
-  status: string;
-  database: string;
-  redis?: string;
-  timestamp: string;
+export interface FacultySectionsResponse {
+  sections: FacultySection[];
+  total: number;
 }
 
 export interface CatalogInfo {
   termCode: string;
-  termName: string;
-  totalCourses: number;
-  totalSections: number;
-  departments: string[];
+  source: 'rds4-inbox' | 'seed' | 'test' | 'postgres';
+  file?: string;
+  courses: number;
+  sections: number;
+  archivedSections: number;
+}
+
+export interface AdminHealth {
+  status: string;
+  termCode: string;
+  catalogInfo: CatalogInfo;
+  services: string[];
 }

@@ -65,6 +65,7 @@ export function assertNsuEmail(raw: string): string {
 export function studentIdFromEmail(email: string): string | null {
   const normalized = normalizeEmail(email);
   if (normalized === 'jihanur.ratul.241@northsouth.edu') return '2412159042';
+  if (normalized === 'md.junayed.241@northsouth.edu') return '2412159142';
   const local = normalized.split('@')[0] ?? '';
   return /^\d{10}$/.test(local) ? local : null;
 }
@@ -75,6 +76,7 @@ function inferRole(email: string): AuthSession['role'] {
   if (normalized === 'faculty.ece@northsouth.edu' || normalized === 'nova.ahmed@northsouth.edu') return 'faculty';
   if (normalized === 'admin.registrar@northsouth.edu') return 'admin';
   if (normalized === 'jihanur.ratul.241@northsouth.edu') return 'student';
+  if (normalized === 'md.junayed.241@northsouth.edu') return 'student';
 
   const local = normalized.split('@')[0] ?? '';
   if (/faculty|prof|sir|madam|dr|itn|intisar/i.test(local)) return 'faculty';

@@ -3,12 +3,33 @@
  * Search courses, add/remove completed courses with grades, save transcript
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, FlatList, ScrollView, Alert, Platform, TouchableOpacity } from 'react-native';
-import { useAuth } from '@/hooks/useAuth';
-import { catalogApi, studentApi, calculateEarnedCredits, calculateCgpa, calculateStanding, resolveNsuCredits } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
+  View,
+  Text,
+  FlatList,
+  ScrollView,
+  Alert,
+  Platform,
+  TouchableOpacity,
+  StyleSheet,
+  KeyboardAvoidingView,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  catalogApi,
+  studentApi,
+  calculateEarnedCredits,
+  calculateCgpa,
+  calculateStanding,
+  resolveNsuCredits,
+} from '@/lib/api';
+import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
   Screen,
   Card,
   Input,
@@ -18,88 +39,77 @@ import {
   SectionHeader,
   LoadingSpinner,
   EmptyState,
-  ListItem,
   AlertBanner,
   Modal,
-  Header,
 } from '@/components/UI';
 import {
-  Search,
   Plus,
   Trash2,
-  Save,
   GraduationCap,
   Award,
   TrendingUp,
   BookOpen,
   ChevronDown,
-  ChevronUp,
-  X,
   CheckCircle2,
-  AlertCircle,
-  Loader2,
 } from 'lucide-react-native';
 import { GRADE_OPTIONS } from '@/constants/api';
-import { ApiCourse, CompletedCourse } from '@/types/api';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { AcademicRecord, ApiCourse, CompletedCourse } from '@/types/api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 export default function TranscriptScreen() {
   const { session, refreshSession } = useAuth();
   const queryClient = useQueryClient();
-  
+
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [selectedGrade, setSelectedGrade] = useState('A');
   const [showCourseSearch, setShowCourseSearch] = useState(false);
   const [showGradePicker, setShowGradePicker] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  
-  // Completed courses from server
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Completed courses & record metadata from server
+  const [academicRecord, setAcademicRecord] = useState<AcademicRecord | null>(null);
   const [completedCourses, setCompletedCourses] = useState<CompletedCourse[]>([]);
   const [isLoadingTranscript, setIsLoadingTranscript] = useState(true);
 
-  // Fetch all courses for search
+  const isStudent = session?.role === 'student';
+
+  // Fetch all courses for search (unpaginated GET /api/courses)
   const {
     data: coursesData,
     isLoading: isLoadingCourses,
-    refetch: refetchCourses,
   } = useQuery({
     queryKey: ['allCourses'],
-    queryFn: async () => {
-      const allCourses: ApiCourse[] = [];
-      let page = 1;
-      let hasMore = true;
-      while (hasMore) {
-        const response = await catalogApi.getCourses(page, 100);
-        allCourses.push(...response.items);
-        hasMore = page < response.totalPages;
-        page++;
-      }
-      return allCourses;
-    },
-    staleTime: 1000 * 60 * 10, // 10 minutes
+    queryFn: () => catalogApi.getCourses(),
+    staleTime: 1000 * 60 * 10,
   });
 
-  // Fetch student transcript on mount
+  const loadTranscript = useCallback(async () => {
+    if (!isStudent) {
+      setIsLoadingTranscript(false);
+      return;
+    }
+    setIsLoadingTranscript(true);
+    try {
+      const record = await studentApi.getCompletedCourses();
+      setAcademicRecord(record);
+      setCompletedCourses(record.completedCourses ?? []);
+    } catch (error) {
+      console.error('Failed to load transcript:', error);
+    } finally {
+      setIsLoadingTranscript(false);
+    }
+  }, [isStudent]);
+
   useEffect(() => {
-    const loadTranscript = async () => {
-      try {
-        const transcript = await studentApi.getCompletedCourses();
-        setCompletedCourses(transcript);
-      } catch (error) {
-        console.error('Failed to load transcript:', error);
-      } finally {
-        setIsLoadingTranscript(false);
-      }
-    };
     loadTranscript();
-  }, []);
+  }, [loadTranscript]);
 
   // Debounce search
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
-    }, 300);
+    }, 200);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -108,66 +118,83 @@ export default function TranscriptScreen() {
     if (!coursesData) return [];
     const query = debouncedSearch.toLowerCase().trim();
     if (!query) return coursesData.slice(0, 50);
-    return coursesData.filter(course =>
-      course.code.toLowerCase().includes(query) ||
-      course.title.toLowerCase().includes(query)
-    ).slice(0, 50);
+    return coursesData
+      .filter(
+        (course) =>
+          course.code.toLowerCase().includes(query) ||
+          course.title.toLowerCase().includes(query)
+      )
+      .slice(0, 50);
   }, [coursesData, debouncedSearch]);
 
   // Calculate stats
-  const stats = useMemo(() => ({
-    earnedCredits: calculateEarnedCredits(completedCourses),
-    cgpa: calculateCgpa(completedCourses),
-    standing: calculateStanding(calculateEarnedCredits(completedCourses)),
-  }), [completedCourses]);
+  const stats = useMemo(() => {
+    const earnedCredits = calculateEarnedCredits(completedCourses);
+    return {
+      earnedCredits,
+      cgpa: calculateCgpa(completedCourses),
+      standing: calculateStanding(earnedCredits),
+    };
+  }, [completedCourses]);
 
-  // Detect program from student ID
-  const programCode = session?.programCode;
-  const programName = programCode ? getProgramName(programCode) : null;
+  const requiredCredits = academicRecord?.requiredCredits ?? 130;
+  const programCode = academicRecord?.programCode ?? session?.programCode;
+  const programName =
+    academicRecord?.programName ?? (programCode ? getProgramName(programCode) : null);
 
   const handleAddCourse = (course: ApiCourse) => {
-    const exists = completedCourses.some(c => c.code === course.code);
+    const exists = completedCourses.some((c) => c.code === course.code);
     if (exists) {
       Alert.alert('Already Added', 'This course is already in your transcript.');
       return;
     }
     const newCourse: CompletedCourse = {
       code: course.code,
-      grade: selectedGrade,
+      grade: 'A',
       credits: resolveNsuCredits(course.code, course.credits),
     };
-    setCompletedCourses(prev => [...prev, newCourse]);
+    setCompletedCourses((prev) => [...prev, newCourse]);
     setShowCourseSearch(false);
     setSearchQuery('');
   };
 
   const handleRemoveCourse = (code: string) => {
-    setCompletedCourses(prev => prev.filter(c => c.code !== code));
+    setCompletedCourses((prev) => prev.filter((c) => c.code !== code));
   };
 
   const handleGradeChange = (code: string, grade: string) => {
-    setCompletedCourses(prev => prev.map(c => c.code === code ? { ...c, grade } : c));
+    setCompletedCourses((prev) => prev.map((c) => (c.code === code ? { ...c, grade } : c)));
     setShowGradePicker(null);
   };
 
   const handleSaveTranscript = async () => {
     setSaveError(null);
+    setIsSaving(true);
     try {
-      await studentApi.saveCompletedCourses(completedCourses);
+      const updated = await studentApi.saveCompletedCourses(completedCourses);
+      setAcademicRecord(updated);
+      setCompletedCourses(updated.completedCourses ?? completedCourses);
       await refreshSession();
+      queryClient.invalidateQueries({ queryKey: ['autoAdvise'] });
       Alert.alert('Success', 'Transcript saved successfully!');
     } catch (error: any) {
       setSaveError(error.message ?? 'Failed to save transcript. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const renderCompletedCourse = ({ item }: { item: CompletedCourse }) => (
-    <CompletedCourseCard
-      course={item}
-      onGradePress={() => setShowGradePicker(item.code)}
-      onRemove={() => handleRemoveCourse(item.code)}
-    />
-  );
+  if (!isStudent) {
+    return (
+      <Screen>
+        <EmptyState
+          title="Student Transcript Only"
+          subtitle="Completed courses and CGPA tracking are available when signed in as a student."
+          icon={<GraduationCap size={48} color={Colors.textMuted} />}
+        />
+      </Screen>
+    );
+  }
 
   if (isLoadingTranscript) {
     return (
@@ -177,13 +204,15 @@ export default function TranscriptScreen() {
     );
   }
 
+  const activeGradeCourse = completedCourses.find((c) => c.code === showGradePicker);
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={{ flex: 1, backgroundColor: Colors.background }}
       keyboardVerticalOffset={0}
     >
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{ flex: 1 }} edges={['left', 'right']}>
         <ScrollView
           contentContainerStyle={{
             paddingHorizontal: Spacing.md,
@@ -193,56 +222,55 @@ export default function TranscriptScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header */}
-          <Header title="Transcript" />
-          <Divider />
-
           {/* Stats Cards */}
           <View style={styles.statsContainer}>
-            // @ts-ignore
             <StatCard
-              icon={GraduationCap as any}
+              icon={GraduationCap}
               iconColor={Colors.nsuTeal}
               title="Earned Credits"
               value={`${stats.earnedCredits} Cr`}
-              subtitle={`${stats.standing}`}
+              subtitle={stats.standing}
             />
-            // @ts-ignore
             <StatCard
-              icon={Award as any}
+              icon={Award}
               iconColor={Colors.indigo}
               title="NSU CGPA"
               value={stats.cgpa.toFixed(2)}
               subtitle="4.0 Scale"
             />
-            // @ts-ignore
             <StatCard
-              icon={TrendingUp as any}
+              icon={TrendingUp}
               iconColor={Colors.warning}
               title="Standing"
               value={stats.standing}
-              subtitle={programName ?? 'Program not set'}
+              subtitle={programCode ?? 'NSU'}
             />
           </View>
 
           {/* Program Badge */}
-          {programName && (
+          {(programName || programCode) && (
             <Card style={styles.programCard}>
               <View style={styles.programCardContent}>
                 <View style={styles.programBadge}>
                   <GraduationCap size={20} color={Colors.indigo} />
-                  <Text style={styles.programBadgeText}>{programCode}</Text>
+                  <Text style={styles.programBadgeText}>{programCode ?? 'GEN'}</Text>
                 </View>
-                <View>
-                  <Text style={styles.programName}>{programName}</Text>
-                  <Text style={styles.programCredits}>{stats.earnedCredits} / 130 Credits Completed</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.programName}>{programName ?? 'Undergraduate Program'}</Text>
+                  <Text style={styles.programCredits}>
+                    {stats.earnedCredits} / {requiredCredits} Credits Completed
+                  </Text>
                 </View>
-                <View style={styles.programProgress}>
-                  <View style={[
+              </View>
+              <View style={styles.programProgress}>
+                <View
+                  style={[
                     styles.progressBar,
-                    { width: `${Math.min(100, (stats.earnedCredits / 130) * 100)}%` }
-                  ]} />
-                </View>
+                    {
+                      width: `${Math.min(100, (stats.earnedCredits / Math.max(requiredCredits, 1)) * 100)}%`,
+                    },
+                  ]}
+                />
               </View>
             </Card>
           )}
@@ -250,8 +278,20 @@ export default function TranscriptScreen() {
           <Divider />
 
           {/* Completed Courses List */}
-          <SectionHeader title="Completed Courses" subtitle={`${completedCourses.length} course${completedCourses.length !== 1 ? 's' : ''} recorded`} />
-          
+          <SectionHeader
+            title="Completed Courses"
+            subtitle={`${completedCourses.length} course${completedCourses.length !== 1 ? 's' : ''} recorded`}
+            action={
+              <Button
+                title="Add Course"
+                size="sm"
+                leftIcon={<Plus size={16} color={Colors.white} />}
+                onPress={() => setShowCourseSearch(true)}
+                style={{ width: 'auto' }}
+              />
+            }
+          />
+
           {completedCourses.length === 0 ? (
             <EmptyState
               title="No Courses Added"
@@ -262,13 +302,16 @@ export default function TranscriptScreen() {
               }
             />
           ) : (
-            <FlatList
-              data={completedCourses}
-              renderItem={renderCompletedCourse}
-              keyExtractor={item => item.code}
-              ListHeaderComponent={<Divider />}
-              showsVerticalScrollIndicator={false}
-            />
+            <View>
+              {completedCourses.map((item) => (
+                <CompletedCourseCard
+                  key={item.code}
+                  course={item}
+                  onGradePress={() => setShowGradePicker(item.code)}
+                  onRemove={() => handleRemoveCourse(item.code)}
+                />
+              ))}
+            </View>
           )}
 
           {saveError && (
@@ -278,21 +321,41 @@ export default function TranscriptScreen() {
           <Button
             title="Save Transcript"
             onPress={handleSaveTranscript}
+            loading={isSaving}
             style={{ marginTop: Spacing.md }}
           />
           <Button
             title="Refresh from Server"
             variant="outline"
-            onPress={() => {
-              setIsLoadingTranscript(true);
-              studentApi.getCompletedCourses().then(courses => {
-                setCompletedCourses(courses);
-                setIsLoadingTranscript(false);
-              }).catch(() => setIsLoadingTranscript(false));
-            }}
+            onPress={loadTranscript}
             style={{ marginTop: Spacing.sm }}
           />
         </ScrollView>
+
+        <CourseSearchModal
+          visible={showCourseSearch}
+          onClose={() => {
+            setShowCourseSearch(false);
+            setSearchQuery('');
+          }}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          courses={filteredCourses}
+          onSelect={handleAddCourse}
+          isLoading={isLoadingCourses}
+        />
+
+        <GradePickerModal
+          visible={!!showGradePicker}
+          onClose={() => setShowGradePicker(null)}
+          courseCode={activeGradeCourse?.code ?? ''}
+          currentGrade={activeGradeCourse?.grade ?? 'A'}
+          onSelect={(grade) => {
+            if (showGradePicker) {
+              handleGradeChange(showGradePicker, grade);
+            }
+          }}
+        />
       </SafeAreaView>
     </KeyboardAvoidingView>
   );
@@ -300,8 +363,14 @@ export default function TranscriptScreen() {
 
 // Helper Components
 
-function StatCard({ icon: Icon, iconColor, title, value, subtitle }: {
-  icon: React.ComponentType<{ size?: number; color?: string }>;
+function StatCard({
+  icon: Icon,
+  iconColor,
+  title,
+  value,
+  subtitle,
+}: {
+  icon: React.ComponentType<any>;
   iconColor: string;
   title: string;
   value: string;
@@ -310,18 +379,22 @@ function StatCard({ icon: Icon, iconColor, title, value, subtitle }: {
   return (
     <Card style={styles.statCard}>
       <View style={styles.statIconContainer}>
-        <Icon size={24} color={iconColor} />
+        <Icon size={22} color={iconColor} />
       </View>
       <View style={styles.statContent}>
         <Text style={styles.statValue}>{value}</Text>
         <Text style={styles.statTitle}>{title}</Text>
-        <Text style={styles.statSubtitle}>{subtitle}</Text>
+        <Text style={styles.statSubtitle} numberOfLines={1}>{subtitle}</Text>
       </View>
     </Card>
   );
 }
 
-function CompletedCourseCard({ course, onGradePress, onRemove }: {
+function CompletedCourseCard({
+  course,
+  onGradePress,
+  onRemove,
+}: {
   course: CompletedCourse;
   onGradePress: () => void;
   onRemove: () => void;
@@ -349,12 +422,15 @@ function CompletedCourseCard({ course, onGradePress, onRemove }: {
           <Trash2 size={20} color={Colors.textMuted} />
         </TouchableOpacity>
       </View>
-      
+
       <View style={styles.courseGradeRow}>
-        <TouchableOpacity onPress={onGradePress} style={[
-          styles.gradeBadge,
-          { backgroundColor: gradeColor + '20', borderColor: gradeColor }
-        ]}>
+        <TouchableOpacity
+          onPress={onGradePress}
+          style={[
+            styles.gradeBadge,
+            { backgroundColor: gradeColor + '20', borderColor: gradeColor },
+          ]}
+        >
           <Text style={[styles.gradeBadgeText, { color: gradeColor }]}>{course.grade}</Text>
           <ChevronDown size={14} color={gradeColor} />
         </TouchableOpacity>
@@ -364,18 +440,33 @@ function CompletedCourseCard({ course, onGradePress, onRemove }: {
   );
 }
 
-function CourseSearchModal({ visible, onClose, courses, onSelect, isLoading }: {
+function CourseSearchModal({
+  visible,
+  onClose,
+  searchQuery,
+  onSearchChange,
+  courses,
+  onSelect,
+  isLoading,
+}: {
   visible: boolean;
   onClose: () => void;
+  searchQuery: string;
+  onSearchChange: (text: string) => void;
   courses: ApiCourse[];
   onSelect: (course: ApiCourse) => void;
   isLoading: boolean;
 }) {
-  if (!visible) return null;
-
   return (
     <Modal visible={visible} onClose={onClose} title="Add Completed Course">
-      <View style={styles.modalContent}>
+      <View>
+        <Input
+          placeholder="Search course code or title (e.g. CSE 215)"
+          value={searchQuery}
+          onChangeText={onSearchChange}
+          autoCapitalize="characters"
+        />
+
         {isLoading ? (
           <LoadingSpinner style={{ marginVertical: Spacing.lg }} />
         ) : courses.length === 0 ? (
@@ -383,13 +474,12 @@ function CourseSearchModal({ visible, onClose, courses, onSelect, isLoading }: {
         ) : (
           <FlatList
             data={courses}
+            style={{ maxHeight: 340 }}
+            keyboardShouldPersistTaps="handled"
             renderItem={({ item }) => (
               <TouchableOpacity
                 style={styles.modalCourseItem}
-                onPress={() => {
-                  onSelect(item);
-                  onClose();
-                }}
+                onPress={() => onSelect(item)}
               >
                 <View style={styles.modalCourseInfo}>
                   <Text style={styles.modalCourseCode}>{item.code}</Text>
@@ -398,10 +488,10 @@ function CourseSearchModal({ visible, onClose, courses, onSelect, isLoading }: {
                     {item.department} • {resolveNsuCredits(item.code, item.credits)} Cr
                   </Text>
                 </View>
-                <Plus size={24} color={Colors.nsuTeal} />
+                <Plus size={22} color={Colors.nsuTeal} />
               </TouchableOpacity>
             )}
-            keyExtractor={item => item.code}
+            keyExtractor={(item) => item.code}
             showsVerticalScrollIndicator={false}
           />
         )}
@@ -410,44 +500,48 @@ function CourseSearchModal({ visible, onClose, courses, onSelect, isLoading }: {
   );
 }
 
-function GradePickerModal({ visible, onClose, currentGrade, onSelect }: {
+function GradePickerModal({
+  visible,
+  onClose,
+  courseCode,
+  currentGrade,
+  onSelect,
+}: {
   visible: boolean;
   onClose: () => void;
+  courseCode: string;
   currentGrade: string;
   onSelect: (grade: string) => void;
 }) {
-  if (!visible) return null;
-
   return (
-    <Modal visible={visible} onClose={onClose} title="Select Grade">
-      <View style={styles.modalContent}>
-        {GRADE_OPTIONS.map(grade => (
+    <Modal visible={visible} onClose={onClose} title={courseCode ? `Grade for ${courseCode}` : 'Select Grade'}>
+      <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+        {GRADE_OPTIONS.map((grade) => (
           <TouchableOpacity
             key={grade}
             style={[
               styles.modalGradeOption,
               currentGrade === grade && styles.modalGradeOptionActive,
             ]}
-            onPress={() => {
-              onSelect(grade);
-              onClose();
-            }}
+            onPress={() => onSelect(grade)}
           >
-            <Text style={[
-              Typography.bodyBold,
-              currentGrade === grade ? styles.modalGradeOptionTextActive : styles.modalGradeOptionText,
-            ]}>
+            <Text
+              style={[
+                Typography.bodyBold,
+                currentGrade === grade ? styles.modalGradeOptionTextActive : styles.modalGradeOptionText,
+              ]}
+            >
               {grade}
             </Text>
             {currentGrade === grade && <CheckCircle2 size={20} color={Colors.nsuTeal} />}
           </TouchableOpacity>
         ))}
-      </View>
+      </ScrollView>
     </Modal>
   );
 }
 
-// Helper function
+// Helper fallback if server programName is absent
 function getProgramName(code: string): string {
   const programs: Record<string, string> = {
     'CSE': 'BS in Computer Science & Engineering',
@@ -468,6 +562,7 @@ function getProgramName(code: string): string {
     'SOC': 'BA in Sociology',
     'HGS': 'BA in History & Global Studies',
     'ARCH': 'Bachelor of Architecture',
+    'GEN': 'General Undergraduate',
   };
   return programs[code] ?? code;
 }
@@ -480,24 +575,24 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    padding: Spacing.md,
+    padding: Spacing.sm,
   },
   statIconContainer: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     borderRadius: BorderRadius.md,
     backgroundColor: Colors.nsuTeal + '20',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   statContent: { flex: 1 },
   statValue: {
-    ...Typography.h2,
+    ...Typography.h3,
     color: Colors.textPrimary,
   },
   statTitle: {
-    ...Typography.caption,
+    ...Typography.smallBold,
     color: Colors.textSecondary,
   },
   statSubtitle: {
@@ -534,11 +629,10 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   programProgress: {
-    flex: 1,
     height: 6,
     backgroundColor: Colors.border,
     borderRadius: BorderRadius.full,
-    marginLeft: Spacing.md,
+    marginTop: Spacing.md,
     overflow: 'hidden',
   },
   progressBar: {
@@ -591,18 +685,16 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.textSecondary,
   },
-  modalContent: {
-    maxHeight: '70%',
-  },
   modalCourseItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
-  modalCourseInfo: { flex: 1 },
+  modalCourseInfo: { flex: 1, marginRight: Spacing.sm },
   modalCourseCode: {
     ...Typography.bodyBold,
     color: Colors.textPrimary,
@@ -635,5 +727,3 @@ const styles = StyleSheet.create({
     color: Colors.indigo,
   },
 });
-
-import { StyleSheet, KeyboardAvoidingView, SafeAreaView } from 'react-native';

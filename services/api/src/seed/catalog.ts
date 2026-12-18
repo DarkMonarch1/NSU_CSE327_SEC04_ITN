@@ -223,46 +223,54 @@ export const SEED_SECTIONS: readonly Section[] = [
   }
 ];
 
+const DEMO_CSE_COMPLETED_COURSES: readonly { code: string; grade: string }[] = [
+  { code: 'CSE 115', grade: 'A' },
+  { code: 'CSE 173', grade: 'A' },
+  { code: 'CSE 215', grade: 'A' },
+  { code: 'CSE 225', grade: 'A-' },
+  { code: 'CSE 231', grade: 'B+' },
+  { code: 'CSE 311', grade: 'A-' },
+  { code: 'MAT 120', grade: 'A' },
+  { code: 'MAT 130', grade: 'A-' },
+  { code: 'MAT 251', grade: 'B' },
+  { code: 'CSE 273', grade: 'A' },
+  { code: 'CSE 323', grade: 'A' },
+  { code: 'CSE 332', grade: 'A' },
+  { code: 'CSE 340', grade: 'A' },
+  { code: 'CSE 445', grade: 'A' },
+  { code: 'CSE 482', grade: 'A' },
+  { code: 'MAT 350', grade: 'A' },
+  { code: 'PHY 107', grade: 'A' },
+  { code: 'ENG 102', grade: 'A' },
+  { code: 'CSE 371', grade: 'A-' },
+  { code: 'CSE 373', grade: 'A-' },
+  { code: 'CSE 381', grade: 'B+' },
+  { code: 'CSE 411', grade: 'B+' },
+  { code: 'CSE 412', grade: 'B+' },
+  { code: 'CSE 413', grade: 'B+' },
+  { code: 'CSE 437', grade: 'B+' },
+  { code: 'CSE 438', grade: 'B+' },
+  { code: 'CSE 465', grade: 'B+' },
+  { code: 'CSE 491', grade: 'B+' },
+  { code: 'MAT 250', grade: 'B+' },
+  { code: 'PHY 108', grade: 'B+' },
+  { code: 'ENG 103', grade: 'B+' },
+  { code: 'CHE 101', grade: 'B+' }
+];
+
 export const SEED_STUDENTS: readonly AcademicRecord[] = [
   {
     studentId: '2412159042',
     // 32 completed 3-credit courses = 96 earned credits.
     // Quality points: 13 A (4.00), 5 A- (3.70), 13 B+ (3.30), 1 B (3.00)
     // => 349.2 / 96 = 3.6375, stored as 3.64.
-    completedCourses: [
-      { code: 'CSE 115', grade: 'A' },
-      { code: 'CSE 173', grade: 'A' },
-      { code: 'CSE 215', grade: 'A' },
-      { code: 'CSE 225', grade: 'A-' },
-      { code: 'CSE 231', grade: 'B+' },
-      { code: 'CSE 311', grade: 'A-' },
-      { code: 'MAT 120', grade: 'A' },
-      { code: 'MAT 130', grade: 'A-' },
-      { code: 'MAT 251', grade: 'B' },
-      { code: 'CSE 273', grade: 'A' },
-      { code: 'CSE 323', grade: 'A' },
-      { code: 'CSE 332', grade: 'A' },
-      { code: 'CSE 340', grade: 'A' },
-      { code: 'CSE 445', grade: 'A' },
-      { code: 'CSE 482', grade: 'A' },
-      { code: 'MAT 350', grade: 'A' },
-      { code: 'PHY 107', grade: 'A' },
-      { code: 'ENG 102', grade: 'A' },
-      { code: 'CSE 371', grade: 'A-' },
-      { code: 'CSE 373', grade: 'A-' },
-      { code: 'CSE 381', grade: 'B+' },
-      { code: 'CSE 411', grade: 'B+' },
-      { code: 'CSE 412', grade: 'B+' },
-      { code: 'CSE 413', grade: 'B+' },
-      { code: 'CSE 437', grade: 'B+' },
-      { code: 'CSE 438', grade: 'B+' },
-      { code: 'CSE 465', grade: 'B+' },
-      { code: 'CSE 491', grade: 'B+' },
-      { code: 'MAT 250', grade: 'B+' },
-      { code: 'PHY 108', grade: 'B+' },
-      { code: 'ENG 103', grade: 'B+' },
-      { code: 'CHE 101', grade: 'B+' }
-    ],
+    completedCourses: DEMO_CSE_COMPLETED_COURSES.map((course) => ({ ...course })),
+    creditsCompleted: 96,
+    cgpa: 3.64
+  },
+  {
+    studentId: '2412159142',
+    completedCourses: DEMO_CSE_COMPLETED_COURSES.map((course) => ({ ...course })),
     creditsCompleted: 96,
     cgpa: 3.64
   }

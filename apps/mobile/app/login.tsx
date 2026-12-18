@@ -3,12 +3,26 @@
  * Handles OTP authentication, quick sign-in, and student profile setup
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Alert, TouchableOpacity } from 'react-native';
-import { useAuth } from '@/hooks/useAuth';
-import { authApi, studentApi, catalogApi, calculateEarnedCredits, calculateCgpa, calculateStanding, resolveNsuCredits } from '@/lib/api';
-import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
+import React, { useState, useEffect } from 'react';
 import {
+  View,
+  Text,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useAuth } from '@/hooks/useAuth';
+import { authApi, catalogApi } from '@/lib/api';
+import {
+  Colors,
+  Typography,
+  Spacing,
+  BorderRadius,
   Screen,
   Card,
   Input,
@@ -18,27 +32,19 @@ import {
   Divider,
   SectionHeader,
   LoadingSpinner,
-  EmptyState,
   Header,
 } from '@/components/UI';
 import {
   Mail,
   Lock,
-  User,
   GraduationCap,
   Zap,
   ShieldCheck,
   BookOpen,
   Users,
   ChevronRight,
-  Eye,
-  EyeOff,
-  CheckCircle2,
-  AlertCircle,
-  Loader2,
 } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
-import { QUICK_SIGN_IN_TOKENS, DEPARTMENT_FILTERS, GRADE_OPTIONS } from '@/constants/api';
+import { QUICK_SIGN_IN_TOKENS } from '@/constants/api';
 import { NsuProgram } from '@/types/api';
 
 const QUICK_ACCOUNTS = [
@@ -46,6 +52,15 @@ const QUICK_ACCOUNTS = [
     token: QUICK_SIGN_IN_TOKENS.student,
     name: 'Jihanur Rahman Ratul',
     email: 'jihanur.ratul.241@northsouth.edu',
+    role: 'student' as const,
+    icon: GraduationCap,
+    color: Colors.nsuTeal,
+    badge: 'CSE • 130 Cr',
+  },
+  {
+    token: QUICK_SIGN_IN_TOKENS.studentJunayed,
+    name: 'Md Junayed Uddin',
+    email: 'md.junayed.241@northsouth.edu',
     role: 'student' as const,
     icon: GraduationCap,
     color: Colors.nsuTeal,
@@ -80,18 +95,21 @@ const QUICK_ACCOUNTS = [
   },
 ];
 
+const NSU_STUDENT_ID_REGEX = /^\d{10}$/;
+
 export default function LoginScreen() {
-  const { session, login, isReady } = useAuth();
+  const { session, login, updateProfile, isReady } = useAuth();
   const router = useRouter();
-  
+
   const [activeTab, setActiveTab] = useState<'otp' | 'quick'>('otp');
   const [email, setEmail] = useState('');
   const [requestId, setRequestId] = useState('');
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [showOtpInput, setShowOtpInput] = useState(false);
   const [otpError, setOtpError] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
-  
+
   // Profile setup state
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [profileName, setProfileName] = useState('');
@@ -110,8 +128,9 @@ export default function LoginScreen() {
 
   // Detect program from student ID suffix
   useEffect(() => {
-    if (profileStudentId.length === 10 && programRegistry) {
-      const suffix = profileStudentId.slice(-2);
+    const cleanId = profileStudentId.replace(/\D/g, '');
+    if (cleanId.length === 10 && programRegistry) {
+      const suffix = cleanId.slice(-2);
       const program = programRegistry.find(p => p.idSuffixes.includes(suffix));
       setDetectedProgram(program ?? null);
     } else {
@@ -119,24 +138,28 @@ export default function LoginScreen() {
     }
   }, [profileStudentId, programRegistry]);
 
-  // Auto-redirect if already logged in
+  // Auto-redirect if already logged in (unless completing profile setup)
   useEffect(() => {
-    if (isReady && session) {
-      router.replace('/(tabs)');
+    if (isReady && session && !showProfileForm) {
+      router.replace('/(tabs)/catalog');
     }
-  }, [isReady, session, router]);
+  }, [isReady, session, showProfileForm, router]);
 
   const handleRequestOtp = async () => {
-    if (!email.endsWith('@northsouth.edu')) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail.endsWith('@northsouth.edu')) {
       setOtpError('Please use your @northsouth.edu email address');
       return;
     }
-    
+
     setIsLoading(true);
-    setOtpError(undefined as any);
+    setOtpError(undefined);
     try {
-      const response = await authApi.requestOtp(email);
+      const response = await authApi.requestOtp(normalizedEmail);
+      setEmail(response.email);
       setRequestId(response.requestId);
+      setDemoCode(response.demoCode ?? null);
+      setCode('');
       setShowOtpInput(true);
     } catch (error: any) {
       setOtpError(error.message ?? 'Failed to send OTP. Please try again.');
@@ -146,22 +169,26 @@ export default function LoginScreen() {
   };
 
   const handleVerifyOtp = async () => {
-    if (!code || code.length !== 6) {
+    const cleanCode = code.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
       setOtpError('Please enter the 6-digit code');
       return;
     }
-    
+
     setIsLoading(true);
-    setOtpError(undefined as any);
+    setOtpError(undefined);
     try {
-      const newSession = await authApi.verifyOtp({ requestId, email, code });
+      const newSession = await authApi.verifyOtp({
+        requestId,
+        email: email.trim().toLowerCase(),
+        code: cleanCode,
+      });
       login(newSession);
-      
-      // Check if student needs profile setup
-      if (newSession.role === 'student' && !newSession.studentId) {
+
+      if (newSession.role === 'student' && !NSU_STUDENT_ID_REGEX.test(newSession.studentId)) {
         setShowProfileForm(true);
       } else {
-        router.replace('/(tabs)');
+        router.replace('/(tabs)/catalog');
       }
     } catch (error: any) {
       setOtpError(error.message ?? 'Invalid code. Please try again.');
@@ -170,55 +197,24 @@ export default function LoginScreen() {
     }
   };
 
-  const handleQuickSignIn = async (token: string) => {
-    setIsLoading(true);
-    try {
-      const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/auth/quick-signin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      });
-      
-      if (!response.ok) throw new Error('Quick sign-in failed');
-      
-      const newSession = await response.json();
-      await authApi.verifyOtp({ requestId: '', email: '', code: '' }); // This will fail, need different approach
-      
-      // Actually, the quick sign-in should work differently - let's use a direct token approach
-      // For now, we'll simulate by calling the verify endpoint with a special token
-    } catch (error) {
-      console.error('Quick sign-in error:', error);
-      Alert.alert('Error', 'Quick sign-in failed. Please use OTP login.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleQuickAccountSignIn = async (account: typeof QUICK_ACCOUNTS[0]) => {
     setIsLoading(true);
     try {
-      // For demo purposes, we'll use a special endpoint or mock the session
-      // In production, this would call a dedicated quick-signin endpoint
-      const mockSession = {
-        token: account.token,
-        studentId: account.role === 'student' ? '2412159042' : '' as string,
-        role: account.role,
-        email: account.email,
-        name: account.name,
-        programCode: account.role === 'student' ? 'CSE' : '' as string,
-      };
-      
       await authApi.setStoredToken(account.token);
-      await authApi.setStoredSession(mockSession);
-      login(mockSession);
-      
-      if (account.role === 'student' && !mockSession.studentId) {
-        setShowProfileForm(true);
-      } else {
-        router.replace('/(tabs)');
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Quick sign-in failed. Please use OTP login.');
+      const serverSession = await authApi.getMe();
+      const enrichedSession = {
+        ...serverSession,
+        name: serverSession.name ?? account.name,
+      };
+      await authApi.setStoredSession(enrichedSession);
+      login(enrichedSession);
+      router.replace('/(tabs)/catalog');
+    } catch (error: any) {
+      await authApi.logout();
+      Alert.alert(
+        'Quick Sign-In Failed',
+        error?.message ?? 'Could not verify demo account with server. Please try OTP login.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -227,7 +223,7 @@ export default function LoginScreen() {
   const handleSaveProfile = async () => {
     const studentId = profileStudentId.replace(/\D/g, '').slice(0, 10);
     const name = profileName.trim().replace(/\s+/g, ' ');
-    
+
     if (studentId.length !== 10) {
       setProfileError('Enter your real 10-digit NSU Student ID (e.g. 2412159042).');
       return;
@@ -236,12 +232,13 @@ export default function LoginScreen() {
       setProfileError('Enter your full display name.');
       return;
     }
-    
+
     setProfileSaving(true);
     setProfileError(null);
     try {
-      await authApi.updateProfile(studentId, name);
-      router.replace('/(tabs)');
+      await updateProfile(studentId, name);
+      setShowProfileForm(false);
+      router.replace('/(tabs)/catalog');
     } catch (error: any) {
       setProfileError(error.message ?? 'Failed to save profile. Please try again.');
     } finally {
@@ -250,12 +247,13 @@ export default function LoginScreen() {
   };
 
   const handleSkipProfile = () => {
-    router.replace('/(tabs)');
+    setShowProfileForm(false);
+    router.replace('/(tabs)/catalog');
   };
 
   if (!isReady) {
     return (
-      <Screen style={{ flex: 1, justifyContent: 'center' }}>
+      <Screen style={{ flex: 1, justifyContent: 'center' }} edges={['top', 'bottom', 'left', 'right']}>
         <LoadingSpinner />
       </Screen>
     );
@@ -280,18 +278,18 @@ export default function LoginScreen() {
           >
             <Header title="Complete Profile" />
             <Divider />
-            
+
             <Card style={{ marginBottom: Spacing.lg }}>
               <View style={{ alignItems: 'center', marginBottom: Spacing.md }}>
                 <GraduationCap size={48} color={Colors.nsuTeal} />
                 <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginTop: Spacing.sm }}>
                   NSU Student Profile
                 </Text>
-                <Text style={{ ...Typography.body, color: Colors.textSecondary, marginTop: Spacing.xs }}>
-                  Enter your 10-digit NSU Student ID to unlock program-specific features
+                <Text style={{ ...Typography.body, color: Colors.textSecondary, marginTop: Spacing.xs, textAlign: 'center' }}>
+                  Enter your 10-digit NSU Student ID to unlock program-specific advising
                 </Text>
               </View>
-              
+
               <Input
                 label="Full Name"
                 value={profileName}
@@ -299,39 +297,40 @@ export default function LoginScreen() {
                 placeholder="e.g. Jihanur Rahman Ratul"
                 autoCapitalize="words"
               />
-              
+
               <Input
                 label="NSU Student ID (10 digits)"
                 value={profileStudentId}
-                onChangeText={setProfileStudentId}
+                onChangeText={(text) => setProfileStudentId(text.replace(/\D/g, '').slice(0, 10))}
                 placeholder="e.g. 2412159042"
                 keyboardType="numeric"
                 autoCapitalize="none"
+                maxLength={10}
               />
-              
+
               {detectedProgram && (
                 <View style={styles.detectedProgram}>
                   <GraduationCap size={16} color={Colors.indigo} />
                   <Text style={{ ...Typography.captionBold, color: Colors.indigo, marginLeft: Spacing.xs }}>
                     {detectedProgram.code} • {detectedProgram.requiredCredits} Cr
                   </Text>
-                  <Text style={{ ...Typography.caption, color: Colors.textSecondary, marginLeft: Spacing.xs }}>
+                  <Text style={{ ...Typography.caption, color: Colors.textSecondary, marginLeft: Spacing.xs, flex: 1 }}>
                     {detectedProgram.name}
                   </Text>
                 </View>
               )}
-              
+
               {profileError && (
                 <AlertBanner message={profileError} variant="error" style={{ marginTop: Spacing.md }} />
               )}
-              
+
               <Button
                 title="Save & Continue"
                 onPress={handleSaveProfile}
                 loading={profileSaving}
                 style={{ marginTop: Spacing.md }}
               />
-              
+
               <Button
                 title="Skip for Now"
                 variant="ghost"
@@ -386,7 +385,7 @@ export default function LoginScreen() {
               <Mail size={20} color={activeTab === 'otp' ? Colors.white : Colors.textSecondary} />
               <Text style={[
                 Typography.captionBold,
-                { color: activeTab === 'otp' ? Colors.white : Colors.textSecondary, marginLeft: Spacing.xs }
+                { color: activeTab === 'otp' ? Colors.white : Colors.textSecondary, marginLeft: Spacing.xs },
               ]}>
                 OTP Login
               </Text>
@@ -401,7 +400,7 @@ export default function LoginScreen() {
               <Zap size={20} color={activeTab === 'quick' ? Colors.white : Colors.textSecondary} />
               <Text style={[
                 Typography.captionBold,
-                { color: activeTab === 'quick' ? Colors.white : Colors.textSecondary, marginLeft: Spacing.xs }
+                { color: activeTab === 'quick' ? Colors.white : Colors.textSecondary, marginLeft: Spacing.xs },
               ]}>
                 Quick Sign-In
               </Text>
@@ -409,108 +408,100 @@ export default function LoginScreen() {
           </View>
 
           {activeTab === 'otp' && (
-            <>
-              <Card style={{ marginTop: Spacing.lg }}>
-                {showOtpInput ? (
-                  // OTP Verification
-                  <>
-                    <View style={styles.otpHeader}>
-                      <Lock size={24} color={Colors.nsuTeal} />
-                      <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginLeft: Spacing.sm }}>
-                        Verify Code
-                      </Text>
-                    </View>
-                    <Text style={styles.otpSubtitle}>
-                      Enter the 6-digit code sent to <Text style={{ fontWeight: '600' }}>{email}</Text>
+            <Card style={{ marginTop: Spacing.lg }}>
+              {showOtpInput ? (
+                <>
+                  <View style={styles.otpHeader}>
+                    <Lock size={24} color={Colors.nsuTeal} />
+                    <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginLeft: Spacing.sm }}>
+                      Verify Code
                     </Text>
-                    
-                    <View style={styles.otpInputContainer}>
-                      {[...Array(6)].map((_, i) => (
-                        <Input
-                          key={i}
-                          value={code[i] ?? ''}
-                          onChangeText={(text) => {
-                            const newCode = code.split('');
-                            newCode[i] = text[0] ?? '';
-                            setCode(newCode.join(''));
-                            if (i < 5 && text) {
-                              // Focus next input (would need refs in real implementation)
-                            }
-                          }}
-                          style={styles.otpInput}
-                          maxLength={1}
-                          keyboardType="numeric"
-                          autoCapitalize="none"
-                          placeholder=""
-                        />
-                      ))}
-                    </View>
-                    
-                    {otpError && (
-                      <AlertBanner message={otpError} variant="error" style={{ marginTop: Spacing.md }} />
-                    )}
-                    
-                    <Button
-                      title="Verify & Sign In"
-                      onPress={handleVerifyOtp}
-                      loading={isLoading}
-                      style={{ marginTop: Spacing.md }}
+                  </View>
+                  <Text style={styles.otpSubtitle}>
+                    Enter the 6-digit code sent to <Text style={{ fontWeight: '600' }}>{email}</Text>
+                  </Text>
+
+                  {demoCode && (
+                    <AlertBanner
+                      message={`Demo OTP Code: ${demoCode}`}
+                      variant="info"
+                      style={{ marginBottom: Spacing.md }}
                     />
-                    
-                    <Button
-                      title="Resend Code"
-                      variant="ghost"
-                      onPress={handleRequestOtp}
-                      disabled={isLoading}
-                      style={{ marginTop: Spacing.sm }}
-                    />
-                    
-                    <Button
-                      title="Back"
-                      variant="outline"
-                      onPress={() => setShowOtpInput(false)}
-                      style={{ marginTop: Spacing.sm }}
-                    />
-                  </>
-                ) : (
-                  // Email Input
-                  <>
-                    <View style={styles.otpHeader}>
-                      <Mail size={24} color={Colors.nsuTeal} />
-                      <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginLeft: Spacing.sm }}>
-                        Sign In with NSU Email
-                      </Text>
-                    </View>
-                    <Text style={styles.otpSubtitle}>
-                      Enter your @northsouth.edu email to receive a one-time code
+                  )}
+
+                  <Input
+                    label="6-Digit Verification Code"
+                    value={code}
+                    onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
+                    maxLength={6}
+                    keyboardType="numeric"
+                    autoCapitalize="none"
+                    placeholder="000000"
+                    error={otpError}
+                  />
+
+                  <Button
+                    title="Verify & Sign In"
+                    onPress={handleVerifyOtp}
+                    loading={isLoading}
+                    style={{ marginTop: Spacing.md }}
+                  />
+
+                  <Button
+                    title="Resend Code"
+                    variant="ghost"
+                    onPress={handleRequestOtp}
+                    disabled={isLoading}
+                    style={{ marginTop: Spacing.sm }}
+                  />
+
+                  <Button
+                    title="Back"
+                    variant="outline"
+                    onPress={() => {
+                      setShowOtpInput(false);
+                      setOtpError(undefined);
+                    }}
+                    style={{ marginTop: Spacing.sm }}
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={styles.otpHeader}>
+                    <Mail size={24} color={Colors.nsuTeal} />
+                    <Text style={{ ...Typography.h3, color: Colors.textPrimary, marginLeft: Spacing.sm }}>
+                      Sign In with NSU Email
                     </Text>
-                    
-                    <Input
-                      label="NSU Email"
-                      value={email}
-                      onChangeText={setEmail}
-                      placeholder="your.name@northsouth.edu"
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                      error={otpError}
-                    />
-                    
-                    <Button
-                      title="Send OTP Code"
-                      onPress={handleRequestOtp}
-                      loading={isLoading}
-                      style={{ marginTop: Spacing.md }}
-                    />
-                  </>
-                )}
-              </Card>
-            </>
+                  </View>
+                  <Text style={styles.otpSubtitle}>
+                    Enter your @northsouth.edu email to receive a one-time code
+                  </Text>
+
+                  <Input
+                    label="NSU Email"
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="your.name@northsouth.edu"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    error={otpError}
+                  />
+
+                  <Button
+                    title="Send OTP Code"
+                    onPress={handleRequestOtp}
+                    loading={isLoading}
+                    style={{ marginTop: Spacing.md }}
+                  />
+                </>
+              )}
+            </Card>
           )}
 
           {activeTab === 'quick' && (
             <Card style={{ marginTop: Spacing.lg }}>
-              <SectionHeader title="Pre-Registered NSU Accounts" subtitle="One-tap sign in for demo accounts" />
-              
+              <SectionHeader title="Pre-Registered NSU Accounts" subtitle="One-tap sign in verified against server" />
+
               {QUICK_ACCOUNTS.map((account) => (
                 <TouchableOpacity
                   key={account.token}
@@ -577,6 +568,7 @@ const styles = StyleSheet.create({
     ...Typography.body,
     color: Colors.textSecondary,
     marginTop: Spacing.xs,
+    textAlign: 'center',
   },
   courseInfo: {
     ...Typography.captionBold,
@@ -615,23 +607,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginBottom: Spacing.lg,
     lineHeight: 22,
-  },
-  otpInputContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  otpInput: {
-    width: 44,
-    height: 56,
-    borderWidth: 2,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.sm,
-    textAlign: 'center',
-    fontSize: 24,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-    backgroundColor: Colors.white,
   },
   quickAccountCard: {
     flexDirection: 'row',
@@ -682,5 +657,3 @@ const styles = StyleSheet.create({
     marginTop: Spacing.md,
   },
 });
-
-import { StyleSheet, SafeAreaView } from 'react-native';

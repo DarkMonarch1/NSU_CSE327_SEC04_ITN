@@ -3,6 +3,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { authApi, type AuthSession } from '@/lib/api';
 
 interface AuthContextType {
@@ -18,15 +19,15 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isReady, setIsReady] = useState(false);
 
   const refreshSession = useCallback(async () => {
     try {
-      const storedSession = await authApi.getStoredSession();
-      if (storedSession) {
-        // Verify the session is still valid by calling /api/auth/me
+      const token = await authApi.getStoredToken();
+      if (token) {
         const verifiedSession = await authApi.getMe();
         setSession(verifiedSession);
       } else {
@@ -34,6 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       console.warn('Session refresh failed:', error);
+      await authApi.logout();
       setSession(null);
     } finally {
       setIsReady(true);
@@ -45,13 +47,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshSession]);
 
   const login = useCallback((newSession: AuthSession) => {
+    queryClient.clear();
     setSession(newSession);
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     await authApi.logout();
+    queryClient.clear();
     setSession(null);
-  }, []);
+  }, [queryClient]);
 
   const updateProfile = useCallback(async (studentId: string, name: string) => {
     setIsLoading(true);

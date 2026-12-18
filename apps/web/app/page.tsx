@@ -654,7 +654,7 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* Pre-Registered Institutional Quick Access (4 Seeded Accounts) */}
+          {/* Pre-Registered Institutional Quick Access (5 Seeded Accounts) */}
           <div className="mt-6 pt-5 border-t border-slate-100">
             <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5 text-center">
               Quick Sign-In (Pre-Registered NSU Accounts):
@@ -667,6 +667,15 @@ export default function LoginPage() {
                 className="py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
               >
                 <div className="font-bold">Jihanur Rahman Ratul</div>
+                <div className="text-[10px] text-indigo-600 font-mono">Student &bull; CSE</div>
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickAccountSignIn('student-junayed-session')}
+                className="py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+              >
+                <div className="font-bold">Md Junayed Uddin</div>
                 <div className="text-[10px] text-indigo-600 font-mono">Student &bull; CSE</div>
               </button>
               <button
@@ -691,7 +700,7 @@ export default function LoginPage() {
                 type="button"
                 disabled={isLoading}
                 onClick={() => handleQuickAccountSignIn('admin-registrar-session')}
-                className="py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
+                className="col-span-2 py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold text-left transition-colors cursor-pointer"
               >
                 <div className="font-bold">NSU Registrar Admin</div>
                 <div className="text-[10px] text-rose-600 font-mono">IT Admin &bull; Ops</div>

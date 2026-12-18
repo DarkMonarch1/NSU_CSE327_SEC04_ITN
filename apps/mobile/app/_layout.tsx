@@ -3,13 +3,18 @@
  */
 
 import React from 'react';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Providers } from '@/components/Providers';
 import { AuthProvider } from '@/hooks/useAuth';
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout() {
   return (
-    <AuthProvider>
-      {children}
-    </AuthProvider>
+    <Providers>
+      <AuthProvider>
+        <StatusBar style="auto" />
+        <Stack screenOptions={{ headerShown: false }} />
+      </AuthProvider>
+    </Providers>
   );
 }

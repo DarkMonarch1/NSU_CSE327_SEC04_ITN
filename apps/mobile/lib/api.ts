@@ -1,25 +1,29 @@
 /**
  * API client for SmartAdvisor NSU mobile app
- * Handles authentication, requests, and response parsing
+ * Handles authentication, requests, and response parsing aligned with services/api/src/routes.ts
  */
 
 import * as SecureStore from 'expo-secure-store';
 import { API_BASE_URL, ENDPOINTS, CURRENT_TERM } from '@/constants/api';
 import type {
   ApiCourse,
-  ApiSection,
   EnrichedSection,
+  CourseWithSections,
   PaginatedResponse,
   AuthSession,
+  AuthSessionResponse,
+  ProfileUpdateResponse,
   OtpRequestResponse,
   OtpVerifyRequest,
   CompletedCourse,
   AcademicRecord,
+  AcademicRecordResponse,
   NsuProgram,
+  NsuProgramsResponse,
   AutoAdvisorPreferences,
   AutoAdviseResponse,
   RegistrationReceipt,
-  FacultySection,
+  FacultySectionsResponse,
   AdminHealth,
   CatalogInfo,
 } from '@/types/api';
@@ -93,7 +97,7 @@ async function request<T>(
   options: RequestInit = {}
 ): Promise<T> {
   const token = await getStoredToken();
-  
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
@@ -109,16 +113,16 @@ async function request<T>(
   });
 
   if (!response.ok) {
-    let errorData: { error?: string; code?: string; details?: unknown } = {};
+    let errorData: { error?: string; message?: string; code?: string; details?: unknown } = {};
     try {
       errorData = await response.json();
     } catch {
       // Ignore JSON parse errors
     }
     throw new ApiError(
-      errorData.error ?? `HTTP ${response.status}: ${response.statusText}`,
+      errorData.message ?? errorData.error ?? `HTTP ${response.status}: ${response.statusText}`,
       response.status,
-      errorData.code,
+      errorData.error ?? errorData.code,
       errorData.details
     );
   }
@@ -140,7 +144,7 @@ export const authApi = {
   },
 
   async verifyOtp(data: OtpVerifyRequest): Promise<AuthSession> {
-    const session = await request<AuthSession>(ENDPOINTS.auth.otpVerify, {
+    const { session } = await request<AuthSessionResponse>(ENDPOINTS.auth.otpVerify, {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -150,14 +154,22 @@ export const authApi = {
   },
 
   async getMe(): Promise<AuthSession> {
-    return request<AuthSession>(ENDPOINTS.auth.me);
+    const { session } = await request<AuthSessionResponse>(ENDPOINTS.auth.me);
+    await setStoredSession(session);
+    return session;
   },
 
   async updateProfile(studentId: string, name: string): Promise<AuthSession> {
-    const session = await request<AuthSession>(ENDPOINTS.auth.profile, {
+    const data = await request<ProfileUpdateResponse>(ENDPOINTS.auth.profile, {
       method: 'PUT',
       body: JSON.stringify({ studentId, name }),
     });
+    const session: AuthSession = {
+      ...data.session,
+      name: data.profile?.name ?? data.session.name,
+      programCode: data.profile?.program?.programCode ?? data.session.programCode,
+    };
+    await setStoredToken(session.token);
     await setStoredSession(session);
     return session;
   },
@@ -175,7 +187,6 @@ export const authApi = {
     return getStoredToken();
   },
 
-  // Storage helpers for external use
   async setStoredToken(token: string): Promise<void> {
     await setStoredToken(token);
   },
@@ -187,10 +198,12 @@ export const authApi = {
 
 // Catalog API
 export const catalogApi = {
-  async getCourses(page = 1, limit = 25): Promise<PaginatedResponse<ApiCourse>> {
-    return request<PaginatedResponse<ApiCourse>>(
-      `${ENDPOINTS.catalog.courses}?page=${page}&limit=${limit}`
+  async getCourses(termCode?: string): Promise<ApiCourse[]> {
+    const query = termCode ? `?term=${encodeURIComponent(termCode)}` : '';
+    const data = await request<{ courses: CourseWithSections[] }>(
+      `${ENDPOINTS.catalog.courses}${query}`
     );
+    return (data.courses ?? []).map((entry) => entry.course);
   },
 
   async getSections(params: {
@@ -207,8 +220,10 @@ export const catalogApi = {
     if (params.search) searchParams.set('search', params.search);
     if (params.page) searchParams.set('page', String(params.page));
     if (params.limit) searchParams.set('limit', String(params.limit));
-    if (params.includeArchived) searchParams.set('includeArchived', 'true');
-    
+    if (params.includeArchived !== undefined) {
+      searchParams.set('includeArchived', String(params.includeArchived));
+    }
+
     return request<PaginatedResponse<EnrichedSection>>(
       `${ENDPOINTS.catalog.sections}?${searchParams.toString()}`
     );
@@ -219,21 +234,24 @@ export const catalogApi = {
   },
 
   async getNsuPrograms(): Promise<NsuProgram[]> {
-    return request<NsuProgram[]>(ENDPOINTS.catalog.nsuPrograms);
+    const data = await request<NsuProgramsResponse>(ENDPOINTS.catalog.nsuPrograms);
+    return data.programs ?? [];
   },
 };
 
 // Student API
 export const studentApi = {
-  async getCompletedCourses(): Promise<CompletedCourse[]> {
-    return request<CompletedCourse[]>(ENDPOINTS.student.completedCourses);
+  async getCompletedCourses(): Promise<AcademicRecord> {
+    const data = await request<AcademicRecordResponse>(ENDPOINTS.student.completedCourses);
+    return data.record;
   },
 
-  async saveCompletedCourses(courses: CompletedCourse[]): Promise<AcademicRecord> {
-    return request<AcademicRecord>(ENDPOINTS.student.completedCourses, {
+  async saveCompletedCourses(completedCourses: CompletedCourse[]): Promise<AcademicRecord> {
+    const data = await request<AcademicRecordResponse>(ENDPOINTS.student.completedCourses, {
       method: 'PUT',
-      body: JSON.stringify({ courses }),
+      body: JSON.stringify({ completedCourses }),
     });
+    return data.record;
   },
 
   async getAutoAdvise(preferences: AutoAdvisorPreferences): Promise<AutoAdviseResponse> {
@@ -243,18 +261,30 @@ export const studentApi = {
     });
   },
 
-  async register(sections: EnrichedSection[]): Promise<RegistrationReceipt> {
+  async register(payload: {
+    studentId: string;
+    termCode?: string;
+    sectionIds: string[];
+  }): Promise<RegistrationReceipt> {
     return request<RegistrationReceipt>(ENDPOINTS.student.registration, {
       method: 'POST',
-      body: JSON.stringify({ sections: sections.map(s => s.id) }),
+      body: JSON.stringify({
+        studentId: payload.studentId,
+        termCode: payload.termCode ?? CURRENT_TERM,
+        sectionIds: payload.sectionIds,
+      }),
     });
   },
 };
 
 // Faculty API
 export const facultyApi = {
-  async getMySections(): Promise<FacultySection[]> {
-    return request<FacultySection[]>(ENDPOINTS.faculty.mySections);
+  async getMySections(): Promise<FacultySectionsResponse> {
+    const data = await request<FacultySectionsResponse>(ENDPOINTS.faculty.mySections);
+    return {
+      sections: data.sections ?? [],
+      total: data.total ?? 0,
+    };
   },
 };
 
@@ -307,19 +337,19 @@ export function calculateCgpa(courses: CompletedCourse[]): number {
     'A': 4.0, 'A-': 3.7, 'B+': 3.3, 'B': 3.0, 'B-': 2.7,
     'C+': 2.3, 'C': 2.0, 'D': 1.0, 'F': 0.0,
   };
-  
+
   let totalPoints = 0;
   let totalGradedCredits = 0;
-  
+
   for (const course of courses) {
-    if (course.grade === 'P') continue; // Pass grades don't count in CGPA
+    if (course.grade === 'P') continue;
     const points = gradePoints[course.grade];
     if (points !== undefined) {
       totalPoints += points * course.credits;
       totalGradedCredits += course.credits;
     }
   }
-  
+
   return totalGradedCredits > 0 ? Math.round((totalPoints / totalGradedCredits) * 100) / 100 : 0;
 }
 

@@ -9,6 +9,7 @@ build/
 .next/
 out/
 *.tsbuildinfo
+.expo/
 
 # Flutter / Dart
 .dart_tool/
