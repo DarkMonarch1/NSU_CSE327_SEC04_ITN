@@ -6,6 +6,11 @@ import {
   StudentRepository,
   SeatEventRepository,
   SeatEvent,
+  RegistrationRecord,
+  RegistrationRepository,
+  SeatRequest,
+  SeatRequestFilter,
+  SeatRequestRepository,
   CapacityError,
   NotFoundError
 } from '../ports';
@@ -117,6 +122,22 @@ export class InMemorySectionRepository implements SectionRepository {
     this.sections.set(id, updated);
     return { ...updated };
   }
+
+  async updateCapacity(id: string, capacity: number): Promise<Section | null> {
+    const existing = this.sections.get(id);
+    if (!existing) return null;
+
+    if (!Number.isInteger(capacity) || capacity < existing.enrolled) {
+      throw new CapacityError(
+        `Section ${existing.courseCode}-${existing.sectionNo} capacity (${capacity}) cannot be below enrolled (${existing.enrolled}).`,
+        id
+      );
+    }
+
+    const updated: Section = { ...existing, capacity };
+    this.sections.set(id, updated);
+    return { ...updated };
+  }
 }
 
 export class InMemoryStudentRepository implements StudentRepository {
@@ -171,12 +192,60 @@ export class InMemorySeatEventRepository implements SeatEventRepository {
   }
 }
 
+export class InMemoryRegistrationRepository implements RegistrationRepository {
+  private readonly records = new Map<string, RegistrationRecord>();
+
+  async save(record: RegistrationRecord): Promise<void> {
+    this.records.set(record.transactionId, {
+      ...record,
+      sectionIds: [...record.sectionIds]
+    });
+  }
+
+  async listForStudent(studentId: string): Promise<RegistrationRecord[]> {
+    return [...this.records.values()]
+      .filter((record) => record.studentId === studentId)
+      .map((record) => ({ ...record, sectionIds: [...record.sectionIds] }));
+  }
+}
+
+export class InMemorySeatRequestRepository implements SeatRequestRepository {
+  private readonly requests = new Map<string, SeatRequest>();
+
+  async save(request: SeatRequest): Promise<void> {
+    this.requests.set(request.id, { ...request });
+  }
+
+  async findById(id: string): Promise<SeatRequest | null> {
+    const found = this.requests.get(id);
+    return found ? { ...found } : null;
+  }
+
+  async findByToken(token: string): Promise<SeatRequest | null> {
+    for (const request of this.requests.values()) {
+      if (request.approvalToken === token) return { ...request };
+    }
+    return null;
+  }
+
+  async list(filter?: SeatRequestFilter): Promise<SeatRequest[]> {
+    return [...this.requests.values()]
+      .filter((request) => (filter?.status ? request.status === filter.status : true))
+      .filter((request) => (filter?.studentId ? request.studentId === filter.studentId : true))
+      .filter((request) => (filter?.sectionId ? request.sectionId === filter.sectionId : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((request) => ({ ...request }));
+  }
+}
+
 /** Convenience bundle so tests and the dev server can wire everything at once. */
 export interface InMemoryStore {
   courses: InMemoryCourseRepository;
   sections: InMemorySectionRepository;
   students: InMemoryStudentRepository;
   seatEvents: InMemorySeatEventRepository;
+  registrations: InMemoryRegistrationRepository;
+  seatRequests: InMemorySeatRequestRepository;
 }
 
 export function createInMemoryStore(seed?: {
@@ -188,7 +257,9 @@ export function createInMemoryStore(seed?: {
     courses: new InMemoryCourseRepository(seed?.courses),
     sections: new InMemorySectionRepository(seed?.sections),
     students: new InMemoryStudentRepository(seed?.records),
-    seatEvents: new InMemorySeatEventRepository()
+    seatEvents: new InMemorySeatEventRepository(),
+    registrations: new InMemoryRegistrationRepository(),
+    seatRequests: new InMemorySeatRequestRepository()
   };
 }
 
