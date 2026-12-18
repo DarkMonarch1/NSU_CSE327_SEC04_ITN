@@ -105,6 +105,7 @@ export interface ApiSection {
   meetings: ApiMeeting[];
   availableSeats: number;
   isFull: boolean;
+  maxRoomCapacity?: number;
   isArchived?: boolean;
   archivedNote?: string;
 }
@@ -219,6 +220,30 @@ export interface NsuProgramRegistry {
   fallback: NsuProgram;
 }
 
+export type ApiSeatRequestStatus = 'pending' | 'approved' | 'rejected';
+
+/** Public seat-request record returned by the API (never includes approvalToken). */
+export interface ApiSeatRequest {
+  id: string;
+  studentId: string;
+  studentEmail: string;
+  studentName: string;
+  sectionId: string;
+  courseCode: string;
+  sectionNumber: string;
+  facultyEmail: string;
+  facultyName: string;
+  reason: string;
+  status: ApiSeatRequestStatus;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface SeatRequestDecisionResponse {
+  request: ApiSeatRequest;
+  receipt?: ApiReceipt;
+}
+
 // ---------- Endpoints ----------
 
 export const api = {
@@ -273,6 +298,62 @@ export const api = {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: JSON.stringify({ studentId, termCode, sectionIds })
+    });
+  },
+
+  // ---------- Seat Requests (full section -> ITN approval -> auto-enroll) ----------
+  createSeatRequest(
+    token: string,
+    sectionId: string,
+    reason: string
+  ): Promise<{ request: ApiSeatRequest; alreadyPending: boolean }> {
+    return request('/api/student/seat-requests', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ sectionId, reason })
+    });
+  },
+
+  listStudentSeatRequests(token: string): Promise<{ requests: ApiSeatRequest[] }> {
+    return request('/api/student/seat-requests', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  listFacultySeatRequests(
+    token: string,
+    params: { status?: ApiSeatRequestStatus; sectionId?: string } = {}
+  ): Promise<{ requests: ApiSeatRequest[]; total: number }> {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set('status', params.status);
+    if (params.sectionId) qs.set('sectionId', params.sectionId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/faculty/seat-requests${query}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  decideSeatRequest(
+    token: string,
+    requestId: string,
+    decision: 'approve' | 'reject'
+  ): Promise<SeatRequestDecisionResponse> {
+    return request(`/api/faculty/seat-requests/${encodeURIComponent(requestId)}/decide`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ decision })
+    });
+  },
+
+  expandSectionCapacity(
+    token: string,
+    sectionId: string,
+    payload: { newCapacity?: number; seatsToAdd?: number }
+  ): Promise<{ section: ApiSection }> {
+    return request(`/api/faculty/sections/${encodeURIComponent(sectionId)}/expand-capacity`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload)
     });
   },
 
@@ -450,6 +531,7 @@ export function toCourseSection(section: ApiSection | EnrichedApiSection, course
     capacity: section.capacity,
     enrolled: section.enrolled,
     waitlisted: section.waitlisted,
+    maxRoomCapacity: section.maxRoomCapacity,
     minCreditsRequired: course?.minCreditsRequired ?? enriched.minCreditsRequired,
     prerequisites: course?.prerequisiteCodes ?? enriched.prerequisiteCodes ?? [],
     isArchived: section.isArchived,
