@@ -20,6 +20,7 @@ export interface ApiSection {
   capacity: number;
   enrolled: number;
   waitlisted: number;
+  maxRoomCapacity?: number;
   meetings: SectionMeeting[];
   isArchived: boolean;
   archivedNote?: string;
@@ -122,17 +123,41 @@ export interface AutoAdviseResponse {
 }
 
 export interface RegistrationReceipt {
-  id: string;
+  transactionId: string;
   studentId: string;
   termCode: string;
-  sections: EnrichedSection[];
   totalCredits: number;
-  timestamp: string;
+  sections: EnrichedSection[];
+  issuedAt: string;
 }
 
 export interface FacultySection extends EnrichedSection {
   enrolledStudents?: number;
   waitlistedStudents?: number;
+}
+
+export type SeatRequestStatus = 'pending' | 'approved' | 'rejected';
+
+/** Public full-section seat request record routed exclusively to ITN. */
+export interface SeatRequest {
+  id: string;
+  studentId: string;
+  studentEmail: string;
+  studentName: string;
+  sectionId: string;
+  courseCode: string;
+  sectionNumber: string;
+  facultyEmail: string;
+  facultyName: string;
+  reason: string;
+  status: SeatRequestStatus;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface SeatRequestDecision {
+  request: SeatRequest;
+  receipt?: RegistrationReceipt;
 }
 
 export interface AdminHealth {

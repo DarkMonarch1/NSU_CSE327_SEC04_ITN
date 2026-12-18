@@ -21,9 +21,11 @@ export const ENDPOINTS = {
     completedCourses: '/api/student/completed-courses',
     autoAdvise: '/api/student/auto-advise',
     registration: '/api/registration',
+    seatRequests: '/api/student/seat-requests',
   },
   faculty: {
     mySections: '/api/faculty/my-sections',
+    seatRequests: '/api/faculty/seat-requests',
   },
   admin: {
     health: '/api/admin/health',
