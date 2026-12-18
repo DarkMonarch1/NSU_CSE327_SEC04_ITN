@@ -396,7 +396,7 @@ export const INITIAL_AUDIT_LOG: AuditLogItem[] = [
   {
     id: 'log-1',
     timestamp: '10:14:02 AM',
-    actor: 'Dr. Nova Ahmed',
+    actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
     action: 'Advising Clearance Granted',
     details: 'Student Rahim Ahmed (2412159042) cleared for Phase 2 registration window.',
     badgeType: 'emerald'
@@ -592,6 +592,12 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const [activeModal, setActiveModal] = useState<'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section' | null>(null);
   const [modalPayload, setModalPayload] = useState<any>(null);
 
+  // Generate storage key scoped to current user to prevent data leakage
+  // across account switches. Uses email when available, falls back to 'guest'.
+  const storageKey = typeof window !== 'undefined'
+    ? `smartadvisor_store_v2_${session?.email?.trim().toLowerCase() ?? 'guest'}`
+    : 'smartadvisor_store_v2';
+
   const clearAdvisingBanner = useCallback(() => setAdvisingBanner(null), []);
 
   /** Apply an authoritative transcript to the student profile shown in the sidebar. */
@@ -692,7 +698,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const broadcastState = useCallback((stateToBroadcast: any) => {
     try {
       if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToBroadcast));
+        localStorage.setItem(storageKey, JSON.stringify(stateToBroadcast));
         if ('BroadcastChannel' in window) {
           const bc = new BroadcastChannel(SYNC_CHANNEL);
           bc.postMessage({ type: 'SYNC_UPDATE', state: stateToBroadcast, timestamp: Date.now() });
@@ -805,7 +811,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     if (typeof window === 'undefined') return;
 
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed.stagedSectionIds)) setStagedSectionIds(parsed.stagedSectionIds);
@@ -1310,7 +1316,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         return {
           ...c,
           status: 'approved' as const,
-          facultyDecisionBy: 'Dr. Nova Ahmed',
+          facultyDecisionBy: `${session?.name ?? 'Faculty'}`,
           facultyDecisionAt: new Date().toLocaleTimeString()
         };
       }
@@ -1332,7 +1338,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: new Date().toLocaleTimeString(),
-      actor: 'Dr. Nova Ahmed (Faculty)',
+      actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
       action: 'Exception Approved & Enrolled',
       details: `${caseId} for ${targetCase.studentName} (${targetCase.courseCode} Sec ${targetCase.sectionNumber}) approved under Standing Rule 4.2.`,
       badgeType: 'emerald'
@@ -1362,7 +1368,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         return {
           ...c,
           status: 'rejected' as const,
-          facultyDecisionBy: 'Dr. Nova Ahmed',
+          facultyDecisionBy: `${session?.name ?? 'Faculty'}`,
           facultyDecisionAt: new Date().toLocaleTimeString()
         };
       }
@@ -1372,7 +1378,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: new Date().toLocaleTimeString(),
-      actor: 'Dr. Nova Ahmed (Faculty)',
+      actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
       action: 'Exception Rejected',
       details: `${caseId} declined due to curriculum track guidelines.`,
       badgeType: 'crimson'
@@ -1401,7 +1407,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         return {
           ...c,
           status: 'flagged' as const,
-          facultyDecisionBy: 'Dr. Nova Ahmed',
+          facultyDecisionBy: `${session?.name ?? 'Faculty'}`,
           facultyDecisionAt: new Date().toLocaleTimeString()
         };
       }
@@ -1411,7 +1417,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
       timestamp: new Date().toLocaleTimeString(),
-      actor: 'Dr. Nova Ahmed (Faculty)',
+      actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
       action: 'Flagged for In-Person Advising',
       details: `${caseId} routed to Faculty Consultation Room SAC 502.`,
       badgeType: 'amber'

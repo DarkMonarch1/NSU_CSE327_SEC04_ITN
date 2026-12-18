@@ -191,7 +191,7 @@ export default function FacultyCoursesPage() {
 
           {/* Course Cards Grid */}
           {loading && facultySections.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-nsu-teal" />
               Loading assigned sections...
             </div>
@@ -211,7 +211,7 @@ export default function FacultyCoursesPage() {
                 return (
                   <div
                     key={sec.id}
-                    className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 space-y-4 hover:border-slate-300 transition-all"
+                    className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 shadow-sm p-5 space-y-4 hover:border-slate-300 transition-all"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -317,7 +317,7 @@ export default function FacultyCoursesPage() {
                             const value = e.target.value;
                             updateTarget(sec, value === '' ? 0 : Number(value));
                           }}
-                          className="w-20 px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                          className="w-20 px-2 py-1.5 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
                         />
                         <span className="text-[10px] text-slate-500 font-mono">
                           seats (min {sec.enrolled} &le; {roomMax})
@@ -333,7 +333,7 @@ export default function FacultyCoursesPage() {
                               type="button"
                               disabled={disabled}
                               onClick={() => bumpTarget(sec, step)}
-                              className="px-2 py-1 rounded-lg bg-white hover:bg-nsu-teal hover:text-white border border-slate-200 text-[11px] font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-nsu-teal hover:text-white border border-slate-200 text-[11px] font-bold text-slate-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               +{step}
                             </button>
@@ -342,7 +342,7 @@ export default function FacultyCoursesPage() {
                         <button
                           type="button"
                           onClick={() => updateTarget(sec, sec.capacity)}
-                          className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600 transition-colors cursor-pointer"
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600 transition-colors cursor-pointer"
                         >
                           Reset
                         </button>
@@ -375,7 +375,7 @@ export default function FacultyCoursesPage() {
           )}
 
           {/* Recent Advising & Override Audit Log */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <History className="w-4 h-4 text-indigo-600" />

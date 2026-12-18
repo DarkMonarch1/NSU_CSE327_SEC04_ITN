@@ -95,7 +95,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
 
   return (
     <section
-      className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden ${
+      className={`bg-white dark:bg-slate-900 dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden ${
         compact ? 'p-4 space-y-3' : 'p-5 space-y-4'
       }`}
     >
@@ -126,7 +126,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
           type="button"
           onClick={() => void loadRequests()}
           disabled={loading}
-          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -191,7 +191,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
                   </span>
                 </div>
 
-                <p className="text-xs text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-lg p-2.5 leading-relaxed break-words">
+                <p className="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900/80 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-lg p-2.5 leading-relaxed break-words">
                   &ldquo;{request.reason}&rdquo;
                 </p>
 
@@ -213,7 +213,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
                     type="button"
                     disabled={busy || decidingId !== null}
                     onClick={() => void handleDecision(request, 'reject')}
-                    className="px-3 py-2 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="px-3 py-2 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-900 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>Reject</span>

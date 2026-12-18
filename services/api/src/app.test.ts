@@ -306,6 +306,7 @@ describe('POST /api/advising/evaluate', () => {
   it('approves an eligible section', async () => {
     const res = await request(freshApp())
       .post('/api/advising/evaluate')
+      .set('Authorization', 'Bearer student-ratul-session')
       .send({ studentId: '2412159042', sectionId: 'CSE327-01' });
 
     expect(res.status).toBe(200);
@@ -315,6 +316,7 @@ describe('POST /api/advising/evaluate', () => {
   it('explains why CSE 425 is blocked', async () => {
     const res = await request(freshApp())
       .post('/api/advising/evaluate')
+      .set('Authorization', 'Bearer student-ratul-session')
       .send({ studentId: '2412159042', sectionId: 'CSE425-01' });
 
     expect(res.status).toBe(200);
@@ -323,7 +325,7 @@ describe('POST /api/advising/evaluate', () => {
   });
 
   it('detects a clash against the supplied plan', async () => {
-    const res = await request(freshApp()).post('/api/advising/evaluate').send({
+    const res = await request(freshApp()).post('/api/advising/evaluate').set('Authorization', 'Bearer student-ratul-session').send({
       studentId: '2412159042',
       sectionId: 'CSE327-03',
       planSectionIds: ['MAT361-04']
@@ -439,7 +441,7 @@ describe('GET /api/sections/:id/seat-events', () => {
   });
 
   it('returns an empty ledger for an untouched section', async () => {
-    const res = await request(freshApp()).get('/api/sections/CSE327-02/seat-events');
+    const res = await request(freshApp()).set('Authorization', 'Bearer student-ratul-session').get('/api/sections/CSE327-02/seat-events');
     expect(res.body.events).toEqual([]);
   });
 });
