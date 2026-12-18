@@ -63,7 +63,7 @@ jobs:
       - name: Extract .app from archive
         run: |
           mkdir -p Payload
-          cp -R "build/SmartAdvisor.xcarchive/Products/Applications/SmartAdvisor.app" Payload/SmartAdvisor.app
+          cp -r build/SmartAdvisor.xcarchive/Products/Applications/*.app Payload/
 
       - name: Create unsigned IPA
         run: |
