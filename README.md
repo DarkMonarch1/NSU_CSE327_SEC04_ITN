@@ -9,7 +9,7 @@ SmartAdvisor NSU is a course advising and registration engine built for North So
 
 | Surface | URL | Notes |
 | :--- | :--- | :--- |
-| **Web portal (Vercel)** | [https://nsu-cse-327-sec-04-itn.vercel.app](https://nsu-cse-327-sec-04-itn.vercel.app) | Next.js 14 App Router portal for students, faculty, and administration |
+| **Web portal (Vercel)** | [https://smartadvisornsu-itn.vercel.app](https://smartadvisornsu-itn.vercel.app) | Mobile-responsive Next.js 14 App Router portal for students, faculty, and administration (360px–430px phones through desktop) with an animated radial **Moon ↔ Sun** dark/light theme toggle |
 | **API (Render)** | [https://nsu-smartadvisor-api.onrender.com](https://nsu-smartadvisor-api.onrender.com) | Express + TypeScript API with SSE live updates |
 | **Database** | Supabase PostgreSQL (session pooler, SSL) | Term `271` (**Spring 2027**) catalog: **901 courses**, **4,270 sections**, plus **6 archived ITN reference sections** |
 | **Email OTP / approvals** | Brevo HTTPS API | Restricted to `@northsouth.edu` addresses; full-seat requests route exclusively to `intisar.naheen@northsouth.edu` |
@@ -30,9 +30,12 @@ The current academic term is `271` (displayed as **Spring 2027**), configured as
   - ITN approves from the faculty queue (`POST /api/faculty/seat-requests/:id/decide`) or via the one-click email link (`GET /api/faculty/seat-requests/approve-link?token=...`). Approval expands capacity by 1 seat (within the room physical limit), auto-enrolls the student in PostgreSQL, emits `seat_request_resolved`, and sends a Brevo confirmation to the student's `@northsouth.edu` address.
   - Duplicate pending requests are idempotent; decisions are idempotent; rejected or failed enrollments never consume a seat.
 - **Room-aware capacity expansion:** `POST /api/faculty/sections/:id/expand-capacity` accepts a numeric `newCapacity` or `seatsToAdd` bounded by the room's physical ceiling. Every section view exposes `maxRoomCapacity`: labs 35–40, standard rooms 45–55, large lecture halls/auditoriums (`AUD`, `SAC 201`, `SAC 301`, `NAC 514`, `NAC 614`, or initial capacity > 55) 70–120. Faculty web and mobile UIs replace hardcoded `+5` controls with a custom numeric target plus quick steps (`+1`, `+2`, `+5`, `+10`) bounded by the room max badge.
+- **Mobile-responsive web UI & radial dark mode:**
+  - All 13 web routes adapt from 360px phones to desktop: sidebars and faculty navigation collapse into slide-over drawers below `lg` with backdrop/route-change/Escape dismissal, data tables scroll horizontally, the 7-day timetable keeps its time-slot column sticky while scrolling, and modals size to `w-[95vw] max-h-[88vh]` with internal scrolling.
+  - A persistent **Dark/Light Mode** toggle (Moon in light mode ↔ Sun in dark mode) sits in the global navbar, faculty header, and login page. It persists to `localStorage`, applies Tailwind's `dark` class across every surface, input, table, modal, and badge, and uses the View Transitions API to expand the new theme with a circular `clip-path: circle(0px at x y)` → `circle(maxRadius at x y)` reveal from the clicked button (with a smooth CSS fallback and reduced-motion support).
 - **Live web + mobile clients:**
   - Web: Next.js 14 portal with student dashboard (seat radar, full-section **Request Seat (ITN Approval)** modal, staged plan, auto-advisor comparison), schedule, completed courses, faculty exceptions queue + live pending seat requests, faculty courses & capacity, standing bypass rules, and admin health/escalations.
-  - Mobile: Expo Router React Native starter wired to the same API, including full-section seat requests in Catalog and room-aware capacity controls plus the ITN seat-request queue in Faculty.
+  - Mobile: Expo Router React Native starter wired to the same API, including full-section seat requests in Catalog, room-aware capacity controls, the ITN seat-request queue in Faculty, and a matching persistent **Moon ↔ Sun** dark/light toggle (AsyncStorage-backed) in headers/settings for Expo `.ipa`/`.apk` builds.
 
 ## Architecture
 
@@ -100,7 +103,9 @@ Seeded demo accounts (OTP dev flow):
 Two GitHub Actions workflows build installable artifacts:
 
 - **Android APK** — `.github/workflows/build-android-apk.yml` (`Build Android APK`) runs on `ubuntu-latest` with Node 20 and Java 17 (Temurin), runs `npm ci`, `npx expo prebuild --platform android --clean`, `./gradlew assembleRelease`, and uploads `SmartAdvisor-android-apk` (`app-release.apk`).
-- **Unsigned iOS IPA** — `.github/workflows/build-unsigned-ipa.yml` (`Build Unsigned iOS IPA`) builds an unsigned `.ipa` on a macOS runner using Expo prebuild + Xcode tooling and uploads the IPA artifact.
+- **Unsigned iOS IPA** — `.github/workflows/build-unsigned-ipa.yml` (`Build Unsigned iOS IPA`) builds an unsigned `.ipa` on a macOS runner using Expo prebuild + Xcode tooling, extracts any generated `*.app` bundle from the archive into `Payload/`, zips it, and uploads the IPA artifact.
+
+Both mobile clients include the persistent Dark/Light theme toggle (stored via AsyncStorage) so dark mode works in compiled Expo `.apk` and `.ipa` builds.
 
 The mobile app points at the live Render API by default via `EXPO_PUBLIC_API_URL` (`apps/mobile/.env.example`).
 
