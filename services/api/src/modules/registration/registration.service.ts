@@ -11,6 +11,7 @@ import {
   CapacityError
 } from '../../ports';
 import { toSectionView, SectionView } from '../catalog/catalog.service';
+import { RegistrationRepository } from '../../ports';
 
 /**
  * Registration use-case.
@@ -54,7 +55,8 @@ export class RegistrationService {
     private readonly seatEvents: SeatEventRepository,
     private readonly gateway: EnrollmentGateway,
     private readonly now: () => Date = () => new Date(),
-    private readonly eventBus?: any
+    private readonly eventBus?: any,
+    private readonly registrations?: RegistrationRepository
   ) {}
 
   /**
@@ -130,6 +132,16 @@ export class RegistrationService {
     }
 
     const finalSections = await this.requireSections(request.sectionIds, request.termCode);
+    const issuedAt = this.now().toISOString();
+
+    await this.registrations?.save({
+      transactionId,
+      studentId: request.studentId,
+      termCode: request.termCode,
+      totalCredits,
+      sectionIds: [...request.sectionIds],
+      issuedAt
+    });
 
     return {
       transactionId,
@@ -137,7 +149,7 @@ export class RegistrationService {
       termCode: request.termCode,
       totalCredits,
       sections: finalSections.map((r) => toSectionView(r.section)),
-      issuedAt: this.now().toISOString()
+      issuedAt
     };
   }
 
