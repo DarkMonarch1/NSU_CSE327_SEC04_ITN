@@ -84,16 +84,18 @@ export function GlobalModals() {
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <div className="text-slate-500 mb-0.5">Your Completed Credits</div>
                 <div className="font-bold text-base text-slate-800 tabular-nums">
-                  {modalPayload?.studentCredits || 96} / 130 Cr
+                  {modalPayload?.studentCredits !== undefined ? `${modalPayload?.studentCredits} / ${modalPayload?.requiredCredits} Cr` : '96 / 130 Cr'
                 </div>
                 <div className="text-[11px] text-amber-600 font-medium mt-0.5">
-                  Deficit: -4.0 Credits
+                  {modalPayload?.studentCredits !== undefined
+                    ? \`\${Math.max(0, modalPayload?.requiredCredits ?? 130 - modalPayload?.studentCredits ?? 0)}.0 Credits\`
+                    : 'Deficit: -4.0 Credits'}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <div className="text-slate-500 mb-0.5">Course Credit Floor</div>
                 <div className="font-bold text-base text-slate-800 tabular-nums">
-                  {modalPayload?.requiredCredits || 100} Cr Required
+                  {modalPayload?.requiredCredits !== undefined ? `${modalPayload?.requiredCredits} Cr Required` : '100 Cr Required'
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">400-Level Elective Track</div>
               </div>
@@ -103,11 +105,11 @@ export function GlobalModals() {
               <div className="font-semibold text-slate-800">Automated Resolution Path:</div>
               <div className="flex items-center gap-2 text-slate-600">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Your CGPA is 3.64 (Meets Honors threshold &ge; 3.00)</span>
+                <span>{modalPayload?.cgpa !== undefined ? `Your CGPA is ${modalPayload?.cgpa} (Meets Honors threshold >= 3.00)` : 'Your CGPA is 3.64 (Meets Honors threshold >= 3.00)'}</span>
               </div>
               <div className="flex items-center gap-2 text-slate-600">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Standing Exception case <strong>#EX-2025-0841</strong> is logged with ECE Advising Comm.</span>
+                <span>{modalPayload?.caseId !== undefined ? `Standing Exception case ${modalPayload?.caseId} is logged with ECE Advising Comm.` : 'Standing Exception case #EX-2025-0841 is logged with ECE Advising Comm.'}</span>
               </div>
             </div>
 
@@ -267,7 +269,7 @@ export function GlobalModals() {
               <div>
                 <div className="text-xs text-emerald-600 uppercase font-semibold">Expanded Cap</div>
                 <div className="text-2xl font-black text-emerald-700 tabular-nums">
-                  {(modalPayload?.capacity || 40) + selectedDelta}
+                  {modalPayload?.capacity || 40}
                 </div>
               </div>
               <div className="text-right">
@@ -317,7 +319,8 @@ export function GlobalModals() {
               </button>
               <button
                 onClick={() => {
-                  expandCapacity(modalPayload.id, selectedDelta);
+                  const currentCap = modalPayload?.capacity ?? 40;
+                  expandCapacity(modalPayload.id, currentCap + selectedDelta);
                 }}
                 className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5"
               >
