@@ -489,7 +489,7 @@ export default function CompletedCoursesPage() {
                               >
                                 <td className="py-3.5 px-4">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="font-bold text-slate-900 dark:text-slate-100 text-xs font-mono">
+                                    <span className="font-bold text-slate-900 dark:text-slate-100 text-xs font-mono tabular-nums">
                                       {course.code}
                                     </span>
                                     {alreadyLogged && (
@@ -614,10 +614,10 @@ export default function CompletedCoursesPage() {
                         >
                           <div className="space-y-0.5 flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-xs text-slate-900 dark:text-slate-100 font-mono truncate">
+                              <span className="font-bold text-xs text-slate-900 dark:text-slate-100 font-mono tabular-nums truncate">
                                 {course.code}
                               </span>
-                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 font-mono text-slate-600 dark:text-slate-300">
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 font-mono tabular-nums text-slate-600 dark:text-slate-300">
                                 {Number(course.credits ?? 3).toFixed(1)} Cr
                               </span>
                             </div>

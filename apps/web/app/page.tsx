@@ -413,7 +413,7 @@ export default function LoginPage() {
             </div>
             {session.role === 'student' && (
               <p className="text-xs text-slate-500 font-mono mb-1">
-                NSU Student ID: <span className="font-bold text-slate-900">{session.studentId}</span>
+                NSU Student ID: <span className="font-mono font-bold text-slate-900 tabular-nums">{session.studentId}</span>
               </p>
             )}
             <p className="text-xs text-slate-400 mb-6">
@@ -510,7 +510,7 @@ export default function LoginPage() {
         <div className="pt-6 border-t border-white/10 text-xs text-slate-400 space-y-1">
           <div className="font-semibold text-slate-300">North South University &bull; Dept. of ECE</div>
           <div>
-            <strong>Course:</strong> CSE 327 Sec 04 (Software Engineering) &bull; <strong>Supervisor:</strong>{' '}
+            <strong>Course:</strong> <span className="font-mono tabular-nums">CSE 327 Sec 04</span> (Software Engineering) &bull; <strong>Supervisor:</strong>{' '}
             Intisar Tahmid Naheen [ITN]
           </div>
         </div>

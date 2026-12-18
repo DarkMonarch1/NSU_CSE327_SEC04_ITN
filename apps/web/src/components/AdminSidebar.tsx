@@ -142,7 +142,7 @@ export function AdminSidebar() {
             className="fixed inset-y-0 left-0 z-[70] w-72 max-w-[85vw] bg-slate-900 text-white border-r border-slate-800 shadow-2xl flex flex-col justify-between overflow-y-auto"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-              <span className="font-mono font-bold text-xs text-white">SmartAdvisor Admin</span>
+              <span className="font-heading font-bold text-xs text-white">SmartAdvisor Admin</span>
               <button
                 type="button"
                 onClick={closeMobileSidebar}

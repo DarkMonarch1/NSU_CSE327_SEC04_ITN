@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   ScrollView,
   Modal as RNModal,
+  type TextStyle,
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
@@ -57,16 +58,45 @@ export const BorderRadius = {
   full: 9999,
 };
 
-export const Typography = {
-  h1: { fontSize: 28, fontWeight: '700' as const, lineHeight: 36 },
-  h2: { fontSize: 22, fontWeight: '700' as const, lineHeight: 30 },
-  h3: { fontSize: 18, fontWeight: '600' as const, lineHeight: 24 },
-  body: { fontSize: 16, fontWeight: '400' as const, lineHeight: 24 },
-  bodyBold: { fontSize: 16, fontWeight: '600' as const, lineHeight: 24 },
-  caption: { fontSize: 14, fontWeight: '400' as const, lineHeight: 20 },
-  captionBold: { fontSize: 14, fontWeight: '600' as const, lineHeight: 20 },
-  small: { fontSize: 12, fontWeight: '400' as const, lineHeight: 16 },
-  smallBold: { fontSize: 12, fontWeight: '600' as const, lineHeight: 16 },
+export const Typography: Record<string, TextStyle> = {
+  h1: {
+    fontFamily: 'PlusJakartaSans_800ExtraBold',
+    fontSize: 28,
+    fontWeight: '800',
+    lineHeight: 36,
+    letterSpacing: -0.56,
+  },
+  h2: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontSize: 22,
+    fontWeight: '700',
+    lineHeight: 30,
+    letterSpacing: -0.44,
+  },
+  h3: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontSize: 18,
+    fontWeight: '600',
+    lineHeight: 24,
+    letterSpacing: -0.36,
+  },
+  body: { fontFamily: 'Inter_400Regular', fontSize: 16, fontWeight: '400', lineHeight: 24 },
+  bodyMedium: { fontFamily: 'Inter_500Medium', fontSize: 16, fontWeight: '500', lineHeight: 24 },
+  bodyBold: { fontFamily: 'Inter_600SemiBold', fontSize: 16, fontWeight: '600', lineHeight: 24 },
+  caption: { fontFamily: 'Inter_400Regular', fontSize: 14, fontWeight: '400', lineHeight: 20 },
+  captionBold: { fontFamily: 'Inter_600SemiBold', fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  small: { fontFamily: 'Inter_400Regular', fontSize: 12, fontWeight: '400', lineHeight: 16 },
+  smallBold: { fontFamily: 'Inter_600SemiBold', fontSize: 12, fontWeight: '600', lineHeight: 16 },
+  numeric: {
+    fontFamily: 'Inter_500Medium',
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  numericBold: {
+    fontFamily: 'Inter_600SemiBold',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
 };
 
 const baseStyles = StyleSheet.create({
@@ -371,11 +401,13 @@ export function Button({
 export function Badge({
   children,
   variant = 'default',
+  numeric = false,
   style,
   ...props
 }: {
   children: React.ReactNode;
   variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'credit';
+  numeric?: boolean;
   style?: any;
 }) {
   const { colors } = useTheme();
@@ -399,7 +431,15 @@ export function Badge({
       ]}
       {...props}
     >
-      <Text style={[styles.badgeText, { color: text }]}>{children}</Text>
+      <Text
+        style={[
+          styles.badgeText,
+          (numeric || variant === 'credit') && Typography.numericBold,
+          { color: text },
+        ]}
+      >
+        {children}
+      </Text>
     </View>
   );
 }

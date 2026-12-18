@@ -222,7 +222,7 @@ export default function FacultyScreen() {
         ListHeaderComponent={
           <View style={styles.listHeader}>
             <View style={styles.summaryBar}>
-              <Text style={styles.summaryText}>
+              <Text style={[styles.summaryText, Typography.numeric]}>
                 Showing {sections.length} of {total} assigned section{total !== 1 ? 's' : ''}
               </Text>
               <Button
@@ -302,10 +302,10 @@ function SeatRequestQueue({
           <View key={request.id} style={styles.seatRequestCard}>
             <View style={styles.seatRequestCardTop}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.seatRequestStudent}>
+                <Text style={[styles.seatRequestStudent, Typography.numeric]}>
                   {request.studentName} • {request.studentId}
                 </Text>
-                <Text style={styles.seatRequestMeta}>
+                <Text style={[styles.seatRequestMeta, Typography.numeric]}>
                   {request.courseCode} Sec {request.sectionNumber} • {request.studentEmail}
                 </Text>
               </View>
@@ -385,7 +385,7 @@ function FacultySectionCard({
         </View>
         <View style={styles.sectionBadges}>
           <Badge variant="credit">{credits % 1 === 0 ? `${credits}.0 Cr` : `${credits} Cr`}</Badge>
-          <Badge variant={availableSeats > 0 ? 'success' : 'error'}>
+          <Badge variant={availableSeats > 0 ? 'success' : 'error'} numeric>
             {availableSeats} / {section.capacity}
           </Badge>
           <View style={styles.expandIcon}>
@@ -407,13 +407,13 @@ function FacultySectionCard({
           <>
             <View style={styles.detailRow}>
               <Clock size={14} color={c.textMuted} />
-              <Text style={styles.detailText}>
+              <Text style={[styles.detailText, Typography.numeric]}>
                 {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)}
               </Text>
             </View>
             <View style={styles.detailRow}>
               <MapPin size={14} color={c.textMuted} />
-              <Text style={styles.detailText}>{meeting.room ?? 'TBA'}</Text>
+              <Text style={[styles.detailText, Typography.numeric]}>{meeting.room ?? 'TBA'}</Text>
             </View>
           </>
         )}
@@ -426,7 +426,7 @@ function FacultySectionCard({
         </View>
         <View style={styles.detailRow}>
           <Layers size={14} color={c.textMuted} />
-          <Text style={styles.detailText}>Room physical max: {roomMax} seats</Text>
+          <Text style={[styles.detailText, Typography.numeric]}>Room physical max: {roomMax} seats</Text>
         </View>
       </View>
 
@@ -651,10 +651,12 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   sectionCourseCode: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   sectionNumber: {
     ...Typography.caption,
+    ...Typography.numeric,
     color: c.textSecondary,
   },
   sectionBadges: {
@@ -707,6 +709,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   infoValue: {
     ...Typography.h3,
+    ...Typography.numericBold,
     color: c.nsuTeal,
   },
   capacityPanel: {
@@ -729,8 +732,9 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   capacityDelta: {
     ...Typography.small,
+    fontFamily: 'Inter_600SemiBold',
     color: c.indigo,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   capacityInputRow: {
     flexDirection: 'row',
@@ -750,7 +754,9 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: c.cardBackground,
     color: c.textPrimary,
-    fontWeight: '700',
+    fontFamily: 'Inter_600SemiBold',
+    fontVariant: ['tabular-nums'],
+    fontWeight: '600',
     textAlign: 'center',
   },
   capacityHint: {
@@ -776,7 +782,8 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   quickStepText: {
     ...Typography.small,
-    fontWeight: '700',
+    fontFamily: 'Inter_600SemiBold',
+    fontWeight: '600',
     color: c.textPrimary,
   },
   capacityError: {

@@ -80,11 +80,12 @@ export default function TabsLayout() {
         headerShown: true,
         headerStyle: { backgroundColor: isDark ? '#020617' : colors.nsuNavy },
         headerTintColor: '#F8FAFC',
-        headerTitleStyle: { fontWeight: '700' },
+        headerTitleStyle: { fontFamily: 'PlusJakartaSans_700Bold', fontWeight: '700' },
         headerRight: () => <HeaderActions />,
         tabBarActiveTintColor: colors.nsuTeal,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: {
+          fontFamily: 'Inter_600SemiBold',
           fontSize: 11,
           fontWeight: '600',
           marginTop: 2,

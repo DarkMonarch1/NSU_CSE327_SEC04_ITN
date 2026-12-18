@@ -116,7 +116,7 @@ export default function AdminEscalationsPage() {
                         </span>
                       </div>
 
-                      <div className="font-bold text-base text-slate-900">{item.courseCode}</div>
+                      <div className="font-mono font-bold text-base text-slate-900 tabular-nums">{item.courseCode}</div>
                       <div className="text-xs text-slate-500 truncate">{item.courseTitle}</div>
 
                       <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs pt-2.5 border-t border-slate-100">
@@ -160,7 +160,7 @@ export default function AdminEscalationsPage() {
                       </span>
                     </div>
                     <h2 className="text-xl font-black text-slate-900 mt-1">
-                      {selectedEscalation.courseCode} &mdash; {selectedEscalation.courseTitle}
+                      <span className="font-mono tabular-nums">{selectedEscalation.courseCode}</span> &mdash; {selectedEscalation.courseTitle}
                     </h2>
                   </div>
 

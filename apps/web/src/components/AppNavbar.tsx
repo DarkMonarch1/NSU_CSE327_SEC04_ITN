@@ -90,7 +90,7 @@ export function AppNavbar() {
             <div className="w-5 h-5 rounded bg-nsu-teal flex items-center justify-center text-white font-black text-xs shadow-sm shrink-0">
               S
             </div>
-            <span className="font-mono font-semibold truncate max-w-[130px] sm:max-w-none">SmartAdvisor NSU</span>
+            <span className="font-heading font-semibold truncate max-w-[130px] sm:max-w-none">SmartAdvisor NSU</span>
           </Link>
 
           {links.length > 0 && (

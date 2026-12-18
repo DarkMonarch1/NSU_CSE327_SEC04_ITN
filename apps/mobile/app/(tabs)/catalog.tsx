@@ -276,7 +276,7 @@ export default function CatalogScreen() {
 
       {/* Results Count */}
       <View style={styles.resultsInfo}>
-        <Text style={styles.resultsText}>
+        <Text style={[styles.resultsText, Typography.numeric]}>
           {totalSections} section{totalSections !== 1 ? 's' : ''} found
         </Text>
       </View>
@@ -362,7 +362,7 @@ export default function CatalogScreen() {
         {requestTarget && (
           <View style={styles.seatRequestModalContent}>
             <View style={styles.seatRequestSummary}>
-              <Text style={styles.seatRequestCourse}>
+              <Text style={[styles.seatRequestCourse, Typography.numericBold]}>
                 {requestTarget.courseCode} Sec {requestTarget.sectionNo}
               </Text>
               <Text style={styles.seatRequestStatus}>
@@ -498,7 +498,7 @@ function SectionCard({
         </View>
         <View style={styles.sectionBadges}>
           <Badge variant="credit">{credits % 1 === 0 ? `${credits}.0 Cr` : `${credits} Cr`}</Badge>
-          <Badge variant={isFull ? 'error' : 'success'}>
+          <Badge variant={isFull ? 'error' : 'success'} numeric>
             {isFull ? 'Full' : `${availableSeats} seats`}
           </Badge>
         </View>
@@ -513,13 +513,13 @@ function SectionCard({
           <>
             <View style={styles.detailRow}>
               <Clock size={14} color={c.textMuted} />
-              <Text style={styles.detailText}>
+              <Text style={[styles.detailText, Typography.numeric]}>
                 {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)}
               </Text>
             </View>
             <View style={styles.detailRow}>
               <MapPin size={14} color={c.textMuted} />
-              <Text style={styles.detailText}>{meeting.room ?? 'TBA'}</Text>
+              <Text style={[styles.detailText, Typography.numeric]}>{meeting.room ?? 'TBA'}</Text>
             </View>
           </>
         )}
@@ -701,10 +701,12 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   sectionCourseCode: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   sectionNumber: {
     ...Typography.caption,
+    ...Typography.numeric,
     color: c.textSecondary,
   },
   sectionBadges: {
@@ -752,6 +754,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   seatRequestCourse: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   seatRequestStatus: {
@@ -810,6 +813,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   modalOptionTextActive: {
     color: c.indigo,
+    fontFamily: 'Inter_600SemiBold',
     fontWeight: '600',
   },
 });

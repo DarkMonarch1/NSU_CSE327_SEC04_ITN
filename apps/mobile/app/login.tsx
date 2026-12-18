@@ -339,6 +339,7 @@ export default function LoginScreen() {
                 onChangeText={(text) => setProfileStudentId(text.replace(/\D/g, '').slice(0, 10))}
                 placeholder="e.g. 2412159042"
                 keyboardType="numeric"
+                style={Typography.numeric}
                 autoCapitalize="none"
                 maxLength={10}
               />
@@ -677,6 +678,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   courseInfo: {
     ...Typography.captionBold,
+    ...Typography.numericBold,
     color: c.nsuTeal,
     marginTop: Spacing.xs,
   },

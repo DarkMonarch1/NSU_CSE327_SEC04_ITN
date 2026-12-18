@@ -371,7 +371,7 @@ export default function StudentSchedulePage() {
                                   )}`}
                                 >
                                   <div className="flex items-center justify-between">
-                                    <span className="font-black text-xs tracking-tight">
+                                    <span className="font-mono font-black text-xs tracking-tight tabular-nums">
                                       {sec.courseCode}
                                     </span>
                                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-current">
@@ -386,7 +386,7 @@ export default function StudentSchedulePage() {
                                       <MapPin className="w-3 h-3" />
                                       {sec.room}
                                     </span>
-                                    <span className="font-bold">{sec.credits.toFixed(1)} Cr</span>
+                                    <span className="font-mono font-bold tabular-nums">{sec.credits.toFixed(1)} Cr</span>
                                   </div>
                                 </div>
                               ) : (
@@ -484,11 +484,11 @@ export default function StudentSchedulePage() {
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
+                          <span className="font-mono font-bold text-xs text-slate-900 tabular-nums">{sec.courseCode}</span>
                           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
                             Sec {sec.sectionNo}
                           </span>
-                          <span className="text-[10px] font-semibold text-indigo-700 tabular-nums">
+                          <span className="font-mono text-[10px] font-semibold text-indigo-700 tabular-nums">
                             {credits.toFixed(1)} Cr
                           </span>
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">

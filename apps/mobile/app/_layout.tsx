@@ -5,9 +5,34 @@
 import React from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import {
+  useFonts as useInterFonts,
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+} from '@expo-google-fonts/inter';
+import {
+  useFonts as usePlusJakartaSansFonts,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import { Providers } from '@/components/Providers';
 import { AuthProvider } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
+
+function useTypographyFonts() {
+  useInterFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+  });
+  usePlusJakartaSansFonts({
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+}
 
 function RootNavigator() {
   const { isDark, colors } = useTheme();
@@ -25,6 +50,8 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  useTypographyFonts();
+
   return (
     <Providers>
       <AuthProvider>

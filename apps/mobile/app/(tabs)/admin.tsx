@@ -424,6 +424,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   infoValue: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
     flexShrink: 1,
     textAlign: 'right',

@@ -165,12 +165,12 @@ export default function FacultyExceptionsPage() {
 
                     <div className="font-bold text-sm text-slate-900">{item.studentName}</div>
                     <div className="text-xs text-slate-500 font-mono">
-                      ID: {item.studentId} &bull; {item.program}
+                      ID: <span className="font-mono tabular-nums">{item.studentId}</span> &bull; {item.program}
                     </div>
 
                     <div className="mt-2 flex items-center justify-between text-xs pt-2 border-t border-slate-100">
                       <span className="font-bold text-slate-800">
-                        {item.courseCode} Sec {item.sectionNumber}
+                        <span className="font-mono tabular-nums">{item.courseCode} Sec {item.sectionNumber}</span>
                       </span>
                       <span className="text-[11px] text-slate-400 font-mono">{item.submittedAt}</span>
                     </div>
@@ -195,18 +195,18 @@ export default function FacultyExceptionsPage() {
                     </span>
                   </div>
                   <h3 className="text-lg font-bold text-slate-900 mt-1">
-                    {selectedCase.studentName} ({selectedCase.studentId})
+                    {selectedCase.studentName} (<span className="font-mono tabular-nums">{selectedCase.studentId}</span>)
                   </h3>
                   <div className="text-xs text-slate-500 mt-0.5">
                     {selectedCase.program} &bull; {selectedCase.standing} &bull; CGPA{' '}
-                    <strong className="text-slate-800 tabular-nums">{selectedCase.cgpa.toFixed(2)}</strong>
+                    <strong className="font-mono text-slate-800 tabular-nums">{selectedCase.cgpa.toFixed(2)}</strong>
                   </div>
                 </div>
 
                 <div className="text-right">
                   <div className="text-xs text-slate-500">Requested Course</div>
                   <div className="text-base font-black text-nsu-teal">
-                    {selectedCase.courseCode} Sec {selectedCase.sectionNumber}
+                    <span className="font-mono tabular-nums">{selectedCase.courseCode} Sec {selectedCase.sectionNumber}</span>
                   </div>
                 </div>
               </div>
@@ -257,7 +257,7 @@ export default function FacultyExceptionsPage() {
                 <div className="flex items-center justify-between font-semibold text-slate-700">
                   <span>Degree Completion Progress:</span>
                   <span className="font-mono font-bold text-slate-900 tabular-nums">
-                    {selectedCase.creditsCompleted} / {selectedCase.requiredCredits ?? 130} Cr ({(selectedCase.creditsCompleted / (selectedCase.requiredCredits ?? 130)) * 100}%)
+                    <span className="font-mono tabular-nums">{selectedCase.creditsCompleted} / {selectedCase.requiredCredits ?? 130} Cr ({(selectedCase.creditsCompleted / (selectedCase.requiredCredits ?? 130)) * 100}%)</span>
                   </span>
                 </div>
                 <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">

@@ -375,9 +375,9 @@ export default function StudentDashboardPage() {
                 <div key={sec.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200/50">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
+                      <span className="font-mono font-bold text-xs text-slate-900 tabular-nums">{sec.courseCode}</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 font-mono text-slate-600">Sec {sec.sectionNo}</span>
-                      <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">
+                      <span className="font-mono text-[10px] text-indigo-700 font-semibold tabular-nums">
                         {resolveNsuCredits(
                           sec.courseCode,
                           courseCreditsMap.get(sec.courseCode) ?? sec.credits ?? 3
@@ -509,7 +509,7 @@ export default function StudentDashboardPage() {
                     className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1"
                   >
                     <GraduationCap className="w-3.5 h-3.5" />
-                    {student.programCode} &bull; {student.creditsTotal} Cr
+                    {student.programCode} &bull; <span className="font-mono tabular-nums">{student.creditsTotal} Cr</span>
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1.5 flex-wrap">
@@ -640,7 +640,7 @@ export default function StudentDashboardPage() {
                                 }`}
                               >
                                 <td className="py-3.5 px-4">
-                                  <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
+                                  <div className="font-mono font-bold text-slate-900 text-xs tabular-nums flex items-center gap-1.5 flex-wrap">
                                     {sec.courseCode}
                                     {sec.isArchived && (
                                       <span
@@ -856,11 +856,11 @@ export default function StudentDashboardPage() {
                           >
                             <div className="space-y-0.5">
                               <div className="flex items-center gap-2">
-                                <span className="font-bold text-xs text-slate-900">{sec.courseCode}</span>
+                                <span className="font-mono font-bold text-xs text-slate-900 tabular-nums">{sec.courseCode}</span>
                                 <span className="text-[10px] font-mono text-slate-600 bg-white px-1.5 py-0.2 rounded border border-slate-200">
                                   Sec {sec.sectionNumber}
                                 </span>
-                                <span className="text-[10px] text-indigo-700 font-semibold tabular-nums">
+                                <span className="font-mono text-[10px] text-indigo-700 font-semibold tabular-nums">
                                   {sec.credits.toFixed(1)} Cr
                                 </span>
                               </div>
@@ -870,7 +870,7 @@ export default function StudentDashboardPage() {
                                   {sec.days} {sec.timeSlot}
                                 </span>
                                 <span>&bull;</span>
-                                <span>{sec.room}</span>
+                                <span className="tabular-nums">{sec.room}</span>
                               </div>
                             </div>
 
@@ -1039,7 +1039,7 @@ export default function StudentDashboardPage() {
                   <div className="pt-3 border-t border-slate-100 space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Degree Progress:</span>
-                      <span className="font-bold text-slate-800 tabular-nums">
+                      <span className="font-mono font-bold text-slate-800 tabular-nums">
                         {student.creditsCompleted} / {student.creditsTotal} Cr (
                         {student.creditsTotal > 0
                           ? ((student.creditsCompleted / student.creditsTotal) * 100).toFixed(1)
@@ -1054,7 +1054,7 @@ export default function StudentDashboardPage() {
                       ></div>
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      {student.program} &bull; {student.creditsTotal} Cr required
+                      {student.program} &bull; <span className="font-mono tabular-nums">{student.creditsTotal} Cr required</span>
                     </div>
                   </div>
                 </div>
@@ -1083,7 +1083,7 @@ export default function StudentDashboardPage() {
                       Request Seat &bull; ITN Approval Required
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      {seatRequestTarget.courseCode} Sec {seatRequestTarget.sectionNumber} &bull;{' '}
+                      <span className="font-mono tabular-nums">{seatRequestTarget.courseCode} Sec {seatRequestTarget.sectionNumber}</span> &bull;{' '}
                       {seatRequestTarget.enrolled}/{seatRequestTarget.capacity} Full &bull; Room max{' '}
                       {seatRequestTarget.maxRoomCapacity ?? 55}
                     </p>

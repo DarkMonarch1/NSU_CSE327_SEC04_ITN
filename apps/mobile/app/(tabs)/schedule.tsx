@@ -473,11 +473,11 @@ function PlanSectionRow({
         <Text style={styles.planSectionTitle}>{course?.title ?? section.courseTitle ?? section.courseCode}</Text>
         <View style={styles.planSectionMeta}>
           {meeting && (
-            <Text style={styles.planSectionMetaText}>
+            <Text style={[styles.planSectionMetaText, Typography.numeric]}>
               {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)} • {meeting.room}
             </Text>
           )}
-          <Text style={styles.planSectionMetaText}>
+          <Text style={[styles.planSectionMetaText, Typography.numeric]}>
             {section.instructor} • {available} seats • {credits % 1 === 0 ? `${credits}.0` : credits} Cr
           </Text>
         </View>
@@ -815,6 +815,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   statItemValue: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   statItemLabel: {
@@ -839,10 +840,12 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   planSectionCode: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   planSectionNumber: {
     ...Typography.caption,
+    ...Typography.numeric,
     color: c.textSecondary,
   },
   planSectionTitle: {
@@ -853,6 +856,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   planSectionMeta: { gap: 2 },
   planSectionMetaText: {
     ...Typography.small,
+    ...Typography.numeric,
     color: c.textMuted,
   },
   unlockedContainer: {
@@ -955,7 +959,9 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 2,
   },
   scheduleTimeText: {
+    fontFamily: 'Inter_600SemiBold',
     fontSize: 10,
+    fontVariant: ['tabular-nums'],
     fontWeight: '600',
     color: c.textSecondary,
     textAlign: 'center',
@@ -976,13 +982,17 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   scheduleSectionCode: {
+    fontFamily: 'Inter_600SemiBold',
     fontSize: 11,
-    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    fontWeight: '600',
     color: c.nsuTeal,
     textAlign: 'center',
   },
   scheduleSectionNumber: {
+    fontFamily: 'Inter_500Medium',
     fontSize: 10,
+    fontVariant: ['tabular-nums'],
     color: c.textSecondary,
     textAlign: 'center',
   },

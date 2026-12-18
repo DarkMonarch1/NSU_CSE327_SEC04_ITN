@@ -65,7 +65,7 @@ export function StudentSidebar() {
               className="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200 border border-indigo-100 dark:border-indigo-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
             >
               <GraduationCap className="w-3 h-3" />
-              {student.programCode} &bull; {student.creditsTotal} Cr
+              {student.programCode} &bull; <span className="font-mono tabular-nums">{student.creditsTotal} Cr</span>
             </span>
           </div>
 
@@ -76,11 +76,11 @@ export function StudentSidebar() {
             </div>
             <div>
               <span className="text-slate-400 block">CGPA</span>
-              <span className="font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">{student.cgpa.toFixed(2)}</span>
+              <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">{student.cgpa.toFixed(2)}</span>
             </div>
             <div className="col-span-2">
               <span className="text-slate-400 block">Credits Earned</span>
-              <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+              <span className="font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums">
                 {student.creditsCompleted} / {student.creditsTotal} Cr
               </span>
             </div>
@@ -167,7 +167,7 @@ export function StudentSidebar() {
             className="fixed inset-y-0 left-0 z-[70] w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between overflow-y-auto"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-              <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">SmartAdvisor NSU</span>
+              <span className="font-heading font-bold text-xs text-slate-900 dark:text-slate-100">SmartAdvisor NSU</span>
               <button
                 type="button"
                 onClick={closeMobileSidebar}

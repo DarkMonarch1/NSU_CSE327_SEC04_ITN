@@ -74,9 +74,9 @@ export function GlobalModals() {
                 Senior Standing Floor Requirement Not Met
               </div>
               <p className="text-amber-800 text-xs leading-relaxed">
-                Registration for <strong>{modalPayload?.section?.courseCode}</strong> (
+                Registration for <strong className="font-mono tabular-nums">{modalPayload?.section?.courseCode}</strong> (
                 {modalPayload?.section?.courseTitle}) requires a minimum of{' '}
-                <strong>{modalPayload?.requiredCredits} completed credits</strong>.
+                <strong className="font-mono tabular-nums">{modalPayload?.requiredCredits} completed credits</strong>.
               </p>
             </div>
 
@@ -105,7 +105,7 @@ export function GlobalModals() {
               <div className="font-semibold text-slate-800">Automated Resolution Path:</div>
               <div className="flex items-center gap-2 text-slate-600">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>{modalPayload?.cgpa !== undefined ? `Your CGPA is ${modalPayload?.cgpa} (Meets Honors threshold >= 3.00)` : 'Your CGPA is 3.64 (Meets Honors threshold >= 3.00)'}</span>
+                <span className="font-mono tabular-nums">{modalPayload?.cgpa !== undefined ? `Your CGPA is ${modalPayload?.cgpa} (Meets Honors threshold >= 3.00)` : 'Your CGPA is 3.64 (Meets Honors threshold >= 3.00)'}</span>
               </div>
               <div className="flex items-center gap-2 text-slate-600">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -147,7 +147,7 @@ export function GlobalModals() {
               <div>
                 <h3 className="font-bold text-lg leading-tight">Section Sold Out (0 Seats Remaining)</h3>
                 <p className="text-rose-100 text-xs">
-                  {modalPayload?.fullSection?.courseCode} &bull; Section {modalPayload?.fullSection?.sectionNumber} is
+                  <span className="font-mono tabular-nums">{modalPayload?.fullSection?.courseCode} &bull; Section {modalPayload?.fullSection?.sectionNumber}</span> is
                   Full
                 </p>
               </div>
@@ -188,11 +188,11 @@ export function GlobalModals() {
                         <div className="text-xs text-slate-500 flex items-center gap-3">
                           <span className="flex items-center gap-1">
                             <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            {alt.days} {alt.timeSlot}
+                            <span className="font-mono tabular-nums">{alt.days} {alt.timeSlot}</span>
                           </span>
                           <span className="flex items-center gap-1">
                             <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                            {alt.room}
+                            <span className="font-mono tabular-nums">{alt.room}</span>
                           </span>
                         </div>
                       </div>
@@ -245,7 +245,7 @@ export function GlobalModals() {
               <div>
                 <h3 className="font-bold text-lg leading-tight">Expand Section Capacity</h3>
                 <p className="text-slate-300 text-xs">
-                  {modalPayload?.courseCode} &bull; Section {modalPayload?.sectionNumber} ({modalPayload?.faculty})
+                  <span className="font-mono tabular-nums">{modalPayload?.courseCode} &bull; Section {modalPayload?.sectionNumber}</span> ({modalPayload?.faculty})
                 </p>
               </div>
             </div>
@@ -304,7 +304,7 @@ export function GlobalModals() {
                 Physical Lab Safety Threshold Check
               </div>
               <p className="text-[11px] text-teal-800 leading-relaxed">
-                Room <strong>{modalPayload?.room || 'LIB 602'}</strong> has a certified maximum capacity of{' '}
+                Room <strong className="font-mono tabular-nums">{modalPayload?.room || 'LIB 602'}</strong> has a certified maximum capacity of{' '}
                 <strong>55 physical workstations</strong>. Expanding to {(modalPayload?.capacity || 40) + selectedDelta}{' '}
                 is strictly compliant with building fire and safety codes.
               </p>
@@ -377,13 +377,13 @@ export function GlobalModals() {
                     className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
                   >
                     <div>
-                      <span className="font-bold text-slate-900">{sec.courseCode}</span>{' '}
-                      <span className="text-slate-600">Sec {sec.sectionNumber}</span>
-                      <div className="text-[11px] text-slate-500">
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">{sec.courseCode}</span>{' '}
+                      <span className="font-mono text-slate-600 tabular-nums">Sec {sec.sectionNumber}</span>
+                      <div className="font-mono text-[11px] text-slate-500 tabular-nums">
                         {sec.days} {sec.timeSlot} &bull; {sec.room}
                       </div>
                     </div>
-                    <span className="font-semibold text-indigo-700 tabular-nums">{sec.credits.toFixed(1)} Cr</span>
+                    <span className="font-mono font-semibold text-indigo-700 tabular-nums">{sec.credits.toFixed(1)} Cr</span>
                   </div>
                 ))}
               </div>

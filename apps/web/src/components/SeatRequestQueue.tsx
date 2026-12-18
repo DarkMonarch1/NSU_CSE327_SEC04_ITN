@@ -172,7 +172,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
                       <UserCheck className="w-3.5 h-3.5 text-nsu-teal" />
                       {request.studentName}
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500">
+                    <div className="text-[11px] font-mono tabular-nums text-slate-500">
                       ID {request.studentId} &bull; {request.studentEmail}
                     </div>
                   </div>
@@ -182,7 +182,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
                 </div>
 
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-nsu-navy">
+                  <span className="font-mono font-bold text-nsu-navy tabular-nums">
                     {request.courseCode} &bull; Section {request.sectionNumber}
                   </span>
                   <span className="text-[10px] text-slate-500 font-mono flex items-center gap-1">

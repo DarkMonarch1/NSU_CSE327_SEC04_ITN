@@ -175,7 +175,7 @@ export default function FacultyCoursesPage() {
                   : banner.type === 'warning'
                   ? 'bg-amber-50 border-amber-200 text-amber-800'
                   : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              }`}
+              } font-mono tabular-nums`}
             >
               {banner.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -216,7 +216,7 @@ export default function FacultyCoursesPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-black text-sm text-slate-900">{sec.courseCode}</span>
+                          <span className="font-mono font-black text-sm text-slate-900 tabular-nums">{sec.courseCode}</span>
                           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold">
                             Sec {sec.sectionNumber}
                           </span>
@@ -260,7 +260,7 @@ export default function FacultyCoursesPage() {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs font-mono">
                         <span className="text-slate-500">Capacity Load:</span>
-                        <span className="font-bold text-slate-900 tabular-nums">
+                        <span className="font-mono font-bold text-slate-900 tabular-nums">
                           {sec.enrolled} / {sec.capacity} Enrolled ({percentage}%)
                         </span>
                       </div>

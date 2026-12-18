@@ -739,6 +739,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   statContent: { flex: 1 },
   statValue: {
     ...Typography.h3,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   statTitle: {
@@ -776,6 +777,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   programCredits: {
     ...Typography.caption,
+    ...Typography.numeric,
     color: c.textSecondary,
   },
   programProgress: {
@@ -819,7 +821,8 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   categoryPillCount: {
     ...Typography.small,
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: 'Inter_600SemiBold',
+    fontWeight: '600',
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: BorderRadius.full,
@@ -856,6 +859,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   loggerCourseCode: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
     fontSize: 14,
   },
@@ -867,8 +871,9 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   loggerCreditsText: {
     ...Typography.small,
+    ...Typography.numericBold,
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '600',
     color: c.indigo,
   },
   loggerCourseTitle: {
@@ -954,6 +959,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   courseCode: {
     ...Typography.bodyBold,
+    ...Typography.numericBold,
     color: c.textPrimary,
   },
   courseCreditBadge: {
@@ -981,6 +987,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   courseCreditsText: {
     ...Typography.caption,
+    ...Typography.numeric,
     color: c.textSecondary,
   },
   modalGradeOption: {
