@@ -62,32 +62,13 @@ describe('OTP authentication API', () => {
     expect(unauthorized.body.error).toBe('unauthorized');
   });
 
-  it('supports pre-seeded Quick Sign-In for Md Junayed Uddin without overwriting Ratul', async () => {
+  it('supports pre-seeded Quick Sign-In for Ratul and no longer exposes Md Junayed Uddin', async () => {
     const app = freshApp();
 
-    const me = await request(app)
+    const removed = await request(app)
       .get('/api/auth/me')
       .set('Authorization', 'Bearer student-junayed-session');
-    expect(me.status).toBe(200);
-    expect(me.body.session).toMatchObject({
-      token: 'student-junayed-session',
-      studentId: '2412159142',
-      email: 'md.junayed.241@northsouth.edu',
-      role: 'student'
-    });
-
-    const junayedTranscript = await request(app)
-      .get('/api/student/completed-courses')
-      .set('Authorization', 'Bearer student-junayed-session');
-    expect(junayedTranscript.status).toBe(200);
-    expect(junayedTranscript.body.record).toMatchObject({
-      studentId: '2412159142',
-      name: 'Md Junayed Uddin',
-      programCode: 'CSE',
-      requiredCredits: 130,
-      creditsCompleted: 96,
-      cgpa: 3.64
-    });
+    expect(removed.status).toBe(401);
 
     const ratulTranscript = await request(app)
       .get('/api/student/completed-courses')
@@ -95,7 +76,9 @@ describe('OTP authentication API', () => {
     expect(ratulTranscript.status).toBe(200);
     expect(ratulTranscript.body.record).toMatchObject({
       studentId: '2412159042',
-      name: 'Jihanur Rahman Ratul'
+      name: 'Jihanur Rahman Ratul',
+      programCode: 'CSE',
+      requiredCredits: 130
     });
   });
 });
@@ -364,12 +347,17 @@ describe('POST /api/advising/evaluate', () => {
 });
 
 describe('POST /api/registration', () => {
+  const studentAuth = 'Bearer student-ratul-session';
+
   it('registers an eligible plan and returns a receipt', async () => {
-    const res = await request(freshApp()).post('/api/registration').send({
-      studentId: '2412159042',
-      termCode: SEED_TERM,
-      sectionIds: ['CSE327-01']
-    });
+    const res = await request(freshApp())
+      .post('/api/registration')
+      .set('Authorization', studentAuth)
+      .send({
+        studentId: '2412159042',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE327-01']
+      });
 
     expect(res.status).toBe(201);
     expect(res.body.transactionId).toMatch(/^#RDS-TXN-/);
@@ -378,26 +366,56 @@ describe('POST /api/registration', () => {
   });
 
   it('rejects a full section with 422', async () => {
-    const res = await request(freshApp()).post('/api/registration').send({
-      studentId: '2412159042',
-      termCode: SEED_TERM,
-      sectionIds: ['CSE327-03']
-    });
+    const res = await request(freshApp())
+      .post('/api/registration')
+      .set('Authorization', studentAuth)
+      .send({
+        studentId: '2412159042',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE327-03']
+      });
 
     expect(res.status).toBe(422);
     expect(res.body.message).toMatch(/full/i);
   });
 
   it('validates required fields', async () => {
-    const res = await request(freshApp()).post('/api/registration').send({ studentId: '2412159042' });
+    const res = await request(freshApp())
+      .post('/api/registration')
+      .set('Authorization', studentAuth)
+      .send({ studentId: '2412159042' });
     expect(res.status).toBe(422);
   });
 
   it('rejects an empty sectionIds array', async () => {
     const res = await request(freshApp())
       .post('/api/registration')
+      .set('Authorization', studentAuth)
       .send({ studentId: '2412159042', termCode: SEED_TERM, sectionIds: [] });
     expect(res.status).toBe(422);
+  });
+
+  it('requires a student bearer session', async () => {
+    const res = await request(freshApp()).post('/api/registration').send({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-01']
+    });
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBe('unauthorized');
+  });
+
+  it('forbids registering on behalf of another student', async () => {
+    const res = await request(freshApp())
+      .post('/api/registration')
+      .set('Authorization', studentAuth)
+      .send({
+        studentId: '2412159142',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE327-01']
+      });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('forbidden');
   });
 });
 
@@ -405,11 +423,14 @@ describe('GET /api/sections/:id/seat-events', () => {
   it('records the seat ledger after a registration', async () => {
     const app = freshApp();
 
-    await request(app).post('/api/registration').send({
-      studentId: '2412159042',
-      termCode: SEED_TERM,
-      sectionIds: ['CSE327-01']
-    });
+    await request(app)
+      .post('/api/registration')
+      .set('Authorization', 'Bearer student-ratul-session')
+      .send({
+        studentId: '2412159042',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE327-01']
+      });
 
     const res = await request(app).get('/api/sections/CSE327-01/seat-events');
     expect(res.status).toBe(200);
