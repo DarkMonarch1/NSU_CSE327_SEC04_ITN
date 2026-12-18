@@ -34,7 +34,6 @@ export const ENDPOINTS = {
 
 export const QUICK_SIGN_IN_TOKENS = {
   student: 'student-ratul-session',
-  studentJunayed: 'student-junayed-session',
   facultyItn: 'itn-faculty-session',
   facultyEce: 'faculty-ece-session',
   admin: 'admin-registrar-session',
