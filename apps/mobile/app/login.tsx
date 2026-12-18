@@ -9,6 +9,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
+  TextInput,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -528,29 +529,32 @@ export default function LoginScreen() {
                     Enter your NSU username to receive a one-time code
                   </Text>
 
-                  <Input
-                    label="NSU Username"
-                    value={emailLocalPart}
-                    onChangeText={(text) => setEmailLocalPart(getEmailLocalPart(text))}
-                    placeholder="first.last"
-                    autoCapitalize="none"
-                    rightElement={
-                      <View
-                        style={{
-                          height: '100%',
-                          justifyContent: 'center',
-                          paddingHorizontal: Spacing.xs,
-                          borderLeftWidth: 1,
-                          borderLeftColor: c.border,
-                          backgroundColor: c.background,
-                        }}
-                      >
+                  <View style={styles.usernameInputContainer}>
+                    <Text style={styles.usernameInputLabel}>NSU Username</Text>
+                    <View style={styles.usernameInputRow}>
+                      <TextInput
+                        style={styles.usernameInput}
+                        value={emailLocalPart}
+                        onChangeText={(text) => setEmailLocalPart(getEmailLocalPart(text))}
+                        placeholder="first.last"
+                        placeholderTextColor={c.textMuted}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                      <View style={styles.usernameSuffix}>
                         <Text style={{ ...Typography.small, color: c.textSecondary }}>
                           @northsouth.edu
                         </Text>
                       </View>
-                    }
-                    error={otpError}
+                    </View>
+                    {otpError && <Text style={styles.usernameInputError}>{otpError}</Text>}
+                  </View>
+
+                  <Button
+                    title="Send One-Time Code"
+                    onPress={handleRequestOtp}
+                    loading={isLoading}
+                    style={{ marginTop: Spacing.md }}
                   />
 
                   <TouchableOpacity
@@ -563,15 +567,8 @@ export default function LoginScreen() {
                     <View style={[styles.checkbox, rememberDevice && styles.checkboxChecked]}>
                       {rememberDevice && <Text style={styles.checkmark}>✓</Text>}
                     </View>
-                    <Text style={styles.rememberLabel}>Remember this device for 30 days</Text>
+                    <Text style={styles.rememberLabel}>Remember on this device</Text>
                   </TouchableOpacity>
-
-                  <Button
-                    title="Send OTP Code"
-                    onPress={handleRequestOtp}
-                    loading={isLoading}
-                    style={{ marginTop: Spacing.md }}
-                  />
                 </>
               )}
             </Card>
@@ -714,6 +711,44 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     color: c.textSecondary,
     marginBottom: Spacing.lg,
     lineHeight: 22,
+  },
+  usernameInputContainer: {
+    width: '100%',
+  },
+  usernameInputLabel: {
+    ...Typography.captionBold,
+    color: c.textPrimary,
+    marginBottom: Spacing.xs,
+  },
+  usernameInputRow: {
+    height: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.cardBackground,
+    overflow: 'hidden',
+  },
+  usernameInput: {
+    flex: 1,
+    height: '100%',
+    paddingHorizontal: 14,
+    ...Typography.body,
+    color: c.textPrimary,
+  },
+  usernameSuffix: {
+    height: '100%',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderLeftWidth: 1,
+    borderLeftColor: c.border,
+    backgroundColor: c.background,
+  },
+  usernameInputError: {
+    ...Typography.small,
+    color: c.error,
+    marginTop: Spacing.xs,
   },
   quickAccountCard: {
     flexDirection: 'row',
