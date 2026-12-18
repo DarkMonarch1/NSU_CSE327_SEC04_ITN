@@ -1,10 +1,20 @@
 /**
  * Faculty My Sections Screen
- * View assigned sections with enrollment details
+ * View assigned sections, expand capacity within room limits,
+ * and (for ITN) approve full-seat requests with auto-enrollment.
  */
 
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, RefreshControl, Alert, TouchableOpacity } from 'react-native';
+import {
+  View,
+  Text,
+  FlatList,
+  RefreshControl,
+  Alert,
+  TouchableOpacity,
+  TextInput,
+  StyleSheet,
+} from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
 import { facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
 import { Colors, Typography, Spacing, BorderRadius } from '@/components/UI';
@@ -26,16 +36,24 @@ import {
   Clock,
   ChevronDown,
   ChevronUp,
-  Loader2,
   AlertCircle,
   CheckCircle2,
+  Bell,
+  XCircle,
+  Layers,
 } from 'lucide-react-native';
-import { FacultySection } from '@/types/api';
-import { useQuery } from '@tanstack/react-query';
+import { FacultySection, SeatRequest } from '@/types/api';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+
+const ITN_EMAIL = 'intisar.naheen@northsouth.edu';
+const QUICK_STEPS = [1, 2, 5, 10] as const;
+const DEFAULT_ROOM_MAX = 55;
 
 export default function FacultyScreen() {
   const { session } = useAuth();
-  
+  const queryClient = useQueryClient();
+  const isItn = session?.email?.trim().toLowerCase() === ITN_EMAIL;
+
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
   const {
@@ -51,10 +69,118 @@ export default function FacultyScreen() {
     staleTime: 1000 * 60 * 2,
   });
 
-  const handleRefresh = () => refetch();
+  const seatRequestsQuery = useQuery({
+    queryKey: ['facultySeatRequests', 'pending'],
+    queryFn: () => facultyApi.listSeatRequests({ status: 'pending' }),
+    enabled: session?.role === 'faculty' && isItn,
+    staleTime: 1000 * 15,
+  });
+
+  const expandMutation = useMutation({
+    mutationFn: ({ sectionId, newCapacity }: { sectionId: string; newCapacity: number }) =>
+      facultyApi.expandSectionCapacity(sectionId, { newCapacity }),
+    onSuccess: (res) => {
+      queryClient.setQueryData<FacultySection[]>(['facultySections'], (prev) =>
+        (prev ?? []).map((item) =>
+          item.id === res.section.id
+            ? {
+                ...item,
+                capacity: res.section.capacity,
+                enrolled: res.section.enrolled,
+                maxRoomCapacity: res.section.maxRoomCapacity ?? item.maxRoomCapacity,
+              }
+            : item
+        )
+      );
+      queryClient.invalidateQueries({ queryKey: ['facultySections'] });
+    },
+  });
+
+  const decideMutation = useMutation({
+    mutationFn: ({ requestId, decision }: { requestId: string; decision: 'approve' | 'reject' }) =>
+      facultyApi.decideSeatRequest(requestId, decision),
+    onSuccess: (result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['facultySeatRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['facultySections'] });
+      if (variables.decision === 'approve') {
+        const suffix = result.receipt?.transactionId
+          ? ` Receipt ${result.receipt.transactionId}.`
+          : '';
+        Alert.alert(
+          'Approved & Auto-Enrolled',
+          `${result.request.studentName} (${result.request.studentId}) is now enrolled in ${result.request.courseCode} Sec ${result.request.sectionNumber}. Capacity expanded by 1 seat within the room limit.${suffix}`
+        );
+      } else {
+        Alert.alert(
+          'Seat Request Rejected',
+          `${result.request.studentName} (${result.request.studentId}) was notified for ${result.request.courseCode} Sec ${result.request.sectionNumber}.`
+        );
+      }
+    },
+    onError: (err: Error) => {
+      Alert.alert('Decision Failed', err.message ?? 'Could not resolve the seat request.');
+    },
+  });
+
+  const handleRefresh = () => {
+    refetch();
+    if (isItn) seatRequestsQuery.refetch();
+  };
 
   const toggleExpand = (sectionId: string) => {
-    setExpandedSection(prev => prev === sectionId ? null : sectionId);
+    setExpandedSection((prev) => (prev === sectionId ? null : sectionId));
+  };
+
+  const handleExpand = async (section: FacultySection, target: number) => {
+    const roomMax = section.maxRoomCapacity ?? DEFAULT_ROOM_MAX;
+    if (!Number.isInteger(target)) {
+      Alert.alert('Invalid Capacity', 'Target capacity must be a whole number.');
+      return;
+    }
+    if (target < section.enrolled) {
+      Alert.alert(
+        'Invalid Capacity',
+        `Target ${target} is below current enrollment (${section.enrolled}).`
+      );
+      return;
+    }
+    if (target > roomMax) {
+      Alert.alert(
+        'Room Limit Reached',
+        `Target ${target} exceeds the room physical limit (${roomMax}) for ${section.courseCode} Sec ${section.sectionNo}.`
+      );
+      return;
+    }
+    if (target === section.capacity) {
+      Alert.alert('No Change', 'Choose a capacity different from the current value.');
+      return;
+    }
+    try {
+      const res = await expandMutation.mutateAsync({ sectionId: section.id, newCapacity: target });
+      Alert.alert(
+        'Capacity Updated',
+        `${section.courseCode} Sec ${section.sectionNo} capacity is now ${res.section.capacity} seats (Room max: ${res.section.maxRoomCapacity ?? roomMax}).`
+      );
+    } catch (err: any) {
+      Alert.alert('Expansion Failed', err?.message ?? 'Could not save the new capacity.');
+    }
+  };
+
+  const handleDecide = (request: SeatRequest, decision: 'approve' | 'reject') => {
+    Alert.alert(
+      decision === 'approve' ? 'Approve & Auto-Enroll?' : 'Reject Seat Request?',
+      decision === 'approve'
+        ? `Approve ${request.studentName} for ${request.courseCode} Sec ${request.sectionNumber}? Capacity expands by 1 seat (within room max) and the student is auto-enrolled immediately.`
+        : `Reject ${request.studentName}'s request for ${request.courseCode} Sec ${request.sectionNumber}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: decision === 'approve' ? 'Approve' : 'Reject',
+          style: decision === 'approve' ? 'default' : 'destructive',
+          onPress: () => decideMutation.mutate({ requestId: request.id, decision }),
+        },
+      ]
+    );
   };
 
   if (isLoading) {
@@ -78,49 +204,149 @@ export default function FacultyScreen() {
     );
   }
 
+  const pendingRequests = seatRequestsQuery.data?.requests ?? [];
+  const decidingId = decideMutation.isPending ? decideMutation.variables?.requestId : null;
+
   return (
     <Screen>
-      <Header title="My Sections" rightAction={
-        <Button variant="ghost" size="sm" onPress={handleRefresh} title="Refresh" />
-      } />
-      
-      {sections && sections.length === 0 ? (
-        <EmptyState
-          title="No Assigned Sections"
-          subtitle="You don't have any sections assigned for this term"
-          icon={<BookOpen size={48} color={Colors.textMuted} />}
-        />
-      ) : (
-        <FlatList
-          data={sections ?? []}
-          renderItem={({ item }) => (
-            <FacultySectionCard
-              section={item}
-              expanded={expandedSection === item.id}
-              onToggle={() => toggleExpand(item.id)}
-            />
-          )}
-          keyExtractor={item => item.id}
-          ListHeaderComponent={<Divider />}
-          refreshControl={
-            <RefreshControl
-              refreshing={isLoading}
-              onRefresh={handleRefresh}
-              colors={[Colors.nsuTeal]}
-            />
-          }
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-        />
-      )}
+      <Header
+        title="My Sections"
+        rightAction={
+          <Button variant="ghost" size="sm" onPress={handleRefresh} title="Refresh" />
+        }
+      />
+
+      <FlatList
+        data={sections ?? []}
+        renderItem={({ item }) => (
+          <FacultySectionCard
+            section={item}
+            expanded={expandedSection === item.id}
+            onToggle={() => toggleExpand(item.id)}
+            onExpand={(target) => handleExpand(item, target)}
+            expanding={expandMutation.isPending && expandMutation.variables?.sectionId === item.id}
+          />
+        )}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            {isItn && (
+              <View style={styles.seatRequestPanel}>
+                <View style={styles.seatRequestHeader}>
+                  <View style={styles.seatRequestTitleRow}>
+                    <Bell size={16} color={Colors.warning} />
+                    <Text style={styles.seatRequestTitle}>Pending Seat Requests</Text>
+                    {pendingRequests.length > 0 && (
+                      <Badge variant="warning">{pendingRequests.length}</Badge>
+                    )}
+                  </View>
+                  <Text style={styles.seatRequestSubtitle}>
+                    Routed exclusively to Intisar Tahmid Naheen [ITN] &bull; Approve expands capacity +1 and auto-enrolls
+                  </Text>
+                </View>
+
+                {seatRequestsQuery.isLoading ? (
+                  <Text style={styles.seatRequestEmpty}>Loading pending seat requests...</Text>
+                ) : pendingRequests.length === 0 ? (
+                  <Text style={styles.seatRequestEmpty}>No pending seat requests.</Text>
+                ) : (
+                  pendingRequests.map((request) => (
+                    <View key={request.id} style={styles.seatRequestCard}>
+                      <View style={styles.seatRequestCardTop}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.seatRequestStudent}>
+                            {request.studentName} &bull; {request.studentId}
+                          </Text>
+                          <Text style={styles.seatRequestMeta}>
+                            {request.courseCode} Sec {request.sectionNumber} &bull; {request.studentEmail}
+                          </Text>
+                        </View>
+                        <Badge variant="warning">Pending ITN</Badge>
+                      </View>
+                      <Text style={styles.seatRequestReason}>“{request.reason}”</Text>
+                      <View style={styles.seatRequestActions}>
+                        <Button
+                          title="Approve & Auto-Enroll"
+                          variant="secondary"
+                          size="sm"
+                          loading={decidingId === request.id}
+                          disabled={decideMutation.isPending}
+                          onPress={() => handleDecide(request, 'approve')}
+                          style={{ flex: 1 }}
+                        />
+                        <Button
+                          title="Reject"
+                          variant="danger"
+                          size="sm"
+                          disabled={decideMutation.isPending}
+                          onPress={() => handleDecide(request, 'reject')}
+                          style={{ flex: 1 }}
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            )}
+            {sections && sections.length === 0 ? (
+              <EmptyState
+                title="No Assigned Sections"
+                subtitle="You don't have any sections assigned for this term"
+                icon={<BookOpen size={48} color={Colors.textMuted} />}
+              />
+            ) : (
+              <Divider />
+            )}
+          </View>
+        }
+        refreshControl={
+          <RefreshControl
+            refreshing={isLoading || seatRequestsQuery.isFetching}
+            onRefresh={handleRefresh}
+            colors={[Colors.nsuTeal]}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+      />
     </Screen>
   );
 }
 
-function FacultySectionCard({ section, expanded, onToggle }: { section: FacultySection; expanded: boolean; onToggle: () => void }) {
+function FacultySectionCard({
+  section,
+  expanded,
+  onToggle,
+  onExpand,
+  expanding,
+}: {
+  section: FacultySection;
+  expanded: boolean;
+  onToggle: () => void;
+  onExpand: (target: number) => void;
+  expanding: boolean;
+}) {
   const credits = resolveNsuCredits(section.courseCode, section.credits);
   const availableSeats = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
   const meeting = section.meetings?.[0];
+  const roomMax = section.maxRoomCapacity ?? DEFAULT_ROOM_MAX;
+
+  const [targetText, setTargetText] = useState(String(section.capacity));
+
+  useEffect(() => {
+    setTargetText(String(section.capacity));
+  }, [section.capacity]);
+
+  const target = Number(targetText);
+  const isValidTarget =
+    Number.isInteger(target) && target >= section.enrolled && target <= roomMax;
+  const delta = isValidTarget ? target - section.capacity : 0;
+
+  const applyStep = (step: number) => {
+    const current = Number.isFinite(target) ? target : section.capacity;
+    const next = Math.max(section.enrolled, Math.min(roomMax, current + step));
+    setTargetText(String(next));
+  };
 
   return (
     <Card style={styles.sectionCard}>
@@ -137,7 +363,11 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
           </Badge>
         </View>
         <View style={styles.expandIcon}>
-          {expanded ? <ChevronUp size={20} color={Colors.textMuted} /> : <ChevronDown size={20} color={Colors.textMuted} />}
+          {expanded ? (
+            <ChevronUp size={20} color={Colors.textMuted} />
+          ) : (
+            <ChevronDown size={20} color={Colors.textMuted} />
+          )}
         </View>
       </TouchableOpacity>
 
@@ -163,8 +393,13 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
         <View style={styles.detailRow}>
           <Users size={14} color={Colors.textMuted} />
           <Text style={styles.detailText}>
-            {section.enrolledStudents ?? section.enrolled} enrolled • {section.waitlistedStudents ?? section.waitlisted} waitlisted
+            {section.enrolledStudents ?? section.enrolled} enrolled &bull;{' '}
+            {section.waitlistedStudents ?? section.waitlisted} waitlisted
           </Text>
+        </View>
+        <View style={styles.detailRow}>
+          <Layers size={14} color={Colors.textMuted} />
+          <Text style={styles.detailText}>Room physical max: {roomMax} seats</Text>
         </View>
       </View>
 
@@ -172,14 +407,78 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
       {expanded && (
         <View style={styles.expandedContent}>
           <Divider />
-          
+
           <SectionHeader title="Enrollment Details" />
-          
+
           <View style={styles.infoGrid}>
             <InfoItem label="Capacity" value={section.capacity} />
             <InfoItem label="Enrolled" value={section.enrolledStudents ?? section.enrolled} />
             <InfoItem label="Waitlisted" value={section.waitlistedStudents ?? section.waitlisted} />
-            <InfoItem label="Available" value={availableSeats} />
+            <InfoItem label="Room Max" value={roomMax} />
+          </View>
+
+          {/* Room-aware capacity expansion */}
+          <View style={styles.capacityPanel}>
+            <View style={styles.capacityPanelHeader}>
+              <Text style={styles.capacityPanelTitle}>Expand Capacity</Text>
+              <Text style={styles.capacityDelta}>
+                {Number.isInteger(delta) && delta !== 0
+                  ? `${delta > 0 ? '+' : ''}${delta} seats`
+                  : 'No change'}
+              </Text>
+            </View>
+
+            <View style={styles.capacityInputRow}>
+              <Text style={styles.capacityLabel}>Custom target</Text>
+              <TextInput
+                value={targetText}
+                onChangeText={setTargetText}
+                keyboardType="numeric"
+                style={styles.capacityInput}
+                placeholder={String(section.capacity)}
+                placeholderTextColor={Colors.textMuted}
+              />
+              <Text style={styles.capacityHint}>
+                min {section.enrolled} &le; {roomMax}
+              </Text>
+            </View>
+
+            <View style={styles.quickStepsRow}>
+              {QUICK_STEPS.map((step) => (
+                <TouchableOpacity
+                  key={step}
+                  style={[
+                    styles.quickStep,
+                    Number.isFinite(target) && target >= roomMax && styles.quickStepDisabled,
+                  ]}
+                  disabled={Number.isFinite(target) && target >= roomMax}
+                  onPress={() => applyStep(step)}
+                >
+                  <Text style={styles.quickStepText}>+{step}</Text>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                style={styles.quickStep}
+                onPress={() => setTargetText(String(section.capacity))}
+              >
+                <Text style={styles.quickStepText}>Reset</Text>
+              </TouchableOpacity>
+            </View>
+
+            {!isValidTarget && (
+              <Text style={styles.capacityError}>
+                Target must be a whole number between {section.enrolled} (enrolled) and {roomMax} (room max).
+              </Text>
+            )}
+
+            <Button
+              title={expanding ? 'Saving...' : `Apply Target (${Number.isFinite(target) ? target : '-'} seats)`}
+              variant="primary"
+              size="sm"
+              loading={expanding}
+              disabled={expanding || !isValidTarget || target === section.capacity}
+              onPress={() => onExpand(target)}
+            />
           </View>
 
           {section.prerequisiteCodes && section.prerequisiteCodes.length > 0 && (
@@ -195,7 +494,7 @@ function FacultySectionCard({ section, expanded, onToggle }: { section: FacultyS
               </View>
             </View>
           )}
-          
+
           {section.isArchived && (
             <View style={styles.archivedNotice}>
               <AlertCircle size={14} color={Colors.warning} />
@@ -224,6 +523,69 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.lg,
     gap: Spacing.md,
+  },
+  listHeader: {
+    gap: Spacing.md,
+  },
+  seatRequestPanel: {
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  seatRequestHeader: {
+    gap: 4,
+  },
+  seatRequestTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  seatRequestTitle: {
+    ...Typography.bodyBold,
+    color: Colors.textPrimary,
+    flex: 1,
+  },
+  seatRequestSubtitle: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+  },
+  seatRequestEmpty: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+  },
+  seatRequestCard: {
+    backgroundColor: Colors.warningBg,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  seatRequestCardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  seatRequestStudent: {
+    ...Typography.captionBold,
+    color: Colors.textPrimary,
+  },
+  seatRequestMeta: {
+    ...Typography.small,
+    color: Colors.textSecondary,
+  },
+  seatRequestReason: {
+    ...Typography.caption,
+    color: Colors.textPrimary,
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.sm ?? 8,
+    padding: Spacing.sm,
+  },
+  seatRequestActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
   },
   sectionCard: {
     overflow: 'hidden',
@@ -270,6 +632,7 @@ const styles = StyleSheet.create({
   detailText: {
     ...Typography.caption,
     color: Colors.textSecondary,
+    flex: 1,
   },
   expandedContent: {
     paddingTop: Spacing.sm,
@@ -296,6 +659,80 @@ const styles = StyleSheet.create({
     ...Typography.h3,
     color: Colors.nsuTeal,
   },
+  capacityPanel: {
+    marginTop: Spacing.md,
+    padding: Spacing.md,
+    backgroundColor: Colors.background,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: Spacing.sm,
+  },
+  capacityPanelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  capacityPanelTitle: {
+    ...Typography.captionBold,
+    color: Colors.textPrimary,
+  },
+  capacityDelta: {
+    ...Typography.small,
+    color: Colors.indigo,
+    fontWeight: '700',
+  },
+  capacityInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  capacityLabel: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+  },
+  capacityInput: {
+    width: 72,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.sm ?? 8,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    backgroundColor: Colors.white,
+    color: Colors.textPrimary,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  capacityHint: {
+    ...Typography.small,
+    color: Colors.textSecondary,
+    flex: 1,
+  },
+  quickStepsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  quickStep: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.sm ?? 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.white,
+  },
+  quickStepDisabled: {
+    opacity: 0.4,
+  },
+  quickStepText: {
+    ...Typography.small,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  capacityError: {
+    ...Typography.small,
+    color: Colors.error,
+  },
   prereqSection: {},
   prereqList: {
     flexDirection: 'row',
@@ -318,5 +755,3 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
-
-import { StyleSheet } from 'react-native';
