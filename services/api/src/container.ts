@@ -15,7 +15,10 @@ import { Course, Section, AcademicRecord } from './domain/types';
 import { resolveProgram } from './domain/nsu-programs';
 import { AuthService, inferRole } from './modules/auth/auth.service';
 import { createOtpSender } from './modules/auth/otp-senders';
-import { AuthSession } from './ports';
+import { SeatRequestService } from './modules/registration/seat-request.service';
+import { createSeatRequestNotifier } from './modules/registration/seat-request-notifier';
+import { SectionCapacityService } from './modules/catalog/section-capacity.service';
+import { AuthSession, SeatRequestNotifier } from './ports';
 import {
   InMemoryAuthChallengeRepository,
   InMemoryAuthSessionRepository
@@ -38,6 +41,8 @@ export interface AppServices {
   catalog: CatalogService;
   advising: AdvisingService;
   registration: RegistrationService;
+  seatRequests: SeatRequestService;
+  capacity: SectionCapacityService;
   auth: AuthService;
   store: InMemoryStore | AppStore;
   eventBus: EventBus;
@@ -55,6 +60,7 @@ export interface AppContainerOptions {
   store?: InMemoryStore | AppStore;
   gateway?: EnrollmentGateway;
   exposeDemoCode?: boolean;
+  seatRequestNotifier?: SeatRequestNotifier;
 }
 
 function wireServices(
@@ -62,7 +68,8 @@ function wireServices(
   gateway: EnrollmentGateway | undefined,
   catalogInfo: AppServices['catalogInfo'],
   exposeDemoCode: boolean,
-  eventBus: any
+  eventBus: any,
+  seatRequestNotifier?: SeatRequestNotifier
 ): AppServices {
   const authRepo = isAppStore(store) ? store.auth : {
     challenges: new InMemoryAuthChallengeRepository(),
@@ -91,19 +98,34 @@ function wireServices(
       console.warn('Could not seed the demo student profile:', error);
     });
 
+  const registration = new RegistrationService(
+    store.courses,
+    store.sections,
+    store.students,
+    store.seatEvents,
+    gateway ?? new AcceptingGateway(),
+    () => new Date(),
+    eventBus,
+    store.registrations
+  );
+
+  const seatRequests = new SeatRequestService(
+    store.sections,
+    store.seatRequests,
+    registration,
+    seatRequestNotifier ?? createSeatRequestNotifier(),
+    eventBus
+  );
+
+  const capacity = new SectionCapacityService(store.sections, eventBus);
+
   return {
     store,
     catalog: new CatalogService(store.courses, store.sections, eventBus),
     advising: new AdvisingService(store.courses, store.sections, store.students),
-    registration: new RegistrationService(
-      store.courses,
-      store.sections,
-      store.students,
-      store.seatEvents,
-      gateway ?? new AcceptingGateway(),
-      () => new Date(),
-      eventBus
-    ),
+    registration,
+    seatRequests,
+    capacity,
     auth: new AuthService(
       createOtpSender(),
       authRepo.challenges,
@@ -145,7 +167,7 @@ export function createTestServices(options: AppContainerOptions = {}): AppServic
     courses: SEED_COURSES.length,
     sections: SEED_SECTIONS.length + buildArchivedReferenceSections(CURRENT_TERM_CODE).length,
     archivedSections: buildArchivedReferenceSections(CURRENT_TERM_CODE).length
-  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test', eventBus);
+  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test', eventBus, options.seatRequestNotifier);
 }
 
 async function loadRds4Store(termCode: string): Promise<{ store: InMemoryStore; file: string }> {
@@ -296,5 +318,5 @@ export async function createContainer(options: AppContainerOptions = {}): Promis
     courses: allCourses.length,
     sections: allSections.length,
     archivedSections: allSections.filter((section) => section.isArchived).length
-  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test', eventBus);
+  }, options.exposeDemoCode ?? process.env.NODE_ENV === 'test', eventBus, options.seatRequestNotifier);
 }
