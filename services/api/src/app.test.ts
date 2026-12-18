@@ -335,7 +335,10 @@ describe('POST /api/advising/evaluate', () => {
   });
 
   it('rejects a request with no studentId', async () => {
-    const res = await request(freshApp()).post('/api/advising/evaluate').send({ sectionId: 'CSE327-01' });
+    const res = await request(freshApp())
+      .post('/api/advising/evaluate')
+      .set('Authorization', 'Bearer student-ratul-session')
+      .send({ sectionId: 'CSE327-01' });
     expect(res.status).toBe(422);
     expect(res.body.error).toBe('validation_failed');
   });
@@ -343,6 +346,7 @@ describe('POST /api/advising/evaluate', () => {
   it('returns 404 for an unknown student', async () => {
     const res = await request(freshApp())
       .post('/api/advising/evaluate')
+      .set('Authorization', 'Bearer student-ratul-session')
       .send({ studentId: '0000000000', sectionId: 'CSE327-01' });
     expect(res.status).toBe(404);
   });
@@ -434,14 +438,18 @@ describe('GET /api/sections/:id/seat-events', () => {
         sectionIds: ['CSE327-01']
       });
 
-    const res = await request(app).get('/api/sections/CSE327-01/seat-events');
+    const res = await request(app)
+      .get('/api/sections/CSE327-01/seat-events')
+      .set('Authorization', 'Bearer student-ratul-session');
     expect(res.status).toBe(200);
     expect(res.body.events).toHaveLength(1);
     expect(res.body.events[0].delta).toBe(1);
   });
 
   it('returns an empty ledger for an untouched section', async () => {
-    const res = await request(freshApp()).set('Authorization', 'Bearer student-ratul-session').get('/api/sections/CSE327-02/seat-events');
+    const res = await request(freshApp())
+      .get('/api/sections/CSE327-02/seat-events')
+      .set('Authorization', 'Bearer student-ratul-session');
     expect(res.body.events).toEqual([]);
   });
 });

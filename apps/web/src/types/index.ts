@@ -62,6 +62,7 @@ export interface ExceptionCase {
   standing: string; // "Senior Standing"
   cgpa: number; // 3.64
   creditsCompleted: number; // 96
+  requiredCredits?: number;
   courseCode: string; // "CSE 425"
   courseTitle: string; // "Concepts of Programming Languages"
   sectionNumber: string; // "01"

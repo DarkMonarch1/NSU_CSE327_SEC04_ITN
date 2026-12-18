@@ -396,7 +396,7 @@ export const INITIAL_AUDIT_LOG: AuditLogItem[] = [
   {
     id: 'log-1',
     timestamp: '10:14:02 AM',
-    actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
+    actor: 'Faculty (faculty)',
     action: 'Advising Clearance Granted',
     details: 'Student Rahim Ahmed (2412159042) cleared for Phase 2 registration window.',
     badgeType: 'emerald'
@@ -537,7 +537,6 @@ interface SmartAdvisorContextType {
 
 const SmartAdvisorContext = createContext<SmartAdvisorContextType | null>(null);
 
-const STORAGE_KEY = 'smartadvisor_store_v2';
 const SYNC_CHANNEL = 'smartadvisor-sync';
 
 function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
@@ -708,7 +707,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     } catch (e) {
       console.warn('Cross-tab sync error:', e);
     }
-  }, []);
+  }, [storageKey]);
 
   // Check API health & catalog summary without fetching 4,270 sections at once
   useEffect(() => {
@@ -846,7 +845,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     }
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY && e.newValue) {
+      if (e.key === storageKey && e.newValue) {
         try {
           const s = JSON.parse(e.newValue);
           if (Array.isArray(s.stagedSectionIds)) setStagedSectionIds(s.stagedSectionIds);
@@ -869,7 +868,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       if (channel) channel.close();
       window.removeEventListener('storage', handleStorage);
     };
-  }, []);
+  }, [storageKey]);
 
   // Derived: Staged Sections objects
   const stagedSections = useMemo(() => {
@@ -1359,7 +1358,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       student,
       receipt
     });
-  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, broadcastState]);
+  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState]);
 
   // Faculty: Reject exception
   const rejectException = useCallback((caseId: string) => {
@@ -1398,7 +1397,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       student,
       receipt
     });
-  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, broadcastState]);
+  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState]);
 
   // Faculty: Flag exception for in-person advising
   const flagException = useCallback((caseId: string) => {
@@ -1437,7 +1436,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       student,
       receipt
     });
-  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, broadcastState]);
+  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState]);
 
   // Faculty: Expand Capacity (room-aware, persisted through the backend API)
   const expandCapacity = useCallback(

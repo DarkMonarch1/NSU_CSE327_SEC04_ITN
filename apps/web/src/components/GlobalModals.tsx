@@ -84,18 +84,18 @@ export function GlobalModals() {
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <div className="text-slate-500 mb-0.5">Your Completed Credits</div>
                 <div className="font-bold text-base text-slate-800 tabular-nums">
-                  {modalPayload?.studentCredits !== undefined ? `${modalPayload?.studentCredits} / ${modalPayload?.requiredCredits} Cr` : '96 / 130 Cr'
+                  {modalPayload?.studentCredits !== undefined ? `${modalPayload?.studentCredits} / ${modalPayload?.requiredCredits} Cr` : '96 / 130 Cr'}
                 </div>
                 <div className="text-[11px] text-amber-600 font-medium mt-0.5">
                   {modalPayload?.studentCredits !== undefined
-                    ? \`\${Math.max(0, modalPayload?.requiredCredits ?? 130 - modalPayload?.studentCredits ?? 0)}.0 Credits\`
+                    ? `${Math.max(0, (modalPayload?.requiredCredits ?? 130) - (modalPayload?.studentCredits ?? 0))}.0 Credits`
                     : 'Deficit: -4.0 Credits'}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <div className="text-slate-500 mb-0.5">Course Credit Floor</div>
                 <div className="font-bold text-base text-slate-800 tabular-nums">
-                  {modalPayload?.requiredCredits !== undefined ? `${modalPayload?.requiredCredits} Cr Required` : '100 Cr Required'
+                  {modalPayload?.requiredCredits !== undefined ? `${modalPayload?.requiredCredits} Cr Required` : '100 Cr Required'}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">400-Level Elective Track</div>
               </div>

@@ -445,6 +445,7 @@ export interface AuthSession {
   token: string;
   studentId: string;
   email: string;
+  name?: string;
   role: 'student' | 'faculty' | 'admin';
   issuedAt: string;
   expiresAt: string;

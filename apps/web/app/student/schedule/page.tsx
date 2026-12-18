@@ -137,10 +137,7 @@ export default function StudentSchedulePage() {
   const handleConfirm = async () => {
     setSubmitting(true);
     try {
-      const receipt = await confirmSchedule();
-      if (!receipt) {
-        setAdvisingBanner({ type: 'error', message: 'Schedule confirmation failed.' });
-      }
+      await confirmSchedule();
     } finally {
       setSubmitting(false);
     }
