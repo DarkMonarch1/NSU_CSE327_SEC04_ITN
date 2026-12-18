@@ -24,8 +24,8 @@ export const Colors = {
   white: '#FFFFFF',
   background: '#F8FAFC',
   cardBackground: '#FFFFFF',
-  textPrimary: '#1E293B',
-  textSecondary: '#64748B',
+  textPrimary: '#0F172A',
+  textSecondary: '#475569',
   textMuted: '#94A3B8',
   border: '#E2E8F0',
   borderFocus: '#009688',
@@ -72,11 +72,9 @@ export const Typography = {
 const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
   },
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
   },
   screenPadding: {
     paddingHorizontal: Spacing.md,
@@ -84,11 +82,9 @@ const baseStyles = StyleSheet.create({
     paddingBottom: Spacing.lg,
   },
   card: {
-    backgroundColor: Colors.cardBackground,
     borderRadius: BorderRadius.md,
     padding: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.border,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -282,7 +278,7 @@ export function Input({
           <View style={styles.inputRightElement}>{rightElement}</View>
         )}
       </View>
-      {error && <Text style={styles.inputErrorText}>{error}</Text>}
+      {error && <Text style={[styles.inputErrorText, { color: colors.error }]}>{error}</Text>}
     </View>
   );
 }
@@ -419,9 +415,10 @@ export function CreditBadge({ credits }: { credits: number }) {
 
 // Loading and Empty States
 export function LoadingSpinner({ size = 'large', style }: { size?: 'small' | 'large'; style?: any }) {
+  const { colors } = useTheme();
   return (
     <View style={[styles.loadingContainer, style]}>
-      <ActivityIndicator size={size} color={Colors.nsuTeal} />
+      <ActivityIndicator size={size} color={colors.nsuTeal} />
     </View>
   );
 }
@@ -629,7 +626,7 @@ export function Select({
         </Text>
         <Text style={[styles.selectChevron, { color: colors.textMuted }]}>▾</Text>
       </TouchableOpacity>
-      {error && <Text style={styles.inputErrorText}>{error}</Text>}
+      {error && <Text style={[styles.inputErrorText, { color: colors.error }]}>{error}</Text>}
 
       <Modal visible={open} onClose={() => setOpen(false)} title={label ?? 'Select'}>
         <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
@@ -640,7 +637,7 @@ export function Select({
                 key={opt.value}
                 style={[
                   styles.selectOption,
-                  isSelected && { backgroundColor: colors.nsuTealLight },
+                  isSelected && { backgroundColor: colors.nsuTeal + '22' },
                 ]}
                 onPress={() => {
                   onChange(opt.value);
@@ -667,16 +664,13 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...Typography.h3,
-    color: Colors.textPrimary,
   },
   sectionSubtitle: {
     ...Typography.caption,
-    color: Colors.textSecondary,
     marginTop: 2,
   },
   divider: {
     height: 1,
-    backgroundColor: Colors.border,
     marginVertical: Spacing.md,
   },
   inputContainer: {
@@ -685,33 +679,28 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
     ...Typography.captionBold,
-    color: Colors.textPrimary,
     marginBottom: Spacing.xs,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.white,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
   },
   input: {
     flex: 1,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.md,
     ...Typography.body,
-    color: Colors.textPrimary,
   },
   inputError: {
-    borderColor: Colors.error,
+    borderWidth: 1,
   },
   inputRightElement: {
     paddingRight: Spacing.md,
   },
   inputErrorText: {
     ...Typography.small,
-    color: Colors.error,
     marginTop: Spacing.xs,
   },
   button: {
@@ -755,12 +744,10 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     ...Typography.h3,
-    color: Colors.textPrimary,
     textAlign: 'center',
   },
   emptySubtitle: {
     ...Typography.body,
-    color: Colors.textSecondary,
     textAlign: 'center',
   },
   emptyAction: {
@@ -783,16 +770,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.md,
-    backgroundColor: Colors.white,
     borderRadius: BorderRadius.md,
     marginBottom: Spacing.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
   },
   listLeading: { marginRight: Spacing.md },
   listContent: { flex: 1 },
-  listTitle: { ...Typography.body, color: Colors.textPrimary },
-  listSubtitle: { ...Typography.caption, color: Colors.textSecondary, marginTop: 2 },
+  listTitle: { ...Typography.body },
+  listSubtitle: { ...Typography.caption, marginTop: 2 },
   listTrailing: { marginLeft: Spacing.md },
   header: {
     flexDirection: 'row',
@@ -800,14 +785,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.md,
-    backgroundColor: Colors.white,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
   headerLeft: { width: 44 },
   headerRight: { width: 44, alignItems: 'flex-end' },
   headerSpacer: { width: 44 },
-  headerTitle: { ...Typography.h3, color: Colors.textPrimary },
+  headerTitle: { ...Typography.h3 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -815,7 +798,6 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
   },
   modalContainer: {
-    backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
     maxHeight: '85%',
     overflow: 'hidden',
@@ -827,11 +809,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
-  modalTitle: { ...Typography.h3, color: Colors.textPrimary, flex: 1, textAlign: 'center' },
+  modalTitle: { ...Typography.h3, flex: 1, textAlign: 'center' },
   modalClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  modalCloseText: { fontSize: 20, color: Colors.textSecondary },
+  modalCloseText: { fontSize: 20 },
   modalContent: {
     padding: Spacing.md,
     flexShrink: 1,
@@ -840,16 +821,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.white,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.md,
   },
-  selectError: { borderColor: Colors.error },
+  selectError: { borderWidth: 1 },
   selectText: { ...Typography.body, flex: 1 },
-  selectChevron: { ...Typography.body, color: Colors.textMuted, marginLeft: Spacing.sm },
+  selectChevron: { ...Typography.body, marginLeft: Spacing.sm },
   selectOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -859,15 +838,13 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
   },
   selectOptionActive: {
-    backgroundColor: Colors.nsuTealLight,
+    borderRadius: BorderRadius.md,
   },
   selectOptionText: {
     ...Typography.body,
-    color: Colors.textPrimary,
   },
   selectOptionTextActive: {
     ...Typography.bodyBold,
-    color: Colors.nsuTeal,
   },
   center: {
     alignItems: 'center',

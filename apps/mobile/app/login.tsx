@@ -5,7 +5,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
  * Handles OTP authentication, quick sign-in, and student profile setup
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -21,7 +21,6 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { authApi, catalogApi } from '@/lib/api';
 import {
-  Colors,
   Typography,
   Spacing,
   BorderRadius,
@@ -35,6 +34,7 @@ import {
   SectionHeader,
   LoadingSpinner,
   Header,
+  Modal,
 } from '@/components/UI';
 import {
   Mail,
@@ -56,16 +56,7 @@ const QUICK_ACCOUNTS = [
     email: 'jihanur.ratul.241@northsouth.edu',
     role: 'student' as const,
     icon: GraduationCap,
-    color: Colors.nsuTeal,
-    badge: 'CSE • 130 Cr',
-  },
-  {
-    token: QUICK_SIGN_IN_TOKENS.studentJunayed,
-    name: 'Md Junayed Uddin',
-    email: 'md.junayed.241@northsouth.edu',
-    role: 'student' as const,
-    icon: GraduationCap,
-    color: Colors.nsuTeal,
+    color: '#009688',
     badge: 'CSE • 130 Cr',
   },
   {
@@ -74,7 +65,7 @@ const QUICK_ACCOUNTS = [
     email: 'intisar.naheen@northsouth.edu',
     role: 'faculty' as const,
     icon: BookOpen,
-    color: Colors.indigo,
+    color: '#4F46E5',
     badge: 'Faculty • ECE',
   },
   {
@@ -83,7 +74,7 @@ const QUICK_ACCOUNTS = [
     email: 'nova.ahmed@northsouth.edu',
     role: 'faculty' as const,
     icon: Users,
-    color: Colors.warning,
+    color: '#F59E0B',
     badge: 'Faculty • ECE',
   },
   {
@@ -92,7 +83,7 @@ const QUICK_ACCOUNTS = [
     email: 'admin.registrar@northsouth.edu',
     role: 'admin' as const,
     icon: ShieldCheck,
-    color: Colors.error,
+    color: '#EF4444',
     badge: 'Admin • Registrar',
   },
 ];
@@ -113,6 +104,14 @@ export default function LoginScreen() {
   const [showOtpInput, setShowOtpInput] = useState(false);
   const [otpError, setOtpError] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
+
+  // Hidden Quick Sign-In: 5 taps on the emblem within 3 seconds, then code 1234.
+  const [quickUnlocked, setQuickUnlocked] = useState(false);
+  const [showAccessModal, setShowAccessModal] = useState(false);
+  const [accessCode, setAccessCode] = useState('');
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const emblemTapTimes = useRef<number[]>([]);
 
   // Profile setup state
   const [showProfileForm, setShowProfileForm] = useState(false);
@@ -148,6 +147,31 @@ export default function LoginScreen() {
       router.replace('/(tabs)/catalog');
     }
   }, [isReady, session, showProfileForm, router]);
+
+  const handleEmblemTap = () => {
+    const now = Date.now();
+    const recent = emblemTapTimes.current.filter((t) => now - t <= 3000);
+    recent.push(now);
+    emblemTapTimes.current = recent;
+    if (recent.length >= 5) {
+      emblemTapTimes.current = [];
+      setAccessCode('');
+      setAccessError(null);
+      setShowAccessModal(true);
+    }
+  };
+
+  const handleUnlockQuick = () => {
+    if (accessCode.trim() !== '1234') {
+      setAccessError('Invalid access code');
+      return;
+    }
+    setQuickUnlocked(true);
+    setActiveTab('quick');
+    setShowAccessModal(false);
+    setAccessCode('');
+    setAccessError(null);
+  };
 
   const handleRequestOtp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -186,6 +210,7 @@ export default function LoginScreen() {
         requestId,
         email: email.trim().toLowerCase(),
         code: cleanCode,
+        rememberDevice,
       });
       login(newSession);
 
@@ -373,9 +398,15 @@ export default function LoginScreen() {
 
           {/* Logo & Title */}
           <View style={styles.logoContainer}>
-            <View style={styles.logo}>
+            <TouchableOpacity
+              style={styles.logo}
+              activeOpacity={0.9}
+              onPress={handleEmblemTap}
+              accessibilityRole="button"
+              accessibilityLabel="SmartAdvisor NSU emblem"
+            >
               <GraduationCap size={40} color={c.white} />
-            </View>
+            </TouchableOpacity>
             <Text style={styles.appTitle}>SmartAdvisor NSU</Text>
             <Text style={styles.appSubtitle}>Autonomous Advising & Registration Engine</Text>
             <Text style={styles.courseInfo}>CSE 327 Sec 04 • Spring 2027</Text>
@@ -384,41 +415,43 @@ export default function LoginScreen() {
 
           <Divider style={{ marginTop: Spacing.lg, marginBottom: Spacing.lg }} />
 
-          {/* Tab Selector */}
-          <View style={styles.tabSelector}>
-            <TouchableOpacity
-              style={[
-                styles.tabButton,
-                activeTab === 'otp' && styles.tabButtonActive,
-              ]}
-              onPress={() => setActiveTab('otp')}
-            >
-              <Mail size={20} color={activeTab === 'otp' ? c.white : c.textSecondary} />
-              <Text style={[
-                Typography.captionBold,
-                { color: activeTab === 'otp' ? c.white : c.textSecondary, marginLeft: Spacing.xs },
-              ]}>
-                OTP Login
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.tabButton,
-                activeTab === 'quick' && styles.tabButtonActive,
-              ]}
-              onPress={() => setActiveTab('quick')}
-            >
-              <Zap size={20} color={activeTab === 'quick' ? c.white : c.textSecondary} />
-              <Text style={[
-                Typography.captionBold,
-                { color: activeTab === 'quick' ? c.white : c.textSecondary, marginLeft: Spacing.xs },
-              ]}>
-                Quick Sign-In
-              </Text>
-            </TouchableOpacity>
-          </View>
+          {/* Tab Selector (Quick Sign-In stays hidden until emblem unlock) */}
+          {quickUnlocked && (
+            <View style={styles.tabSelector}>
+              <TouchableOpacity
+                style={[
+                  styles.tabButton,
+                  activeTab === 'otp' && styles.tabButtonActive,
+                ]}
+                onPress={() => setActiveTab('otp')}
+              >
+                <Mail size={20} color={activeTab === 'otp' ? c.white : c.textSecondary} />
+                <Text style={[
+                  Typography.captionBold,
+                  { color: activeTab === 'otp' ? c.white : c.textSecondary, marginLeft: Spacing.xs },
+                ]}>
+                  OTP Login
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.tabButton,
+                  activeTab === 'quick' && styles.tabButtonActive,
+                ]}
+                onPress={() => setActiveTab('quick')}
+              >
+                <Zap size={20} color={activeTab === 'quick' ? c.white : c.textSecondary} />
+                <Text style={[
+                  Typography.captionBold,
+                  { color: activeTab === 'quick' ? c.white : c.textSecondary, marginLeft: Spacing.xs },
+                ]}>
+                  Quick Sign-In
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
-          {activeTab === 'otp' && (
+          {(!quickUnlocked || activeTab === 'otp') && (
             <Card style={{ marginTop: Spacing.lg }}>
               {showOtpInput ? (
                 <>
@@ -498,6 +531,19 @@ export default function LoginScreen() {
                     error={otpError}
                   />
 
+                  <TouchableOpacity
+                    style={styles.rememberRow}
+                    onPress={() => setRememberDevice((prev) => !prev)}
+                    activeOpacity={0.8}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: rememberDevice }}
+                  >
+                    <View style={[styles.checkbox, rememberDevice && styles.checkboxChecked]}>
+                      {rememberDevice && <Text style={styles.checkmark}>✓</Text>}
+                    </View>
+                    <Text style={styles.rememberLabel}>Remember this device for 30 days</Text>
+                  </TouchableOpacity>
+
                   <Button
                     title="Send OTP Code"
                     onPress={handleRequestOtp}
@@ -509,7 +555,7 @@ export default function LoginScreen() {
             </Card>
           )}
 
-          {activeTab === 'quick' && (
+          {quickUnlocked && activeTab === 'quick' && (
             <Card style={{ marginTop: Spacing.lg }}>
               <SectionHeader title="Pre-Registered NSU Accounts" subtitle="One-tap sign in verified against server" />
 
@@ -547,6 +593,33 @@ export default function LoginScreen() {
             </Text>
           </View>
         </ScrollView>
+        <Modal
+          visible={showAccessModal}
+          onClose={() => {
+            setShowAccessModal(false);
+            setAccessError(null);
+            setAccessCode('');
+          }}
+          title="Unlock Quick Sign-In"
+        >
+          <Text style={{ ...Typography.caption, color: c.textSecondary, marginBottom: Spacing.md }}>
+            Enter the access code to reveal pre-registered accounts.
+          </Text>
+          <Input
+            label="Access Code"
+            value={accessCode}
+            onChangeText={(text) => {
+              setAccessCode(text.replace(/\D/g, '').slice(0, 4));
+              setAccessError(null);
+            }}
+            keyboardType="numeric"
+            autoCapitalize="none"
+            placeholder="••••"
+            error={accessError ?? undefined}
+            maxLength={4}
+          />
+          <Button title="Unlock" onPress={handleUnlockQuick} />
+        </Modal>
       </SafeAreaView>
     </KeyboardAvoidingView>
   );
@@ -623,11 +696,42 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.md,
-    backgroundColor: c.white,
+    backgroundColor: c.cardBackground,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: c.border,
     marginBottom: Spacing.sm,
+  },
+  rememberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: Spacing.md,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: c.border,
+    backgroundColor: c.cardBackground,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: Spacing.sm,
+  },
+  checkboxChecked: {
+    backgroundColor: c.nsuTeal,
+    borderColor: c.nsuTeal,
+  },
+  checkmark: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 15,
+  },
+  rememberLabel: {
+    ...Typography.small,
+    color: c.textSecondary,
+    flex: 1,
   },
   quickAccountIcon: {
     width: 48,

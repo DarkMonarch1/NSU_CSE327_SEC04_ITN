@@ -4,7 +4,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { authApi, type AuthSession } from '@/lib/api';
+import { authApi, ApiError, type AuthSession } from '@/lib/api';
 
 interface AuthContextType {
   session: AuthSession | null;
@@ -27,15 +27,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     try {
       const token = await authApi.getStoredToken();
-      if (token) {
+      if (!token) {
+        setSession(null);
+        return;
+      }
+      // Verify the remembered token with GET /api/auth/me before routing.
+      try {
         const verifiedSession = await authApi.getMe();
         setSession(verifiedSession);
-      } else {
-        setSession(null);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          // Only an explicitly invalid/expired session is discarded.
+          await authApi.logout();
+          setSession(null);
+          return;
+        }
+        // Network/offline errors must not wipe a remembered token; fall back
+        // to the cached profile so the app opens without forcing /login.
+        const cached = await authApi.getStoredSession();
+        setSession(cached);
       }
     } catch (error) {
       console.warn('Session refresh failed:', error);
-      await authApi.logout();
       setSession(null);
     } finally {
       setIsReady(true);
