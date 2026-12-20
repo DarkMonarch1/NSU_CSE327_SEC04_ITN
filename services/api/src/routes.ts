@@ -1,4 +1,4 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import express, { Router, Request, Response, NextFunction } from 'express';
 import { AppServices, CURRENT_TERM_CODE } from './container';
 import { NotFoundError, ValidationError, CapacityError } from './ports';
 import { PaginationParams } from './utils/pagination';
@@ -14,8 +14,11 @@ import {
   GENERAL_UNDERGRADUATE_PROGRAM,
   NSU_PROGRAMS,
   programByCode,
+  resolveNsuCredits,
   resolveProgram
 } from './domain/nsu-programs';
+import { extractRds3CourseGrades } from './modules/student/rds3-parser';
+import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
 /** Program fields attached to every authenticated session payload. */
 async function programInfoFor(services: AppServices, studentId: string) {
@@ -349,6 +352,105 @@ export function buildRouter(services: AppServices): Router {
           ...program,
           completedCourses: normalized
         }
+      });
+    })
+  );
+
+  // ---- Import NSU RDS3 grade-history PDF (pdf-parse -> merge -> save) ----
+  router.post(
+    '/api/student/import-rds3-pdf',
+    requireRole(services, 'student'),
+    express.raw({ type: () => true, limit: '10mb' }),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: { studentId: string } }).session;
+
+      let buffer: Buffer | null = null;
+      if (Buffer.isBuffer(req.body)) {
+        buffer = req.body;
+      } else if (req.body && typeof req.body.pdfBase64 === 'string') {
+        buffer = Buffer.from(req.body.pdfBase64, 'base64');
+      } else if (req.body && typeof req.body.fileBase64 === 'string') {
+        buffer = Buffer.from(req.body.fileBase64, 'base64');
+      }
+
+      if (!buffer || buffer.length < 8) {
+        throw new ValidationError('Upload an NSU RDS3 grade-history PDF file.');
+      }
+
+      let extractedText = '';
+      try {
+        const parsed = await pdfParse(buffer);
+        extractedText = String(parsed?.text ?? '');
+      } catch {
+        throw new ValidationError('Could not read the uploaded PDF. Please upload a valid RDS3 file.');
+      }
+
+      const pairs = extractRds3CourseGrades(extractedText);
+      if (pairs.length === 0) {
+        throw new ValidationError(
+          'No (COURSE_CODE, GRADE) pairs were found in the uploaded PDF.'
+        );
+      }
+
+      const [existingRecord, allCourses] = await Promise.all([
+        services.advising.getStudentRecord(session.studentId),
+        services.catalog.listAllCourses()
+      ]);
+
+      const creditMap = new Map<string, number>();
+      for (const course of allCourses) {
+        creditMap.set(course.code.trim().toUpperCase(), course.credits);
+      }
+
+      const merged = new Map<string, { code: string; grade: string; credits: number }>();
+      for (const course of existingRecord.completedCourses) {
+        const code = String(course.code).trim().toUpperCase();
+        if (!code) continue;
+        merged.set(code, {
+          code,
+          grade: String(course.grade ?? 'A').trim().toUpperCase() || 'A',
+          credits: creditMap.get(code) ?? resolveNsuCredits(code, 3)
+        });
+      }
+
+      const addedCourses: Array<{ code: string; grade: string; credits: number }> = [];
+      for (const pair of pairs) {
+        const code = pair.code.trim().toUpperCase();
+        const entry = {
+          code,
+          grade: pair.grade,
+          credits: creditMap.get(code) ?? resolveNsuCredits(code, 3)
+        };
+        if (!merged.has(code)) addedCourses.push(entry);
+        merged.set(code, entry);
+      }
+
+      const completed = Array.from(merged.values());
+      const { creditsCompleted, cgpa } = summarizeTranscript(completed);
+      const record: AcademicRecord = {
+        studentId: session.studentId,
+        completedCourses: completed.map(({ code, grade }) => ({ code, grade })),
+        creditsCompleted,
+        cgpa
+      };
+
+      await services.advising.saveStudentRecord(record);
+      const [profile, program] = await Promise.all([
+        services.advising.getStudentProfile(session.studentId),
+        services.advising.getStudentProgram(session.studentId)
+      ]);
+
+      res.json({
+        record: {
+          ...record,
+          studentId: session.studentId,
+          name: profile?.name ?? null,
+          ...program,
+          completedCourses: completed
+        },
+        importedCount: pairs.length,
+        mergedCount: completed.length,
+        addedCourses
       });
     })
   );

@@ -531,6 +531,106 @@ describe('drop / un-enroll and current enrollments', () => {
   });
 });
 
+describe('POST /api/student/import-rds3-pdf', () => {
+  const studentAuth = 'Bearer student-ratul-session';
+
+  function buildRds3Pdf(lines: string[]): Buffer {
+    const safeLines = lines.map((line) =>
+      line.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+    );
+    const content = [
+      'BT',
+      '/F1 12 Tf',
+      '50 750 Td',
+      '14 TL',
+      ...safeLines.map((line, index) => (index === 0 ? `(${line}) Tj` : `T* (${line}) Tj`)),
+      'ET'
+    ].join('\n');
+
+    const objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
+    ];
+
+    let pdf = '%PDF-1.4\n';
+    const offsets: number[] = [0];
+    objects.forEach((obj, index) => {
+      offsets.push(Buffer.byteLength(pdf, 'latin1'));
+      pdf += `${index + 1} 0 obj\n${obj}\nendobj\n`;
+    });
+    const xrefPos = Buffer.byteLength(pdf, 'latin1');
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i < offsets.length; i += 1) {
+      pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    return Buffer.from(pdf, 'latin1');
+  }
+
+  it('extracts and merges (COURSE_CODE, GRADE) pairs from an RDS3 PDF', async () => {
+    const app = freshApp();
+    const pdf = buildRds3Pdf([
+      'CSE 216 Object Oriented Programming II 3.00 A',
+      'CSE 215L Computer Organization Lab 1.00 A-',
+      'MAT 120 Calculus and Analytical Geometry I 3.00 B+'
+    ]);
+
+    const res = await request(app)
+      .post('/api/student/import-rds3-pdf')
+      .set('Authorization', studentAuth)
+      .set('Content-Type', 'application/pdf')
+      .send(pdf);
+
+    expect(res.status).toBe(200);
+    expect(res.body.importedCount).toBe(3);
+    expect(res.body.mergedCount).toBe(34);
+    expect(res.body.addedCourses).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'CSE 216', grade: 'A', credits: 3 }),
+        expect.objectContaining({ code: 'CSE 215L', grade: 'A-', credits: 1 })
+      ])
+    );
+    expect(res.body.addedCourses).toHaveLength(2);
+    expect(res.body.record.programCode).toBe('CSE');
+
+    const codes = res.body.record.completedCourses.map((c: { code: string }) => c.code);
+    expect(codes).toEqual(expect.arrayContaining(['CSE 216', 'CSE 215L', 'MAT 120']));
+    // Existing transcript rows keep their code and pick up the imported grade.
+    expect(
+      res.body.record.completedCourses.find((c: { code: string }) => c.code === 'MAT 120').grade
+    ).toBe('B+');
+    expect(res.body.record.creditsCompleted).toBeGreaterThan(0);
+    expect(res.body.record.cgpa).toBeGreaterThan(0);
+
+    // The merged transcript is persisted for subsequent reloads.
+    const reloaded = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', studentAuth);
+    expect(reloaded.body.record.completedCourses.map((c: { code: string }) => c.code)).toEqual(
+      expect.arrayContaining(['CSE 216'])
+    );
+  });
+
+  it('rejects an empty upload with 422', async () => {
+    const res = await request(freshApp())
+      .post('/api/student/import-rds3-pdf')
+      .set('Authorization', studentAuth)
+      .set('Content-Type', 'application/pdf')
+      .send(Buffer.alloc(0));
+    expect(res.status).toBe(422);
+  });
+
+  it('requires a student bearer token', async () => {
+    const res = await request(freshApp())
+      .post('/api/student/import-rds3-pdf')
+      .send(Buffer.from('%PDF-1.4'));
+    expect(res.status).toBe(401);
+  });
+});
+
 describe('unknown routes', () => {
   it('returns JSON 404 rather than an HTML error page', async () => {
     const res = await request(freshApp()).get('/api/does-not-exist');
