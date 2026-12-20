@@ -249,6 +249,12 @@ export interface SeatRequestDecisionResponse {
   receipt?: ApiReceipt;
 }
 
+/** Domain-locked SmartAdvisor AI Assistant answer. */
+export interface ApiAssistantResponse {
+  answer: string;
+  source: 'groq' | 'fallback' | 'guardrail';
+}
+
 // ---------- Endpoints ----------
 
 export const api = {
@@ -485,6 +491,15 @@ export const api = {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(prefs)
+    });
+  },
+
+  // ---------- SmartAdvisor AI Assistant ----------
+  askAssistant(token: string, message: string): Promise<ApiAssistantResponse> {
+    return request('/api/assistant/ask', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ message })
     });
   },
 
