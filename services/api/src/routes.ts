@@ -405,7 +405,13 @@ export function buildRouter(services: AppServices): Router {
 
       let extractedText = '';
       try {
-        const parsed = await pdfParse(buffer);
+        // pdf-parse bundles PDF.js 1.10, whose loopback worker clones typed
+        // arrays with `new value.constructor(value)`. Node Buffers come from
+        // the shared buffer pool and may have a non-zero byteOffset plus slab
+        // bytes outside the view; that corrupts the cloned PDF on Windows and
+        // Linux. Copy into a standalone zero-offset Uint8Array before parsing.
+        const pdfBytes = new Uint8Array(buffer);
+        const parsed = await pdfParse(pdfBytes);
         extractedText = String(parsed?.text ?? '');
       } catch {
         throw new ValidationError('Could not read the uploaded PDF. Please upload a valid RDS3 file.');

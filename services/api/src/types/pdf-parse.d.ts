@@ -9,7 +9,7 @@ declare module 'pdf-parse/lib/pdf-parse.js' {
   }
 
   function pdfParse(
-    dataBuffer: Buffer,
+    dataBuffer: Uint8Array,
     options?: Record<string, unknown>
   ): Promise<PdfParseResult>;
 
