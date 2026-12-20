@@ -39,9 +39,29 @@ jobs:
       - name: Prebuild Android native project
         run: npx expo prebuild --platform android --clean
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Build release APK
         working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            ./gradlew assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+            build_status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$build_status" -eq 0 ]; then
+              exit 0
+            fi
+
+            if ! grep -Eq 'status code 429|Too Many Requests' "$RUNNER_TEMP/gradle-build.log" || [ "$attempt" -eq 3 ]; then
+              exit "$build_status"
+            fi
+
+            echo "Maven Central rate-limited dependency resolution; retrying in $((attempt * 15)) seconds."
+            sleep "$((attempt * 15))"
+          done
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
