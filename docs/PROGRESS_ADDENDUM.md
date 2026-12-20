@@ -129,3 +129,10 @@ services/api/src/
 - **Navigation & faculty:** student/admin sidebars smooth-scroll deep links and keep hash highlights in sync; faculty ITN exception Enroll/Reject/Call for In-Person decisions persist status + audit log; duplicate FacultyHeader theme toggle removed.
 - **Mobile UI:** regenerated `adaptive-icon.png` at 1024x1024 on `#0F172A` with the logo centered at 620px inside the safe zone; added slide-in navigation drawer across all tabs.
 - **Verification:** API build clean; API tests **16 files / 242 tests passing**; web lint clean; web production build 14 routes; mobile `npx tsc --noEmit` reports only the two pre-existing missing `@expo-google-fonts/*` type errors in `app/_layout.tsx`.
+
+## 2026-12-20 — Domain-locked SmartAdvisor AI Assistant (Web, API, mobile)
+
+- **API:** added optional `GROQ_API_KEY` config (`config/env.ts`, `.env.example`), `AssistantService` (`modules/assistant/assistant.service.ts`), and `POST /api/assistant/ask` for any authenticated role. A deterministic pre-filter refuses off-topic requests before Groq; on-topic requests call Groq's OpenAI-compatible endpoint at `https://groq.com/openai/v1/chat/completions` (`llama-3.1-8b-instant`, `temperature: 0.2`, `max_tokens: 450`) with a strict system prompt grounded in SmartAdvisor feature knowledge, the authenticated user's live profile, and live Term 271 course/prerequisite matches. Missing keys, rate limits, and errors fall back to a deterministic knowledge + live catalog engine.
+- **Web:** added floating `Ask SmartAdvisor AI` button at `fixed bottom-5 left-5 z-40` with a dark-mode-aware chat popover, four starter chips, and `api.askAssistant` through the single HTTP seam.
+- **Mobile:** added a matching AI Guide button in the header/drawer opening the dark-mode-aware `AssistantModal` wired to `POST /api/assistant/ask`; added ambient `@expo-google-fonts/*` declarations so `tsc --noEmit` exits with 0 errors.
+- **Verification:** API build clean; API tests **18 files / 258 tests passing**; web lint clean; web production build clean; mobile `tsc --noEmit` exits with 0 errors.
