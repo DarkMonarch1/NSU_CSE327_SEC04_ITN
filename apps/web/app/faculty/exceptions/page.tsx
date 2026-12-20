@@ -278,22 +278,47 @@ export default function FacultyExceptionsPage() {
                 </blockquote>
               </div>
 
+              {/* Persisted Faculty Decision Metadata */}
+              {selectedCase.facultyDecisionBy && (
+                <div
+                  className={`rounded-xl border px-4 py-2.5 text-[11px] font-medium flex flex-wrap items-center gap-x-2 gap-y-1 ${
+                    selectedCase.status === 'approved'
+                      ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                      : selectedCase.status === 'rejected'
+                      ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-800 dark:text-rose-300'
+                      : 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/30 text-indigo-800 dark:text-indigo-300'
+                  }`}
+                >
+                  <span className="font-bold uppercase tracking-wider text-[10px]">
+                    Decision persisted: {selectedCase.status}
+                  </span>
+                  <span>&bull;</span>
+                  <span>{selectedCase.facultyDecisionBy}</span>
+                  {selectedCase.facultyDecisionAt && (
+                    <>
+                      <span>&bull;</span>
+                      <span className="font-mono">{selectedCase.facultyDecisionAt}</span>
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Decision Actions */}
               <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => flagException(selectedCase.id)}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer dark:border-slate-700 dark:hover:bg-slate-800 dark:text-slate-200"
                 >
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Flag for In-Person Advising</span>
+                  <span>Call for In-Person</span>
                 </button>
 
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => rejectException(selectedCase.id)}
-                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer dark:border-rose-500/30 dark:hover:bg-rose-500/10 dark:text-rose-300"
                   >
                     <X className="w-4 h-4" />
                     <span>Reject</span>
@@ -305,7 +330,9 @@ export default function FacultyExceptionsPage() {
                     className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
-                    <span>Approve Exception &amp; Enroll</span>
+                    <span>
+                      {selectedCase.status === 'approved' ? 'Enrolled' : 'Enroll / Approve Exception'}
+                    </span>
                   </button>
                 </div>
               </div>
