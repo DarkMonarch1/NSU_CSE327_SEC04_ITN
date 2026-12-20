@@ -79,7 +79,7 @@ describe('POST /api/assistant/ask', () => {
       source: 'groq'
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://groq.com/openai/v1/chat/completions');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.groq.com/openai/v1/chat/completions');
   });
 
   it('rejects an empty message with 422', async () => {

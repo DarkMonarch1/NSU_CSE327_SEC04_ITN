@@ -30,7 +30,7 @@ import {
 export const ASSISTANT_SCOPE_REFUSAL =
   'I am the SmartAdvisor NSU Assistant. I can only answer questions about SmartAdvisor features, NSU Term 271 courses, prerequisites, CGPA/credit rules, schedule generation, and seat requests.';
 
-export const GROQ_CHAT_ENDPOINT = 'https://groq.com/openai/v1/chat/completions';
+export const GROQ_CHAT_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 export const GROQ_MODEL = 'llama-3.1-8b-instant';
 
 export type AssistantSource = 'groq' | 'fallback' | 'guardrail';

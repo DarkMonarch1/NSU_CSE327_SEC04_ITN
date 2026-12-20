@@ -110,7 +110,7 @@ describe('SmartAdvisor assistant Groq grounding', () => {
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(GROQ_CHAT_ENDPOINT);
-    expect(url).toBe('https://groq.com/openai/v1/chat/completions');
+    expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer test-groq-key');
 
     const body = JSON.parse(String(init.body)) as {
