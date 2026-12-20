@@ -46,6 +46,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.caret-transparent {
+  caret-color: transparent;
+}
+
 /* Custom scrollbars for data tables and queues */
 ::-webkit-scrollbar {
   width: 6px;
