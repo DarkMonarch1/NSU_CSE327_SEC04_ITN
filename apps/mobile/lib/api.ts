@@ -23,6 +23,8 @@ import type {
   NsuProgramsResponse,
   AutoAdvisorPreferences,
   AutoAdviseResponse,
+  EnrollmentListResponse,
+  DropReceipt,
   RegistrationReceipt,
   SeatRequest,
   SeatRequestDecision,
@@ -261,6 +263,17 @@ export const studentApi = {
     return request<AutoAdviseResponse>(ENDPOINTS.student.autoAdvise, {
       method: 'POST',
       body: JSON.stringify(preferences),
+    });
+  },
+
+  async getEnrollments(termCode?: string): Promise<EnrollmentListResponse> {
+    const query = termCode ? `?term=${encodeURIComponent(termCode)}` : '';
+    return request<EnrollmentListResponse>(`/api/student/enrollments${query}`);
+  },
+
+  async dropSection(sectionId: string): Promise<DropReceipt> {
+    return request<DropReceipt>(`/api/registration/${encodeURIComponent(sectionId)}`, {
+      method: 'DELETE',
     });
   },
 

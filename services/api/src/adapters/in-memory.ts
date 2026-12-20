@@ -207,6 +207,17 @@ export class InMemoryRegistrationRepository implements RegistrationRepository {
       .filter((record) => record.studentId === studentId)
       .map((record) => ({ ...record, sectionIds: [...record.sectionIds] }));
   }
+
+  async removeSection(studentId: string, sectionId: string): Promise<boolean> {
+    let removed = false;
+    for (const record of this.records.values()) {
+      if (record.studentId !== studentId) continue;
+      if (!record.sectionIds.includes(sectionId)) continue;
+      record.sectionIds = record.sectionIds.filter((id) => id !== sectionId);
+      removed = true;
+    }
+    return removed;
+  }
 }
 
 export class InMemorySeatRequestRepository implements SeatRequestRepository {

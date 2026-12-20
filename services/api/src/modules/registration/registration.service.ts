@@ -1,6 +1,6 @@
 import { Section, Course } from '../../domain/types';
 import { evaluateSelection, isAddable, PlacedCourse } from '../../domain/advising';
-import { applyPrerequisiteChains } from '../../domain/nsu-programs';
+import { applyPrerequisiteChains, withResolvedNsuCredits } from '../../domain/nsu-programs';
 import {
   CourseRepository,
   SectionRepository,
@@ -39,6 +39,36 @@ export interface RegistrationReceipt {
   termCode: string;
   totalCredits: number;
   sections: SectionView[];
+  issuedAt: string;
+}
+
+export interface EnrollmentView {
+  transactionId: string;
+  termCode: string;
+  section: SectionView & {
+    courseTitle: string;
+    credits: number;
+    department: string;
+    prerequisiteCodes: string[];
+  };
+  course: Course;
+}
+
+export interface EnrollmentList {
+  studentId: string;
+  termCode: string;
+  totalCredits: number;
+  sections: EnrollmentView['section'][];
+  enrollments: EnrollmentView[];
+}
+
+export interface DropReceipt {
+  transactionId: string;
+  studentId: string;
+  termCode: string;
+  droppedSectionIds: string[];
+  totalCredits: number;
+  sections: EnrollmentView['section'][];
   issuedAt: string;
 }
 
@@ -150,6 +180,121 @@ export class RegistrationService {
       totalCredits,
       sections: finalSections.map((r) => toSectionView(r.section)),
       issuedAt
+    };
+  }
+
+  /**
+   * Returns every section the student is currently enrolled in, deduplicated
+   * across receipts and enriched with course metadata for schedule/drop UIs.
+   */
+  async listEnrolled(studentId: string, termCode?: string): Promise<EnrollmentList> {
+    const records = this.registrations
+      ? (await this.registrations.listForStudent(studentId)).filter(
+          (record) => !termCode || record.termCode === termCode
+        )
+      : [];
+
+    const seen = new Set<string>();
+    const enrollments: EnrollmentView[] = [];
+
+    for (const record of records) {
+      for (const sectionId of record.sectionIds) {
+        if (seen.has(sectionId)) continue;
+        seen.add(sectionId);
+        const section = await this.sections.findSection(sectionId);
+        if (!section) continue;
+        const rawCourse = await this.courses.findCourse(section.courseCode);
+        if (!rawCourse) continue;
+        const course = withResolvedNsuCredits(applyPrerequisiteChains([rawCourse])[0]);
+        enrollments.push({
+          transactionId: record.transactionId,
+          termCode: record.termCode,
+          section: {
+            ...toSectionView(section),
+            courseTitle: course.title,
+            credits: course.credits,
+            department: course.department,
+            prerequisiteCodes: course.prerequisiteCodes
+          },
+          course
+        });
+      }
+    }
+
+    const sections = enrollments.map((entry) => entry.section);
+    return {
+      studentId,
+      termCode: termCode ?? records[0]?.termCode ?? '',
+      totalCredits: enrollments.reduce((sum, entry) => sum + entry.course.credits, 0),
+      sections,
+      enrollments
+    };
+  }
+
+  /**
+   * Drops one or more enrolled sections. Releases each seat, appends a negative
+   * seat event and removes the section from the stored registrations.
+   */
+  async drop(
+    request: { studentId: string; sectionIds: readonly string[] },
+    actor = 'system'
+  ): Promise<DropReceipt> {
+    const sectionIds = Array.from(new Set(request.sectionIds.filter(Boolean)));
+    if (sectionIds.length === 0) {
+      throw new ValidationError('At least one sectionId is required.');
+    }
+    if (!this.registrations) {
+      throw new ValidationError('Registration storage is not configured.');
+    }
+
+    const enrolled = await this.listEnrolled(request.studentId);
+    const enrolledIds = new Set(enrolled.enrollments.map((entry) => entry.section.id));
+    for (const sectionId of sectionIds) {
+      if (!enrolledIds.has(sectionId)) {
+        throw new ValidationError(`Section ${sectionId} is not in your enrollment.`);
+      }
+    }
+
+    const stamp = this.now().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+    const transactionId = `#RDS-DROP-${stamp}`;
+    let termCode = enrolled.termCode;
+
+    for (const sectionId of sectionIds) {
+      const section = await this.sections.findSection(sectionId);
+      if (!section) throw new NotFoundError(`Section ${sectionId} not found.`);
+      termCode = section.termCode;
+      await this.sections.adjustEnrollment(sectionId, -1);
+      await this.seatEvents.record({
+        sectionId,
+        delta: -1,
+        reason: `drop:${transactionId}`,
+        actor,
+        createdAt: this.now().toISOString()
+      });
+      if (this.eventBus) {
+        void this.eventBus.publish({
+          type: 'seat-update',
+          payload: {
+            sectionId,
+            courseCode: section.courseCode,
+            delta: -1,
+            transactionId
+          },
+          timestamp: this.now().toISOString()
+        });
+      }
+      await this.registrations.removeSection(request.studentId, sectionId);
+    }
+
+    const remaining = await this.listEnrolled(request.studentId);
+    return {
+      transactionId,
+      studentId: request.studentId,
+      termCode,
+      droppedSectionIds: sectionIds,
+      totalCredits: remaining.totalCredits,
+      sections: remaining.sections,
+      issuedAt: this.now().toISOString()
     };
   }
 

@@ -75,6 +75,8 @@ export interface RegistrationRecord {
 export interface RegistrationRepository {
   save(record: RegistrationRecord): Promise<void>;
   listForStudent(studentId: string): Promise<RegistrationRecord[]>;
+  /** Removes a section from a student's registrations; false when not enrolled. */
+  removeSection(studentId: string, sectionId: string): Promise<boolean>;
 }
 
 export type SeatRequestStatus = 'pending' | 'approved' | 'rejected';

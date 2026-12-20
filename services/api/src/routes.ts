@@ -435,6 +435,21 @@ export function buildRouter(services: AppServices): Router {
     })
   );
 
+  // ---- Current enrollments (enriched, deduplicated) ----
+  router.get(
+    '/api/student/enrollments',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: { studentId: string } }).session;
+      const termCode =
+        typeof req.query.term === 'string' && req.query.term.length > 0
+          ? req.query.term
+          : undefined;
+      const enrollment = await services.registration.listEnrolled(session.studentId, termCode);
+      res.json(enrollment);
+    })
+  );
+
   // ---- Registration (students only; identity comes from the session, never the body) ----
   router.post(
     '/api/registration',
@@ -468,6 +483,51 @@ export function buildRouter(services: AppServices): Router {
       });
 
       res.status(201).json(receipt);
+    })
+  );
+
+  // ---- Drop / un-enroll (students only) ----
+  router.post(
+    '/api/registration/drop',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: { studentId: string } }).session;
+      const claimedStudentId = req.body?.studentId;
+      if (
+        typeof claimedStudentId === 'string' &&
+        claimedStudentId.trim().length > 0 &&
+        claimedStudentId.trim() !== session.studentId
+      ) {
+        res.status(403).json({
+          error: 'forbidden',
+          message: 'You can only drop sections from your own student account.'
+        });
+        return;
+      }
+      const rawIds = Array.isArray(req.body?.sectionIds)
+        ? req.body.sectionIds
+        : typeof req.body?.sectionId === 'string'
+        ? [req.body.sectionId]
+        : [];
+      const sectionIds = rawIds.filter((id: unknown): id is string => typeof id === 'string');
+      const receipt = await services.registration.drop(
+        { studentId: session.studentId, sectionIds },
+        `student:${session.studentId}`
+      );
+      res.json(receipt);
+    })
+  );
+
+  router.delete(
+    '/api/registration/:sectionId',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: { studentId: string } }).session;
+      const receipt = await services.registration.drop(
+        { studentId: session.studentId, sectionIds: [req.params.sectionId] },
+        `student:${session.studentId}`
+      );
+      res.json(receipt);
     })
   );
 

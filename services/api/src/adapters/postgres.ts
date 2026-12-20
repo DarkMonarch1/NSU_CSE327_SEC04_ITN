@@ -424,6 +424,16 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
       issuedAt: new Date(row.issued_at as string).toISOString()
     }));
   }
+
+  async removeSection(studentId: string, sectionId: string): Promise<boolean> {
+    const result: QueryResult = await this.db.query(
+      `UPDATE registrations
+          SET section_ids = array_remove(section_ids, $2)
+        WHERE student_id = $1 AND $2 = ANY(section_ids)`,
+      [studentId, sectionId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
 }
 
 function mapSeatRequest(row: Record<string, unknown>): SeatRequest {

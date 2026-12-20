@@ -153,6 +153,32 @@ export interface AutoAdvisorPreferences {
   weightPrereq: number;
   weightGaps: number;
   weightPreference: number;
+  /** Detected NSU program code (e.g. CSE) so the advisor scopes recommendations. */
+  programCode?: string;
+}
+
+export interface StudentEnrollment {
+  transactionId: string;
+  termCode: string;
+  section: EnrichedSection;
+}
+
+export interface EnrollmentListResponse {
+  studentId: string;
+  termCode: string;
+  totalCredits: number;
+  sections: EnrichedSection[];
+  enrollments: StudentEnrollment[];
+}
+
+export interface DropReceipt {
+  transactionId: string;
+  studentId: string;
+  termCode: string;
+  droppedSectionIds: string[];
+  totalCredits: number;
+  sections: EnrichedSection[];
+  issuedAt: string;
 }
 
 export interface ScheduleClash {

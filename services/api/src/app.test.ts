@@ -467,6 +467,70 @@ describe('GET /api/sections/:id/seat-events', () => {
   });
 });
 
+describe('drop / un-enroll and current enrollments', () => {
+  const studentAuth = 'Bearer student-ratul-session';
+
+  const register = async (app: ReturnType<typeof freshApp>, sectionIds: string[]) =>
+    request(app)
+      .post('/api/registration')
+      .set('Authorization', studentAuth)
+      .send({ studentId: '2412159042', termCode: SEED_TERM, sectionIds });
+
+  it('lists enrolled sections enriched with course metadata', async () => {
+    const app = freshApp();
+    await register(app, ['CSE327-01']);
+    const res = await request(app).get('/api/student/enrollments').set('Authorization', studentAuth);
+    expect(res.status).toBe(200);
+    expect(res.body.totalCredits).toBe(3);
+    expect(res.body.sections).toHaveLength(1);
+    expect(res.body.sections[0]).toMatchObject({
+      id: 'CSE327-01',
+      courseCode: 'CSE 327',
+      courseTitle: 'Software Engineering',
+      credits: 3
+    });
+  });
+
+  it('drops via POST /api/registration/drop and releases the seat', async () => {
+    const app = freshApp();
+    await register(app, ['CSE327-01']);
+    const dropped = await request(app)
+      .post('/api/registration/drop')
+      .set('Authorization', studentAuth)
+      .send({ sectionId: 'CSE327-01' });
+    expect(dropped.status).toBe(200);
+    expect(dropped.body.droppedSectionIds).toEqual(['CSE327-01']);
+    expect(dropped.body.sections).toHaveLength(0);
+
+    const events = await request(app)
+      .get('/api/sections/CSE327-01/seat-events')
+      .set('Authorization', studentAuth);
+    expect(events.body.events.map((e: { delta: number }) => e.delta)).toEqual([1, -1]);
+
+    const enrollments = await request(app)
+      .get('/api/student/enrollments')
+      .set('Authorization', studentAuth);
+    expect(enrollments.body.sections).toHaveLength(0);
+  });
+
+  it('drops via DELETE /api/registration/:sectionId', async () => {
+    const app = freshApp();
+    await register(app, ['CSE327-01']);
+    const res = await request(app)
+      .delete('/api/registration/CSE327-01')
+      .set('Authorization', studentAuth);
+    expect(res.status).toBe(200);
+    expect(res.body.droppedSectionIds).toEqual(['CSE327-01']);
+  });
+
+  it('rejects dropping a section the student is not enrolled in', async () => {
+    const res = await request(freshApp())
+      .delete('/api/registration/CSE327-01')
+      .set('Authorization', studentAuth);
+    expect(res.status).toBe(422);
+  });
+});
+
 describe('unknown routes', () => {
   it('returns JSON 404 rather than an HTML error page', async () => {
     const res = await request(freshApp()).get('/api/does-not-exist');

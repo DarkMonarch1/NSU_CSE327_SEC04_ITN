@@ -52,10 +52,15 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
 
+  const isFormData =
+    typeof FormData !== 'undefined' && init?.body instanceof FormData;
+
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      headers: isFormData
+        ? { ...(init?.headers ?? {}) }
+        : { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
       cache: 'no-store'
     });
   } catch {
@@ -298,6 +303,61 @@ export const api = {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: JSON.stringify({ studentId, termCode, sectionIds })
+    });
+  },
+
+  /** Current enrollments for the authenticated student (enriched, deduplicated). */
+  getEnrollments(
+    token: string,
+    term?: string
+  ): Promise<{
+    studentId: string;
+    termCode: string;
+    totalCredits: number;
+    sections: ApiSection[];
+    enrollments: Array<{ transactionId: string; termCode: string; section: ApiSection }>;
+  }> {
+    const query = term ? `?term=${encodeURIComponent(term)}` : '';
+    return request(`/api/student/enrollments${query}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  /** Drop (un-enroll) a section; releases the seat and returns the remaining schedule. */
+  dropSection(
+    token: string,
+    sectionId: string
+  ): Promise<{
+    transactionId: string;
+    studentId: string;
+    termCode: string;
+    droppedSectionIds: string[];
+    totalCredits: number;
+    sections: ApiSection[];
+    issuedAt: string;
+  }> {
+    return request(`/api/registration/${encodeURIComponent(sectionId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  /** Upload an NSU RDS3 grade-history PDF; returns merged transcript + updated stats. */
+  importRds3Pdf(
+    token: string,
+    file: File
+  ): Promise<{
+    record: ApiAcademicRecord;
+    importedCount: number;
+    mergedCount: number;
+    addedCourses: Array<{ code: string; grade: string; credits: number }>;
+  }> {
+    const form = new FormData();
+    form.append('file', file);
+    return request('/api/student/import-rds3-pdf', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form
     });
   },
 
