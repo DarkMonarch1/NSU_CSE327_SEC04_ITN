@@ -28,6 +28,34 @@ export function StudentSidebar() {
     return () => window.removeEventListener('hashchange', syncHash);
   }, [pathname]);
 
+  // Smooth-scroll to the anchored section when arriving on a deep link.
+  useEffect(() => {
+    if (!hash) return;
+    const id = hash.replace(/^#/, '');
+    const timer = window.setTimeout(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [pathname, hash]);
+
+  const handleNavClick = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+    const [itemPath, itemHash = ''] = href.split('#');
+    closeMobileSidebar();
+    if (pathname !== itemPath) return;
+
+    event.preventDefault();
+    const nextHash = itemHash ? `#${itemHash}` : '';
+    setHash(nextHash);
+    window.history.replaceState(null, '', href);
+    if (itemHash) {
+      requestAnimationFrame(() => {
+        document.getElementById(itemHash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const navItems = [
     { label: 'Dashboard', href: '/student/dashboard', icon: LayoutDashboard },
     { label: 'Courses Radar', href: '/student/dashboard#course-radar', icon: BookOpen },
@@ -101,7 +129,7 @@ export function StudentSidebar() {
               <Link
                 key={item.label}
                 href={item.href}
-                onClick={closeMobileSidebar}
+                onClick={(event) => handleNavClick(event, item.href)}
                 className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                   isActive
                     ? 'bg-nsu-teal/10 text-nsu-teal font-bold dark:bg-teal-500/15 dark:text-teal-300'

@@ -30,6 +30,34 @@ export function AdminSidebar() {
     return () => window.removeEventListener('hashchange', syncHash);
   }, [pathname]);
 
+  // Smooth-scroll to the anchored admin section when arriving on a deep link.
+  useEffect(() => {
+    if (!hash) return;
+    const id = hash.replace(/^#/, '');
+    const timer = window.setTimeout(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [pathname, hash]);
+
+  const handleNavClick = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+    const [itemPath, itemHash = ''] = href.split('#');
+    closeMobileSidebar();
+    if (pathname !== itemPath) return;
+
+    event.preventDefault();
+    const nextHash = itemHash ? `#${itemHash}` : '';
+    setHash(nextHash);
+    window.history.replaceState(null, '', href);
+    if (itemHash) {
+      requestAnimationFrame(() => {
+        document.getElementById(itemHash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const openEscalationsCount = escalations.filter((e) => e.status === 'Open').length;
 
   const navItems = [
@@ -76,7 +104,7 @@ export function AdminSidebar() {
               <Link
                 key={item.label}
                 href={item.href}
-                onClick={closeMobileSidebar}
+                onClick={(event) => handleNavClick(event, item.href)}
                 className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                   isActive
                     ? 'bg-rose-600 text-white font-bold shadow-sm'
