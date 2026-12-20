@@ -55,9 +55,9 @@ export const GRADE_OPTIONS = [
 
 export const PREFERRED_DAYS_OPTIONS = [
   { value: 'Any', label: 'Any Days' },
-  { value: 'ST', label: 'Sun / Tue (ST)' },
-  { value: 'MW', label: 'Mon / Wed (MW)' },
-  { value: 'RA', label: 'Thu / Sat (RA)' },
+  { value: 'ST', label: 'Sun/Tue (ST)' },
+  { value: 'MW', label: 'Mon/Wed (MW)' },
+  { value: 'RA', label: 'Thu/Sat (RA)' },
 ] as const;
 
 export const TIME_WINDOWS = [

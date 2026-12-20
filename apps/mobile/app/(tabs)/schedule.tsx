@@ -46,6 +46,8 @@ import {
   ShieldCheck,
   ChevronRight,
   SlidersHorizontal,
+  Trash2,
+  BookX,
 } from 'lucide-react-native';
 import { CURRENT_TERM, PREFERRED_DAYS_OPTIONS, TIME_WINDOWS } from '@/constants/api';
 import {
@@ -81,6 +83,16 @@ export default function ScheduleScreen() {
 
   const isStudent = session?.role === 'student';
 
+  // Always pass the resolved programCode (CSE for IDs ending in 42) so the
+  // advisor scopes recommendations to the student's degree curriculum.
+  const advisePreferences = React.useMemo<AutoAdvisorPreferences>(
+    () => ({
+      ...preferences,
+      programCode: session?.programCode,
+    }),
+    [preferences, session?.programCode]
+  );
+
   // Fetch auto-advice
   const {
     data: adviseData,
@@ -88,11 +100,53 @@ export default function ScheduleScreen() {
     refetch: refetchAdvise,
     error: adviseError,
   } = useQuery({
-    queryKey: ['autoAdvise', session?.studentId, preferences],
-    queryFn: () => studentApi.getAutoAdvise(preferences),
+    queryKey: ['autoAdvise', session?.studentId, advisePreferences],
+    queryFn: () => studentApi.getAutoAdvise(advisePreferences),
     enabled: isStudent,
     staleTime: 1000 * 60 * 5,
   });
+
+  // Current enrollments (for drop / un-enroll)
+  const { data: enrollmentsData } = useQuery({
+    queryKey: ['enrollments', session?.studentId],
+    queryFn: () => studentApi.getEnrollments(),
+    enabled: isStudent,
+  });
+  const enrolledSections = enrollmentsData?.sections ?? [];
+
+  // Drop / un-enroll mutation
+  const dropMutation = useMutation({
+    mutationFn: (sectionId: string) => studentApi.dropSection(sectionId),
+    onSuccess: (receipt) => {
+      setExecutedSections(receipt.sections);
+      setExecuteError(null);
+      Alert.alert(
+        'Course Dropped',
+        `${receipt.transactionId}\nDropped ${receipt.droppedSectionIds.length} section(s). Remaining load: ${receipt.totalCredits} credits.`
+      );
+      queryClient.invalidateQueries({ queryKey: ['enrollments'] });
+      queryClient.invalidateQueries({ queryKey: ['sections'] });
+      queryClient.invalidateQueries({ queryKey: ['autoAdvise'] });
+    },
+    onError: (error: any) => {
+      Alert.alert('Drop Failed', error?.message ?? 'Could not drop this course. Please try again.');
+    },
+  });
+
+  const confirmDrop = (section: EnrichedSection) => {
+    Alert.alert(
+      'Drop Course?',
+      `Un-enroll from ${section.courseCode} (Sec ${section.sectionNo})? The seat will be released immediately.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Drop',
+          style: 'destructive',
+          onPress: () => dropMutation.mutate(section.id),
+        },
+      ]
+    );
+  };
 
   // Execute registration mutation
   const executeMutation = useMutation({
@@ -114,6 +168,7 @@ export default function ScheduleScreen() {
         `${receipt.transactionId}\nEnrolled in ${receipt.sections.length} section(s) (${receipt.totalCredits} credits)`
       );
       queryClient.invalidateQueries({ queryKey: ['sections'] });
+      queryClient.invalidateQueries({ queryKey: ['enrollments'] });
     },
     onError: (error: any) => {
       setExecuteError(error.message ?? 'Registration failed. Please try again.');
@@ -169,6 +224,44 @@ export default function ScheduleScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Enrolled Courses with Drop / Un-Enroll */}
+          {enrolledSections.length > 0 && (
+            <Card style={styles.enrolledCard}>
+              <SectionHeader
+                title="My Enrolled Courses"
+                subtitle={`${enrolledSections.length} section(s) • ${enrollmentsData?.totalCredits ?? 0} credits`}
+                action={<BookX size={20} color={c.nsuNavy} />}
+              />
+              {enrolledSections.map((section) => (
+                <View key={section.id} style={styles.enrolledRow}>
+                  <View style={styles.enrolledInfo}>
+                    <Text style={styles.enrolledCode}>
+                      {section.courseCode} <Text style={styles.enrolledSectionNo}>Sec {section.sectionNo}</Text>
+                    </Text>
+                    <Text style={styles.enrolledTitle}>
+                      {section.courseTitle ?? section.courseCode}
+                    </Text>
+                    {section.meetings?.[0] && (
+                      <Text style={styles.enrolledMeta}>
+                        {section.meetings[0].days.join('/')} •{' '}
+                        {formatTimeRange(section.meetings[0].startMinutes, section.meetings[0].endMinutes)}
+                      </Text>
+                    )}
+                  </View>
+                  <TouchableOpacity
+                    style={styles.dropButton}
+                    disabled={dropMutation.isPending}
+                    onPress={() => confirmDrop(section)}
+                    accessibilityLabel={`Drop ${section.courseCode}`}
+                  >
+                    <Trash2 size={14} color={c.error} />
+                    <Text style={styles.dropButtonText}>Drop</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </Card>
+          )}
+
           {/* Preferences Summary */}
           <Card style={styles.preferencesCard}>
             <SectionHeader
@@ -660,6 +753,23 @@ function PreferencesModal({
           placeholder="15"
         />
 
+        <View style={styles.creditPillsRow}>
+          {[9, 12, 15, 18].map((credits) => {
+            const active = Number(targetCreditsText) === credits;
+            return (
+              <TouchableOpacity
+                key={credits}
+                style={[styles.creditPill, active && styles.creditPillActive]}
+                onPress={() => setTargetCreditsText(String(credits))}
+              >
+                <Text style={[styles.creditPillText, active && styles.creditPillTextActive]}>
+                  {credits} Credits
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
         <View style={styles.weightsRow}>
           <View style={{ flex: 1 }}>
             <Input
@@ -709,6 +819,81 @@ function getDaysLabel(value: PreferredDaysOption): string {
 }
 
 const createStyles = (c: ThemeColors) => StyleSheet.create({
+  enrolledCard: {
+    marginBottom: Spacing.md,
+  },
+  enrolledRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+  },
+  enrolledInfo: { flex: 1 },
+  enrolledCode: {
+    ...Typography.bodyBold,
+    ...Typography.numericBold,
+    color: c.textPrimary,
+  },
+  enrolledSectionNo: {
+    ...Typography.caption,
+    ...Typography.numeric,
+    color: c.textSecondary,
+  },
+  enrolledTitle: {
+    ...Typography.caption,
+    color: c.textSecondary,
+    marginTop: 2,
+  },
+  enrolledMeta: {
+    ...Typography.small,
+    ...Typography.numeric,
+    color: c.textMuted,
+    marginTop: 2,
+  },
+  dropButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: c.error + '60',
+    backgroundColor: c.error + '12',
+  },
+  dropButtonText: {
+    ...Typography.captionBold,
+    color: c.error,
+  },
+  creditPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    marginBottom: Spacing.md,
+  },
+  creditPill: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.cardBackground,
+  },
+  creditPillActive: {
+    backgroundColor: c.nsuNavy,
+    borderColor: c.nsuNavy,
+  },
+  creditPillText: {
+    ...Typography.caption,
+    ...Typography.numeric,
+    color: c.textSecondary,
+  },
+  creditPillTextActive: {
+    color: c.white,
+    fontWeight: '700',
+  },
   preferencesCard: {
     marginBottom: Spacing.md,
   },

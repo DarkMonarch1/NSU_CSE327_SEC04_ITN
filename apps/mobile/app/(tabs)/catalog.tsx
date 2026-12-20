@@ -50,6 +50,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   X,
+  Trash2,
 } from 'lucide-react-native';
 import { CURRENT_TERM, DEPARTMENT_FILTERS } from '@/constants/api';
 import { EnrichedSection, SeatRequest } from '@/types/api';
@@ -129,6 +130,45 @@ export default function CatalogScreen() {
     refetchInterval: 15000,
   });
 
+  const enrollmentsQuery = useQuery({
+    queryKey: ['enrollments', session?.studentId],
+    queryFn: () => studentApi.getEnrollments(),
+    enabled: isStudent,
+    staleTime: 1000 * 30,
+  });
+  const enrolledSections = enrollmentsQuery.data?.sections ?? [];
+
+  const dropMutation = useMutation({
+    mutationFn: (sectionId: string) => studentApi.dropSection(sectionId),
+    onSuccess: (receipt) => {
+      Alert.alert(
+        'Course Dropped',
+        `Remaining load: ${receipt.totalCredits} credits.`
+      );
+      queryClient.invalidateQueries({ queryKey: ['enrollments'] });
+      queryClient.invalidateQueries({ queryKey: ['sections'] });
+      queryClient.invalidateQueries({ queryKey: ['autoAdvise'] });
+    },
+    onError: (err: any) => {
+      Alert.alert('Drop Failed', err?.message ?? 'Could not drop this course. Please try again.');
+    },
+  });
+
+  const confirmDrop = (section: EnrichedSection) => {
+    Alert.alert(
+      'Drop Course?',
+      `Un-enroll from ${section.courseCode} (Sec ${section.sectionNo})? The seat will be released immediately.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Drop',
+          style: 'destructive',
+          onPress: () => dropMutation.mutate(section.id),
+        },
+      ]
+    );
+  };
+
   const createSeatRequestMutation = useMutation({
     mutationFn: ({ sectionId, reason }: { sectionId: string; reason: string }) =>
       studentApi.createSeatRequest(sectionId, reason),
@@ -203,6 +243,7 @@ export default function CatalogScreen() {
         `${section.courseCode} (Sec ${section.sectionNo})\nReceipt: ${receipt.transactionId}`
       );
       queryClient.invalidateQueries({ queryKey: ['sections'] });
+      queryClient.invalidateQueries({ queryKey: ['enrollments'] });
     } catch (err: any) {
       Alert.alert('Enrollment Failed', err?.message ?? 'Failed to enroll. Please try again.');
     } finally {
@@ -280,6 +321,35 @@ export default function CatalogScreen() {
           {totalSections} section{totalSections !== 1 ? 's' : ''} found
         </Text>
       </View>
+
+      {/* My Enrolled Sections with Drop / Un-Enroll */}
+      {isStudent && enrolledSections.length > 0 && (
+        <View style={styles.enrolledStrip}>
+          <Text style={styles.enrolledStripLabel}>
+            Enrolled ({enrolledSections.length}) • {enrollmentsQuery.data?.totalCredits ?? 0} Cr
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.enrolledChipsRow}>
+              {enrolledSections.map((section) => (
+                <View key={section.id} style={styles.enrolledChip}>
+                  <Text style={styles.enrolledChipText}>
+                    {section.courseCode} · Sec {section.sectionNo}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.enrolledDropButton}
+                    disabled={dropMutation.isPending}
+                    onPress={() => confirmDrop(section)}
+                    accessibilityLabel={`Drop ${section.courseCode}`}
+                  >
+                    <Trash2 size={12} color={c.error} />
+                    <Text style={styles.enrolledDropText}>Drop</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      )}
 
       {error && (
         <AlertBanner
@@ -672,6 +742,51 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   resultsText: {
     ...Typography.caption,
     color: c.textSecondary,
+  },
+  enrolledStrip: {
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  enrolledStripLabel: {
+    ...Typography.small,
+    color: c.nsuTeal,
+    fontWeight: '700',
+  },
+  enrolledChipsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    paddingRight: Spacing.md,
+  },
+  enrolledChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: c.nsuTeal + '40',
+    backgroundColor: c.nsuTeal + '12',
+  },
+  enrolledChipText: {
+    ...Typography.caption,
+    ...Typography.numeric,
+    color: c.textPrimary,
+  },
+  enrolledDropButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: Spacing.xs,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: c.errorBg,
+  },
+  enrolledDropText: {
+    ...Typography.small,
+    color: c.error,
+    fontWeight: '700',
   },
   listContent: {
     paddingHorizontal: Spacing.md,
