@@ -18,6 +18,8 @@ import { createOtpSender } from './modules/auth/otp-senders';
 import { SeatRequestService } from './modules/registration/seat-request.service';
 import { createSeatRequestNotifier } from './modules/registration/seat-request-notifier';
 import { SectionCapacityService } from './modules/catalog/section-capacity.service';
+import { AssistantService } from './modules/assistant/assistant.service';
+import { currentGroqApiKey } from './config/env';
 import { AuthSession, SeatRequestNotifier } from './ports';
 import {
   InMemoryAuthChallengeRepository,
@@ -43,6 +45,7 @@ export interface AppServices {
   registration: RegistrationService;
   seatRequests: SeatRequestService;
   capacity: SectionCapacityService;
+  assistant: AssistantService;
   auth: AuthService;
   store: InMemoryStore | AppStore;
   eventBus: EventBus;
@@ -133,6 +136,14 @@ function wireServices(
     registration,
     seatRequests,
     capacity,
+    assistant: new AssistantService({
+      courses: store.courses,
+      sections: store.sections,
+      students: store.students,
+      registrations: store.registrations,
+      termCode: CURRENT_TERM_CODE,
+      getApiKey: currentGroqApiKey
+    }),
     auth: new AuthService(
       createOtpSender(),
       authRepo.challenges,

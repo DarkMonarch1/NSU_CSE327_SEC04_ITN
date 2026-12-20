@@ -1,6 +1,6 @@
 import express, { Router, Request, Response, NextFunction } from 'express';
 import { AppServices, CURRENT_TERM_CODE } from './container';
-import { NotFoundError, ValidationError, CapacityError } from './ports';
+import { NotFoundError, ValidationError, CapacityError, AuthSession } from './ports';
 import { PaginationParams } from './utils/pagination';
 import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
 import { summarizeTranscript } from './domain/advising';
@@ -81,6 +81,20 @@ function requireRole(services: AppServices, role: 'student' | 'faculty' | 'admin
     }
     if (session.role !== role) {
       res.status(403).json({ error: 'forbidden', message: `Role '${role}' required.` });
+      return;
+    }
+    (req as Request & { session?: typeof session }).session = session;
+    next();
+  });
+}
+
+/** Any authenticated role (student, faculty or admin). */
+function requireAuth(services: AppServices) {
+  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const token = bearerToken(req);
+    const session = token ? await services.auth.authenticate(token) : null;
+    if (!session) {
+      res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
       return;
     }
     (req as Request & { session?: typeof session }).session = session;
@@ -185,6 +199,18 @@ export function buildRouter(services: AppServices): Router {
     (_req, res) => {
       res.json({ programs: NSU_PROGRAMS, fallback: GENERAL_UNDERGRADUATE_PROGRAM });
     }
+  );
+
+  // ---- SmartAdvisor AI Assistant (domain-locked; any authenticated role) ----
+  router.post(
+    '/api/assistant/ask',
+    requireAuth(services),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: AuthSession }).session;
+      const message = typeof req.body?.message === 'string' ? req.body.message : '';
+      const result = await services.assistant.ask({ session, message });
+      res.json(result);
+    })
   );
 
   // ---- Catalog ----
