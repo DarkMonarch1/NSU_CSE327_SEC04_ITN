@@ -46,7 +46,34 @@ const DEPARTMENT_TABS = [
 
 const TIME_WINDOWS = ['Any', 'Morning', 'Midday', 'Afternoon'] as const;
 const DAYS_OPTIONS = ['Any', 'ST', 'MW', 'RA'] as const;
-const TARGET_CREDITS_OPTIONS = [12, 15];
+const TARGET_CREDITS_OPTIONS = [9, 12, 15, 18] as const;
+
+const MOTIVATIONAL_QUOTES = [
+  {
+    quote: 'Education is the most powerful weapon which you can use to change the world.',
+    author: 'Nelson Mandela'
+  },
+  {
+    quote: 'The expert in anything was once a beginner. Keep showing up, one course at a time.',
+    author: 'Helen Hayes'
+  },
+  {
+    quote: 'Success is the sum of small efforts, repeated day in and day out.',
+    author: 'Robert Collier'
+  },
+  {
+    quote: 'Do not wait to strike till the iron is hot; but make it hot by striking.',
+    author: 'William Butler Yeats'
+  },
+  {
+    quote: 'An investment in knowledge pays the best interest.',
+    author: 'Benjamin Franklin'
+  },
+  {
+    quote: 'It always seems impossible until it is done.',
+    author: 'Nelson Mandela'
+  }
+] as const;
 
 const PAGE_LIMIT = 25;
 
@@ -201,7 +228,7 @@ export default function StudentDashboardPage() {
     };
   }, [session?.role, session?.token, seatRequestRevision]);
 
-  // Live countdown timer state (ticking every 1s)
+  // Live countdown timer persisted per user in localStorage (30-minute advising slot)
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number }>({
     hours: 0,
     minutes: 30,
@@ -209,19 +236,38 @@ export default function StudentDashboardPage() {
   });
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev.seconds > 0) {
-          return { ...prev, seconds: prev.seconds - 1 };
-        } else if (prev.minutes > 0) {
-          return { ...prev, minutes: prev.minutes - 1, seconds: 59 };
-        } else if (prev.hours > 0) {
-          return { hours: prev.hours - 1, minutes: 59, seconds: 59 };
-        }
-        return { hours: 0, minutes: 0, seconds: 0 };
+    if (!authReady || typeof window === 'undefined') return;
+    const emailKey = (session?.email ?? student.email ?? 'guest').trim().toLowerCase();
+    const slotKey = `smartadvisor_slot_close_v1_${emailKey}`;
+
+    let expiresAt = Number(localStorage.getItem(slotKey));
+    if (!Number.isFinite(expiresAt) || expiresAt <= 0) {
+      expiresAt = Date.now() + 30 * 60 * 1000;
+      localStorage.setItem(slotKey, String(expiresAt));
+    }
+
+    const tick = () => {
+      const remainingMs = Math.max(0, expiresAt - Date.now());
+      const totalSeconds = Math.floor(remainingMs / 1000);
+      setTimeLeft({
+        hours: Math.floor(totalSeconds / 3600),
+        minutes: Math.floor((totalSeconds % 3600) / 60),
+        seconds: totalSeconds % 60
       });
-    }, 1000);
-    return () => clearInterval(timer);
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [authReady, session?.email, student.email]);
+
+  // Rotating academic motivation quote card
+  const [quoteIndex, setQuoteIndex] = useState(0);
+  useEffect(() => {
+    const rotation = window.setInterval(() => {
+      setQuoteIndex((prev) => (prev + 1) % MOTIVATIONAL_QUOTES.length);
+    }, 8000);
+    return () => window.clearInterval(rotation);
   }, []);
 
   const firstName = student.name.split(' ')[0] || 'Student';
@@ -536,6 +582,41 @@ export default function StudentDashboardPage() {
                   </div>
                 </div>
                 <Clock className="w-5 h-5 text-emerald-400/80 animate-pulse" />
+              </div>
+            </div>
+
+            {/* Rotating motivational academic quote card */}
+            <div className="relative overflow-hidden rounded-2xl border border-indigo-200/70 dark:border-indigo-500/30 bg-gradient-to-r from-indigo-50 via-white to-teal-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-teal-950/40 px-5 py-4 shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-300">
+                    Daily Academic Motivation
+                  </div>
+                  <blockquote className="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug transition-all duration-500">
+                    &ldquo;{MOTIVATIONAL_QUOTES[quoteIndex].quote}&rdquo;
+                  </blockquote>
+                  <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    &mdash; {MOTIVATIONAL_QUOTES[quoteIndex].author}
+                  </div>
+                </div>
+                <div className="hidden sm:flex items-center gap-1 shrink-0 self-center">
+                  {MOTIVATIONAL_QUOTES.map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setQuoteIndex(idx)}
+                      aria-label={`Show quote ${idx + 1}`}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        idx === quoteIndex
+                          ? 'w-4 bg-indigo-600 dark:bg-indigo-400'
+                          : 'w-1.5 bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -921,7 +1002,7 @@ export default function StudentDashboardPage() {
                         >
                           {DAYS_OPTIONS.map(d => (
                             <option key={d} value={d}>
-                              {d === 'Any' ? 'Any Days' : d === 'ST' ? 'Sun/Tue' : d === 'MW' ? 'Mon/Wed' : 'Thu/Sat (RA)'}
+                              {d === 'Any' ? 'Any Days' : d === 'ST' ? 'Sun/Tue (ST)' : d === 'MW' ? 'Mon/Wed (MW)' : 'Thu/Sat (RA)'}
                             </option>
                           ))}
                         </select>
@@ -943,15 +1024,23 @@ export default function StudentDashboardPage() {
                       {/* Target Credits */}
                       <div>
                         <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">Target Credits</label>
-                        <select
-                          value={targetCredits}
-                          onChange={(e) => setTargetCredits(Number(e.target.value))}
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-nsu-teal"
-                        >
+                        <div className="grid grid-cols-4 gap-1">
                           {TARGET_CREDITS_OPTIONS.map(c => (
-                            <option key={c} value={c}>{c} Cr</option>
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => setTargetCredits(c)}
+                              aria-pressed={targetCredits === c}
+                              className={`px-2 py-1.5 rounded-lg text-xs font-bold tabular-nums border transition-all cursor-pointer ${
+                                targetCredits === c
+                                  ? 'bg-nsu-teal text-white border-nsu-teal shadow-sm'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {c} Cr
+                            </button>
                           ))}
-                        </select>
+                        </div>
                       </div>
 
                       {/* Priority Weights */}
