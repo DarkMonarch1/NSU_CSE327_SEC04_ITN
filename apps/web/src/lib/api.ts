@@ -352,12 +352,13 @@ export const api = {
     mergedCount: number;
     addedCourses: Array<{ code: string; grade: string; credits: number }>;
   }> {
-    const form = new FormData();
-    form.append('file', file);
     return request('/api/student/import-rds3-pdf', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: form
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/pdf'
+      },
+      body: file
     });
   },
 

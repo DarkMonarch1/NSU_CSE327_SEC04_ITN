@@ -28,9 +28,27 @@ import {
   Loader2,
   BookOpen,
   GraduationCap,
+  Upload,
+  FileText,
 } from 'lucide-react';
 
 const GRADE_OPTIONS = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'P'] as const;
+
+const PASSING_GRADES = new Set(['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D+', 'D', 'P']);
+
+const GRADE_POINTS: Record<string, number> = {
+  A: 4.0,
+  'A-': 3.7,
+  'B+': 3.3,
+  B: 3.0,
+  'B-': 2.7,
+  'C+': 2.3,
+  C: 2.0,
+  'C-': 1.7,
+  'D+': 1.3,
+  D: 1.0,
+  F: 0.0,
+};
 
 const PAGE_LIMIT = 25;
 
@@ -39,6 +57,8 @@ interface UniqueCourse {
   title: string;
   credits: number;
   department: string;
+  prerequisiteCodes: string[];
+  minCreditsRequired?: number;
 }
 
 function sortByCourseCode(a: UniqueCourse, b: UniqueCourse): number {
@@ -72,6 +92,11 @@ export default function CompletedCoursesPage() {
   const [selectedCategory, setSelectedCategory] = useState<CourseCategoryId>('all');
   const [page, setPage] = useState(1);
   const [courseGrades, setCourseGrades] = useState<Record<string, string>>({});
+  const [showAllElectives, setShowAllElectives] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Load transcript on mount
   useEffect(() => {
@@ -125,6 +150,8 @@ export default function CompletedCoursesPage() {
             title: course.title?.trim() || code,
             credits: resolveNsuCredits(code, course.credits),
             department: course.department ?? '',
+            prerequisiteCodes: (course.prerequisiteCodes ?? []).map((p) => p.trim().toUpperCase()),
+            minCreditsRequired: course.minCreditsRequired,
           });
         }
       } catch {
@@ -138,6 +165,8 @@ export default function CompletedCoursesPage() {
             title: section.courseTitle?.trim() || code,
             credits: resolveNsuCredits(code, section.credits),
             department: section.department ?? '',
+            prerequisiteCodes: (section.prerequisites ?? []).map((p) => p.trim().toUpperCase()),
+            minCreditsRequired: section.minCreditsRequired,
           });
         }
       } finally {
@@ -193,12 +222,54 @@ export default function CompletedCoursesPage() {
     return counts;
   }, [courses, program]);
 
+  const earnedCredits = useMemo(
+    () =>
+      completedCourses.reduce((sum, course) => {
+        const grade = String(course.grade ?? '').toUpperCase();
+        return grade === 'F' ? sum : sum + Number(course.credits ?? 3);
+      }, 0),
+    [completedCourses]
+  );
+
+  const computedCgpa = useMemo(() => {
+    let qualityPoints = 0;
+    let gradedCredits = 0;
+    for (const course of completedCourses) {
+      const grade = String(course.grade ?? '').toUpperCase();
+      const points = GRADE_POINTS[grade];
+      if (points === undefined) continue;
+      const credits = Number(course.credits ?? 3);
+      qualityPoints += points * credits;
+      gradedCredits += credits;
+    }
+    return gradedCredits > 0 ? Number((qualityPoints / gradedCredits).toFixed(2)) : 0;
+  }, [completedCourses]);
+
+  const passedCourseCodes = useMemo(
+    () =>
+      new Set(
+        completedCourses
+          .filter((course) => PASSING_GRADES.has(String(course.grade ?? '').toUpperCase()))
+          .map((course) => course.code.trim().toUpperCase())
+      ),
+    [completedCourses]
+  );
+
   const filteredCourses = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const compactQuery = query.replace(/[-\s]+/g, '');
 
     return courses.filter((course) => {
       if (!matchesCourseCategory(selectedCategory, course.code, program)) return false;
+      if (selectedCategory === 'trail-electives' && !showAllElectives) {
+        const meetsPrereqs = course.prerequisiteCodes.every((prereq) =>
+          passedCourseCodes.has(prereq)
+        );
+        const meetsCreditFloor =
+          course.minCreditsRequired === undefined ||
+          earnedCredits >= Number(course.minCreditsRequired);
+        if (!meetsPrereqs || !meetsCreditFloor) return false;
+      }
       if (!query) return true;
 
       const code = course.code.toLowerCase();
@@ -210,7 +281,15 @@ export default function CompletedCoursesPage() {
         compactCode.includes(compactQuery)
       );
     });
-  }, [courses, selectedCategory, searchQuery, program]);
+  }, [
+    courses,
+    selectedCategory,
+    searchQuery,
+    program,
+    showAllElectives,
+    passedCourseCodes,
+    earnedCredits,
+  ]);
 
   const totalCount = filteredCourses.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_LIMIT));
@@ -255,13 +334,16 @@ export default function CompletedCoursesPage() {
     );
   };
 
-  // Save transcript to backend
+  // Save transcript to backend (PUT /api/student/completed-courses persists in Supabase)
   const handleSave = async () => {
     if (!session?.token) return;
     setIsSaving(true);
     setSaveStatus('saving');
     try {
-      await api.saveStudentTranscript(session.token, completedCourses);
+      const saved = await api.saveStudentTranscript(session.token, completedCourses);
+      if (saved?.record?.completedCourses) {
+        setCompletedCourses(saved.record.completedCourses);
+      }
       // Immediately re-fetch the authoritative transcript so the sidebar
       // standing, CGPA and earned credits update without a page reload.
       await refreshAcademicRecord();
@@ -276,11 +358,36 @@ export default function CompletedCoursesPage() {
     }
   };
 
-  const totalCompletedCredits = completedCourses.reduce(
-    (sum, c) => sum + Number(c.credits ?? 3),
-    0
-  );
+  // Import an NSU RDS3 grade-history PDF, merge pairs, save and refresh stats.
+  const handleRds3Upload = async (file: File | null | undefined) => {
+    if (!file || !session?.token) return;
+    setIsImporting(true);
+    setImportError(null);
+    setImportStatus(null);
+    try {
+      const res = await api.importRds3Pdf(session.token, file);
+      if (res?.record?.completedCourses) {
+        setCompletedCourses(res.record.completedCourses);
+      }
+      await refreshAcademicRecord();
+      setImportStatus(
+        `Imported ${res.importedCount} course${res.importedCount === 1 ? '' : 's'} (${res.addedCourses.length} new) — ${res.record.creditsCompleted.toFixed(1)} Cr, CGPA ${res.record.cgpa.toFixed(2)}`
+      );
+      setSaveStatus('success');
+      setTimeout(() => setSaveStatus('idle'), 2500);
+    } catch (err) {
+      console.error('Failed to import RDS3 PDF:', err);
+      setImportError(err instanceof Error ? err.message : 'Failed to import the RDS3 PDF.');
+    } finally {
+      setIsImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const totalCompletedCredits = earnedCredits;
   const totalCredits = student.creditsTotal;
+  const progressPercent =
+    totalCredits > 0 ? Math.min(100, (earnedCredits / totalCredits) * 100) : 0;
   const firstRow = totalCount === 0 ? 0 : (currentPage - 1) * PAGE_LIMIT + 1;
   const endRow = Math.min(totalCount, currentPage * PAGE_LIMIT);
 
@@ -305,9 +412,38 @@ export default function CompletedCoursesPage() {
                 <div className="text-sm text-slate-500 dark:text-slate-400">
                   Earned:{' '}
                   <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                    {totalCompletedCredits.toFixed(1)} / {totalCredits} Cr
+                    {earnedCredits.toFixed(1)} / {totalCredits} Cr
                   </span>
                 </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={(e) => void handleRds3Upload(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  disabled={isImporting || isLoadingTranscript}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer ${
+                    isImporting
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                  }`}
+                >
+                  {isImporting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Importing PDF...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4" />
+                      <span>Upload NSU RDS3 Grade History PDF</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   disabled={isSaving || isLoadingTranscript}
@@ -340,6 +476,82 @@ export default function CompletedCoursesPage() {
                     <AlertCircle className="w-3.5 h-3.5" /> Save failed
                   </span>
                 )}
+              </div>
+            </div>
+
+            {(importStatus || importError) && (
+              <div
+                className={`rounded-2xl px-4 py-3 text-xs font-semibold border flex items-center gap-2 ${
+                  importError
+                    ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+                    : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {importError ? (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                ) : (
+                  <FileText className="w-4 h-4 shrink-0" />
+                )}
+                <span className="flex-1">{importError ?? importStatus}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportError(null);
+                    setImportStatus(null);
+                  }}
+                  className="text-[11px] underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Degree Progress Bar — Earned / Required + CGPA (top of page) */}
+            <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl p-5 border border-slate-200/90 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <GraduationCap className="w-5 h-5 text-indigo-600 dark:text-indigo-300" />
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                      Degree Progress
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Spring 2027 (Term 271) &bull; {program.code} Track
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-5">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Earned / Required
+                    </div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {earnedCredits.toFixed(1)} / {totalCredits} Cr
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      CGPA
+                    </div>
+                    <div className="text-sm font-bold text-emerald-600 dark:text-emerald-300 tabular-nums">
+                      {computedCgpa.toFixed(2)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Progress
+                    </div>
+                    <div className="text-sm font-bold text-indigo-600 dark:text-indigo-300 tabular-nums">
+                      {progressPercent.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2.5 overflow-hidden mt-3">
+                <div
+                  className="bg-gradient-to-r from-indigo-600 to-emerald-500 h-2.5 rounded-full transition-all"
+                  style={{ width: `${progressPercent}%` }}
+                />
               </div>
             </div>
 
@@ -400,9 +612,29 @@ export default function CompletedCoursesPage() {
                       );
                     })}
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {activeCategory.description}
-                  </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {selectedCategory === 'trail-electives' && !showAllElectives
+                        ? `${activeCategory.description} — showing only courses whose prerequisites you have completed`
+                        : activeCategory.description}
+                    </p>
+                    {selectedCategory === 'trail-electives' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAllElectives((prev) => !prev);
+                          setPage(1);
+                        }}
+                        className={`self-start sm:self-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          showAllElectives
+                            ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {showAllElectives ? 'Prerequisite-Eligible Only' : 'Show All'}
+                      </button>
+                    )}
+                  </div>
 
                   {/* Search Bar (course code or title only) */}
                   <div className="relative">
@@ -663,79 +895,10 @@ export default function CompletedCoursesPage() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">Degree Progress</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">
-                        {totalCredits > 0
-                          ? ((totalCompletedCredits / totalCredits) * 100).toFixed(1)
-                          : '0.0'}
-                        %
+                      <span className="text-slate-500 dark:text-slate-400">CGPA</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-300 tabular-nums">
+                        {computedCgpa.toFixed(2)}
                       </span>
-                    </div>
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div
-                        className="bg-indigo-600 h-2 rounded-full"
-                        style={{
-                          width: `${
-                            totalCredits > 0
-                              ? Math.min(100, (totalCompletedCredits / totalCredits) * 100)
-                              : 0
-                          }%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Stats */}
-                <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl p-5 border border-slate-200/90 shadow-sm">
-                  <div className="flex items-center gap-2 mb-3">
-                    <GraduationCap className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
-                    <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
-                      Degree Progress
-                    </h3>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        Completed Credits
-                      </span>
-                      <div className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">
-                        {totalCompletedCredits.toFixed(1)}
-                      </div>
-                    </div>
-                    <div>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        Target Credits
-                      </span>
-                      <div className="font-bold text-indigo-600 dark:text-indigo-300 tabular-nums">
-                        {totalCredits}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500 dark:text-slate-400">Progress</span>
-                      <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">
-                        {totalCredits > 0
-                          ? ((totalCompletedCredits / totalCredits) * 100).toFixed(1)
-                          : '0.0'}
-                        %
-                      </span>
-                    </div>
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden mt-1">
-                      <div
-                        className="bg-indigo-600 h-2 rounded-full"
-                        style={{
-                          width: `${
-                            totalCredits > 0
-                              ? Math.min(100, (totalCompletedCredits / totalCredits) * 100)
-                              : 0
-                          }%`,
-                        }}
-                      />
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-2">
-                      Spring 2027 (Term 271) &bull; {program.code} Track
                     </div>
                   </div>
                 </div>
