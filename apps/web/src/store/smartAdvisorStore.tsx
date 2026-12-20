@@ -486,6 +486,53 @@ export interface AdvisingBanner {
   message: string;
 }
 
+export interface AdvisorToast {
+  id: string;
+  message: string;
+  type: 'success' | 'info' | 'warning' | 'error';
+  createdAt: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  type: 'alert' | 'removed' | 'restored' | 'success' | 'info';
+  timestamp: string;
+  sectionId?: string;
+  courseLabel?: string;
+  read?: boolean;
+}
+
+export interface RemovedCourseEntry {
+  sectionId: string;
+  courseCode: string;
+  courseTitle?: string;
+  sectionNumber: string;
+  days?: string;
+  timeSlot?: string;
+  removedAt: string;
+}
+
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: 'notif-seed-1',
+    title: 'Advising clearance granted',
+    message: 'Student 2412159042 cleared for Phase 2 registration window.',
+    type: 'alert',
+    timestamp: '10:14:02 AM',
+    read: false
+  },
+  {
+    id: 'notif-seed-2',
+    title: 'CSE 327 seat surge alert',
+    message: 'Waitlist demand is rising for CSE 327 sections this term.',
+    type: 'alert',
+    timestamp: '09:45:18 AM',
+    read: false
+  }
+];
+
 interface SmartAdvisorContextType {
   role: UserRole;
   student: StudentProfile;
@@ -521,6 +568,18 @@ interface SmartAdvisorContextType {
   clashes: { sectionA: CourseSection; sectionB: CourseSection; day: string; time: string }[];
   advisingBanner: AdvisingBanner | null;
   clearAdvisingBanner: () => void;
+  /** Floating toast notifications, auto-dismissed after 4 seconds. */
+  toasts: AdvisorToast[];
+  pushToast: (message: string, type?: AdvisorToast['type']) => void;
+  dismissToast: (id: string) => void;
+  /** Header notification-bell feed: alerts + removed/un-staged course history. */
+  notifications: NotificationItem[];
+  unreadNotificationCount: number;
+  markNotificationsRead: () => void;
+  clearNotifications: () => void;
+  removedCourses: RemovedCourseEntry[];
+  /** Re-stage a previously removed/un-staged course with one click. */
+  restoreSection: (sectionId: string) => boolean;
   /** Re-fetch GET /api/student/completed-courses and recalculate sidebar stats. */
   refreshAcademicRecord: () => Promise<void>;
   /** True once the live academic record (program, credits, CGPA) has been applied. */
@@ -581,6 +640,11 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const [receipt, setReceipt] = useState<ScheduleReceipt | null>(null);
   const [advisingBanner, setAdvisingBanner] = useState<AdvisingBanner | null>(null);
   const [academicSynced, setAcademicSynced] = useState(false);
+  const [toasts, setToasts] = useState<AdvisorToast[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [removedCourses, setRemovedCourses] = useState<RemovedCourseEntry[]>([]);
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const [activityKeyReady, setActivityKeyReady] = useState<string | null>(null);
 
   const [dataSource, setDataSource] = useState<'demo' | 'live'>('demo');
   const [apiNotice, setApiNotice] = useState<string | null>(null);
@@ -596,8 +660,87 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const storageKey = typeof window !== 'undefined'
     ? `smartadvisor_store_v2_${session?.email?.trim().toLowerCase() ?? 'guest'}`
     : 'smartadvisor_store_v2';
+  const activityKey = `smartadvisor_activity_v1_${session?.email?.trim().toLowerCase() ?? 'guest'}`;
 
   const clearAdvisingBanner = useCallback(() => setAdvisingBanner(null), []);
+
+  const pushToast = useCallback((message: string, type: AdvisorToast['type'] = 'info') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type, createdAt: Date.now() }]);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((toast) => toast.id !== id));
+      }, 4000);
+    }
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  }, []);
+
+  const addNotification = useCallback(
+    (entry: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) => {
+      const item: NotificationItem = {
+        ...entry,
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: new Date().toLocaleTimeString(),
+        read: false
+      };
+      setNotifications((prev) => [item, ...prev].slice(0, 40));
+    },
+    []
+  );
+
+  const markNotificationsRead = useCallback(() => {
+    setNotifications((prev) =>
+      prev.some((item) => !item.read) ? prev.map((item) => ({ ...item, read: true })) : prev
+    );
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  // Persist alerts/notification feed + removed-course history per signed-in user.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setActivityKeyReady(null);
+    try {
+      const raw = localStorage.getItem(activityKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.notifications)) {
+          setNotifications(parsed.notifications);
+        } else {
+          setNotifications(INITIAL_NOTIFICATIONS);
+        }
+        if (Array.isArray(parsed.removedCourses)) {
+          setRemovedCourses(parsed.removedCourses);
+        } else {
+          setRemovedCourses([]);
+        }
+      } else {
+        setNotifications(INITIAL_NOTIFICATIONS);
+        setRemovedCourses([]);
+      }
+    } catch {
+      setNotifications(INITIAL_NOTIFICATIONS);
+      setRemovedCourses([]);
+    }
+    setActivityKeyReady(activityKey);
+  }, [activityKey]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || activityKeyReady !== activityKey) return;
+    try {
+      localStorage.setItem(
+        activityKey,
+        JSON.stringify({ notifications, removedCourses })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [activityKeyReady, activityKey, notifications, removedCourses]);
 
   /** Apply an authoritative transcript to the student profile shown in the sidebar. */
   const applyAcademicRecord = useCallback((record: ApiAcademicRecord) => {
@@ -825,6 +968,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     } catch (e) {
       console.warn('Failed to load initial state:', e);
     }
+    setHydratedKey(storageKey);
 
     let channel: BroadcastChannel | null = null;
     if ('BroadcastChannel' in window) {
@@ -870,6 +1014,44 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     };
   }, [storageKey]);
 
+  // Defensive persistence: any faculty/admin/student workspace mutation is
+  // written to the per-user localStorage bucket even if a handler forgot to
+  // broadcast it (e.g. ITN exception Enroll / Reject / Call for In-Person).
+  useEffect(() => {
+    if (typeof window === 'undefined' || hydratedKey !== storageKey) return;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const existing = raw ? JSON.parse(raw) : {};
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          ...existing,
+          stagedSectionIds,
+          stagedCache,
+          exceptions,
+          bypassRules,
+          auditLog,
+          metrics,
+          escalations,
+          receipt
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    hydratedKey,
+    storageKey,
+    stagedSectionIds,
+    stagedCache,
+    exceptions,
+    bypassRules,
+    auditLog,
+    metrics,
+    escalations,
+    receipt
+  ]);
+
   // Derived: Staged Sections objects
   const stagedSections = useMemo(() => {
     return stagedSectionIds
@@ -904,6 +1086,23 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
   // ================= ACTION HANDLERS =================
 
+  const reportAdvisory = useCallback(
+    (type: AdvisingBanner['type'], message: string) => {
+      setAdvisingBanner({ type, message });
+      if (type === 'success') {
+        pushToast(message, 'success');
+        return;
+      }
+      addNotification({
+        title: type === 'error' ? 'Advising alert' : 'Advising warning',
+        message,
+        type: 'alert'
+      });
+      pushToast(message, type === 'warning' ? 'warning' : 'error');
+    },
+    [addNotification, pushToast]
+  );
+
   // Stage section with interactive advising validation (prereqs, seats, credit cap, clashes)
   const stageSection = useCallback(
     (sectionOrId: string | CourseSection): boolean => {
@@ -913,24 +1112,24 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           : sectionOrId;
 
       if (!targetSection) {
-        setAdvisingBanner({ type: 'error', message: 'Section details could not be loaded.' });
+        reportAdvisory('error', 'Section details could not be loaded.');
         return false;
       }
 
       if (stagedSectionIds.includes(targetSection.id)) {
-        setAdvisingBanner({
-          type: 'warning',
-          message: `${targetSection.courseCode} Sec ${targetSection.sectionNumber} is already in your draft plan.`
-        });
+        reportAdvisory(
+          'warning',
+          `${targetSection.courseCode} Sec ${targetSection.sectionNumber} is already in your draft plan.`
+        );
         return true;
       }
 
       // 1. Check archived reference notice
       if (targetSection.isArchived) {
-        setAdvisingBanner({
-          type: 'warning',
-          message: `${targetSection.courseCode} Sec ${targetSection.sectionNumber} is an Archived ITN reference section (not open for live Term 271 registration).`
-        });
+        reportAdvisory(
+          'warning',
+          `${targetSection.courseCode} Sec ${targetSection.sectionNumber} is an Archived ITN reference section (not open for live Term 271 registration).`
+        );
         return false;
       }
 
@@ -951,10 +1150,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         (code) => !clearedCodes.has(code.toUpperCase())
       );
       if (missingPrereqs.length > 0) {
-        setAdvisingBanner({
-          type: 'error',
-          message: `Prerequisite check failed for ${targetSection.courseCode}: Missing ${missingPrereqs.join(', ')}.`
-        });
+        reportAdvisory(
+          'error',
+          `Prerequisite check failed for ${targetSection.courseCode}: Missing ${missingPrereqs.join(', ')}.`
+        );
         return false;
       }
 
@@ -977,20 +1176,20 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const withoutSameCourse = stagedSections.filter((s) => s.courseCode !== targetSection.courseCode);
       const nextCredits = withoutSameCourse.reduce((sum, s) => sum + s.credits, 0) + targetSection.credits;
       if (nextCredits > 15.0) {
-        setAdvisingBanner({
-          type: 'error',
-          message: `Credit cap exceeded: Adding ${targetSection.courseCode} (${targetSection.credits.toFixed(1)} Cr) totals ${nextCredits.toFixed(1)} / 15.0 Cr maximum.`
-        });
+        reportAdvisory(
+          'error',
+          `Credit cap exceeded: Adding ${targetSection.courseCode} (${targetSection.credits.toFixed(1)} Cr) totals ${nextCredits.toFixed(1)} / 15.0 Cr maximum.`
+        );
         return false;
       }
 
       // 6. Check Sun-Sat timetable clashes
       const clashingSection = withoutSameCourse.find((s) => sectionsOverlapOnDay(s, targetSection));
       if (clashingSection) {
-        setAdvisingBanner({
-          type: 'error',
-          message: `Timetable clash detected: ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}) overlaps with ${clashingSection.courseCode} Sec ${clashingSection.sectionNumber}.`
-        });
+        reportAdvisory(
+          'error',
+          `Timetable clash detected: ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}) overlaps with ${clashingSection.courseCode} Sec ${clashingSection.sectionNumber}.`
+        );
         return false;
       }
 
@@ -998,10 +1197,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const nextCache = { ...stagedCache, [targetSection.id]: targetSection };
       setStagedSectionIds(nextStagedIds);
       setStagedCache(nextCache);
-      setAdvisingBanner({
-        type: 'success',
-        message: `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
-      });
+      reportAdvisory(
+        'success',
+        `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
+      );
 
       const logItem: AuditLogItem = {
         id: `log-${Date.now()}`,
@@ -1041,7 +1240,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       exceptions,
       metrics,
       receipt,
-      broadcastState
+      broadcastState,
+      reportAdvisory
     ]
   );
 
@@ -1052,17 +1252,46 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       setStagedSectionIds(nextStagedIds);
 
       const targetSection = stagedCache[sectionId] ?? sections.find((s) => s.id === sectionId);
+      const courseLabel = targetSection
+        ? `${targetSection.courseCode}.${targetSection.sectionNumber}`
+        : sectionId;
+      const removedAt = new Date().toLocaleTimeString();
+
       setAdvisingBanner({
         type: 'warning',
-        message: `Removed ${targetSection?.courseCode ?? sectionId} from your draft plan.`
+        message: `Removed ${courseLabel} from your draft plan.`
       });
+
+      if (targetSection) {
+        const removedEntry: RemovedCourseEntry = {
+          sectionId: targetSection.id,
+          courseCode: targetSection.courseCode,
+          courseTitle: targetSection.courseTitle,
+          sectionNumber: targetSection.sectionNumber,
+          days: targetSection.days,
+          timeSlot: targetSection.timeSlot,
+          removedAt
+        };
+        setRemovedCourses((prev) => [
+          removedEntry,
+          ...prev.filter((entry) => entry.sectionId !== targetSection.id)
+        ]);
+        addNotification({
+          title: `${courseLabel} removed from draft plan`,
+          message: `${targetSection.courseTitle} (${targetSection.days} ${targetSection.timeSlot}) was un-staged at ${removedAt}. You can restore it with one click.`,
+          type: 'removed',
+          sectionId: targetSection.id,
+          courseLabel
+        });
+        pushToast(`Removed ${courseLabel} from your draft plan.`, 'warning');
+      }
 
       const logItem: AuditLogItem = {
         id: `log-${Date.now()}`,
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: removedAt,
         actor: student.name,
         action: 'Section Removed',
-        details: `Removed ${targetSection?.courseCode || sectionId} from draft plan.`,
+        details: `Removed ${courseLabel} from draft plan.`,
         badgeType: 'amber'
       };
 
@@ -1091,22 +1320,42 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       exceptions,
       metrics,
       receipt,
-      broadcastState
+      broadcastState,
+      addNotification,
+      pushToast
     ]
+  );
+
+  // Restore a removed/un-staged course back into the draft plan with one click
+  const restoreSection = useCallback(
+    (sectionId: string): boolean => {
+      const entry = removedCourses.find((item) => item.sectionId === sectionId);
+      if (!entry) return false;
+      const staged = stageSection(sectionId);
+      if (!staged) return false;
+      setRemovedCourses((prev) => prev.filter((item) => item.sectionId !== sectionId));
+      addNotification({
+        title: `${entry.courseCode}.${entry.sectionNumber} restored to draft plan`,
+        message: `${entry.courseTitle ?? entry.courseCode} was restored at ${new Date().toLocaleTimeString()}.`,
+        type: 'restored',
+        sectionId,
+        courseLabel: `${entry.courseCode}.${entry.sectionNumber}`
+      });
+      pushToast(`${entry.courseCode}.${entry.sectionNumber} restored to your draft plan.`, 'success');
+      return true;
+    },
+    [removedCourses, stageSection, addNotification, pushToast]
   );
 
   // Confirm schedule & generate official receipt against PostgreSQL backend
   const confirmSchedule = useCallback(async (): Promise<ScheduleReceipt | null> => {
     if (stagedSectionIds.length === 0) {
-      setAdvisingBanner({ type: 'error', message: 'Please stage at least one section before confirming.' });
+      reportAdvisory('error', 'Please stage at least one section before confirming.');
       return null;
     }
 
     if (clashes.length > 0) {
-      setAdvisingBanner({
-        type: 'error',
-        message: 'Resolve timetable clashes before confirming registration.'
-      });
+      reportAdvisory('error', 'Resolve timetable clashes before confirming registration.');
       return null;
     }
 
@@ -1139,9 +1388,14 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       setReceipt(authoritative);
       setDataSource('live');
       setApiNotice(null);
-      setAdvisingBanner({
-        type: 'success',
-        message: `Registration confirmed (${serverReceipt.transactionId}). Seats persisted to RDS PostgreSQL.`
+      reportAdvisory(
+        'success',
+        `Registration confirmed (${serverReceipt.transactionId}). Seats persisted to RDS PostgreSQL.`
+      );
+      addNotification({
+        title: 'Registration confirmed',
+        message: `${serverReceipt.totalCredits.toFixed(1)} Cr locked (${serverReceipt.transactionId}).`,
+        type: 'success'
       });
       openModal('receipt', authoritative);
 
@@ -1161,10 +1415,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         error instanceof ApiError
           ? error.message
           : 'Registration could not be saved to the backend API.';
-      setAdvisingBanner({ type: 'error', message });
+      reportAdvisory('error', message);
       return null;
     }
-  }, [stagedSectionIds, clashes.length, student, session?.token, stagedCache, stagedSections, openModal]);
+  }, [stagedSectionIds, clashes.length, student, session?.token, stagedCache, stagedSections, openModal, reportAdvisory, addNotification]);
 
   /**
    * Register an auto-advisor plan directly.
@@ -1181,10 +1435,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       );
 
       if (uniqueSections.length === 0) {
-        setAdvisingBanner({
-          type: 'error',
-          message: 'The generated plan contains no sections to register.'
-        });
+        reportAdvisory('error', 'The generated plan contains no sections to register.');
         return null;
       }
 
@@ -1245,11 +1496,16 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         const confirmedSummary = registeredSections
           .map((section) => `${section.courseCode} Sec ${section.sectionNumber}`)
           .join(', ');
-        setAdvisingBanner({
-          type: 'success',
-          message: `Registration confirmed (${serverReceipt.transactionId}): ${confirmedSummary}. ${serverReceipt.totalCredits.toFixed(
+        reportAdvisory(
+          'success',
+          `Registration confirmed (${serverReceipt.transactionId}): ${confirmedSummary}. ${serverReceipt.totalCredits.toFixed(
             1
           )} Cr locked and seat counts synced.`
+        );
+        addNotification({
+          title: 'Auto-Execute plan registered',
+          message: `${confirmedSummary} locked at ${serverReceipt.totalCredits.toFixed(1)} Cr (${serverReceipt.transactionId}).`,
+          type: 'success'
         });
         openModal('receipt', authoritative);
 
@@ -1287,7 +1543,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           error instanceof ApiError
             ? error.message
             : 'Registration could not be saved to the backend API.';
-        setAdvisingBanner({ type: 'error', message: `Auto-Execute failed: ${message}` });
+        reportAdvisory('error', `Auto-Execute failed: ${message}`);
         return null;
       }
     },
@@ -1301,7 +1557,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       bypassRules,
       metrics,
       escalations,
-      broadcastState
+      broadcastState,
+      reportAdvisory,
+      addNotification
     ]
   );
 
@@ -1309,14 +1567,20 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const approveException = useCallback((caseId: string) => {
     let targetCase = exceptions.find((e) => e.id === caseId);
     if (!targetCase) return;
+    if (targetCase.status === 'approved') {
+      pushToast(`${caseId} is already approved and enrolled.`, 'info');
+      return;
+    }
 
+    const actor = `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`;
+    const decidedAt = new Date().toLocaleTimeString();
     const updatedExceptions: ExceptionCase[] = exceptions.map((c) => {
       if (c.id === caseId) {
         return {
           ...c,
           status: 'approved' as const,
-          facultyDecisionBy: `${session?.name ?? 'Faculty'}`,
-          facultyDecisionAt: new Date().toLocaleTimeString()
+          facultyDecisionBy: actor,
+          facultyDecisionAt: decidedAt
         };
       }
       return c;
@@ -1336,39 +1600,49 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
+      timestamp: decidedAt,
+      actor,
       action: 'Exception Approved & Enrolled',
       details: `${caseId} for ${targetCase.studentName} (${targetCase.courseCode} Sec ${targetCase.sectionNumber}) approved under Standing Rule 4.2.`,
       badgeType: 'emerald'
     };
+    const nextLog = [logItem, ...auditLog];
 
     setExceptions(updatedExceptions);
     setSections(updatedSections);
-    setAuditLog((prev) => [logItem, ...prev]);
+    setAuditLog(nextLog);
+    addNotification({
+      title: 'Exception approved & enrolled',
+      message: `${caseId} — ${targetCase.courseCode} Sec ${targetCase.sectionNumber} for ${targetCase.studentName}.`,
+      type: 'success'
+    });
+    pushToast(`Approved & enrolled ${targetCase.courseCode} Sec ${targetCase.sectionNumber} for ${targetCase.studentName}.`, 'success');
 
     broadcastState({
       sections: updatedSections,
       stagedSectionIds,
       exceptions: updatedExceptions,
       bypassRules,
-      auditLog: [logItem, ...auditLog],
+      auditLog: nextLog,
       metrics,
       escalations,
       student,
       receipt
     });
-  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState]);
+  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState, addNotification, pushToast]);
 
   // Faculty: Reject exception
   const rejectException = useCallback((caseId: string) => {
+    const targetCase = exceptions.find((e) => e.id === caseId);
+    const actor = `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`;
+    const decidedAt = new Date().toLocaleTimeString();
     const updatedExceptions: ExceptionCase[] = exceptions.map((c) => {
       if (c.id === caseId) {
         return {
           ...c,
           status: 'rejected' as const,
-          facultyDecisionBy: `${session?.name ?? 'Faculty'}`,
-          facultyDecisionAt: new Date().toLocaleTimeString()
+          facultyDecisionBy: actor,
+          facultyDecisionAt: decidedAt
         };
       }
       return c;
@@ -1376,38 +1650,48 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
+      timestamp: decidedAt,
+      actor,
       action: 'Exception Rejected',
       details: `${caseId} declined due to curriculum track guidelines.`,
       badgeType: 'crimson'
     };
+    const nextLog = [logItem, ...auditLog];
 
     setExceptions(updatedExceptions);
-    setAuditLog((prev) => [logItem, ...prev]);
+    setAuditLog(nextLog);
+    addNotification({
+      title: 'Exception rejected',
+      message: `${caseId}${targetCase ? ` (${targetCase.courseCode} Sec ${targetCase.sectionNumber})` : ''} declined by ${actor}.`,
+      type: 'alert'
+    });
+    pushToast(`Rejected ${caseId}.`, 'warning');
 
     broadcastState({
       sections,
       stagedSectionIds,
       exceptions: updatedExceptions,
       bypassRules,
-      auditLog: [logItem, ...auditLog],
+      auditLog: nextLog,
       metrics,
       escalations,
       student,
       receipt
     });
-  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState]);
+  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState, addNotification, pushToast]);
 
-  // Faculty: Flag exception for in-person advising
+  // Faculty: Flag exception for in-person advising (Call for In-Person)
   const flagException = useCallback((caseId: string) => {
+    const targetCase = exceptions.find((e) => e.id === caseId);
+    const actor = `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`;
+    const decidedAt = new Date().toLocaleTimeString();
     const updatedExceptions: ExceptionCase[] = exceptions.map((c) => {
       if (c.id === caseId) {
         return {
           ...c,
           status: 'flagged' as const,
-          facultyDecisionBy: `${session?.name ?? 'Faculty'}`,
-          facultyDecisionAt: new Date().toLocaleTimeString()
+          facultyDecisionBy: actor,
+          facultyDecisionAt: decidedAt
         };
       }
       return c;
@@ -1415,28 +1699,35 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
     const logItem: AuditLogItem = {
       id: `log-${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString(),
-      actor: `${session?.name ?? 'Faculty'} (${session?.role ?? 'faculty'})`,
+      timestamp: decidedAt,
+      actor,
       action: 'Flagged for In-Person Advising',
       details: `${caseId} routed to Faculty Consultation Room SAC 502.`,
       badgeType: 'amber'
     };
+    const nextLog = [logItem, ...auditLog];
 
     setExceptions(updatedExceptions);
-    setAuditLog((prev) => [logItem, ...prev]);
+    setAuditLog(nextLog);
+    addNotification({
+      title: 'Called for in-person advising',
+      message: `${caseId}${targetCase ? ` (${targetCase.courseCode} Sec ${targetCase.sectionNumber})` : ''} routed to SAC 502.`,
+      type: 'alert'
+    });
+    pushToast(`Called ${caseId} for in-person advising.`, 'info');
 
     broadcastState({
       sections,
       stagedSectionIds,
       exceptions: updatedExceptions,
       bypassRules,
-      auditLog: [logItem, ...auditLog],
+      auditLog: nextLog,
       metrics,
       escalations,
       student,
       receipt
     });
-  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState]);
+  }, [exceptions, sections, stagedSectionIds, bypassRules, auditLog, metrics, escalations, student, receipt, session?.name, session?.role, broadcastState, addNotification, pushToast]);
 
   // Faculty: Expand Capacity (room-aware, persisted through the backend API)
   const expandCapacity = useCallback(
@@ -1517,9 +1808,19 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         receipt
       });
 
+      pushToast(
+        `Expanded ${targetSection.courseCode} Sec ${targetSection.sectionNumber} to ${resolvedCapacity} seats.`,
+        'success'
+      );
+      addNotification({
+        title: 'Section capacity expanded',
+        message: `${targetSection.courseCode} Sec ${targetSection.sectionNumber} capacity set to ${resolvedCapacity} (Room Max ${resolvedMaxRoom}).`,
+        type: 'success'
+      });
+
       return { ok: true };
     },
-    [sections, session?.token, stagedSectionIds, exceptions, bypassRules, auditLog, metrics, escalations, student, receipt, closeModal, broadcastState]
+    [sections, session?.token, stagedSectionIds, exceptions, bypassRules, auditLog, metrics, escalations, student, receipt, closeModal, broadcastState, pushToast, addNotification]
   );
 
   // Faculty: Toggle bypass rule
@@ -1766,6 +2067,15 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     clashes,
     advisingBanner,
     clearAdvisingBanner,
+    toasts,
+    pushToast,
+    dismissToast,
+    notifications,
+    unreadNotificationCount: notifications.filter((item) => !item.read).length,
+    markNotificationsRead,
+    clearNotifications,
+    removedCourses,
+    restoreSection,
     refreshAcademicRecord,
     academicSynced,
     dataSource,

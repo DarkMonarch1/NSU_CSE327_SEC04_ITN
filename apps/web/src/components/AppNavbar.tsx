@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
@@ -17,7 +17,12 @@ import {
   FileCheck2,
   Sliders,
   Flame,
-  Menu
+  Menu,
+  Bell,
+  X,
+  RotateCcw,
+  CheckCheck,
+  Trash2
 } from 'lucide-react';
 
 const ROLE_LINKS: Record<
@@ -43,8 +48,30 @@ export function AppNavbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { session, isLoggedIn, logout } = useAuth();
-  const { dataSource, sseConnected } = useSmartAdvisor();
+  const {
+    notifications,
+    unreadNotificationCount,
+    markNotificationsRead,
+    clearNotifications,
+    removedCourses,
+    restoreSection
+  } = useSmartAdvisor();
   const { toggleMobileSidebar } = useMobileNav();
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    markNotificationsRead();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notificationsOpen, markNotificationsRead]);
+
+  useEffect(() => {
+    if (!isLoggedIn) setNotificationsOpen(false);
+  }, [isLoggedIn]);
 
   const isAuthPage = pathname === '/' || pathname === '/login';
   if (isAuthPage && !isLoggedIn) {
@@ -121,20 +148,22 @@ export function AppNavbar() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          <div
-            className={`hidden md:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-mono ${
-              dataSource === 'live'
-                ? 'bg-emerald-950/60 border-emerald-700/70 text-emerald-300'
-                : 'bg-amber-950/50 border-amber-700/70 text-amber-300'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                sseConnected ? 'bg-emerald-400 animate-pulse' : dataSource === 'live' ? 'bg-emerald-400' : 'bg-amber-400'
-              }`}
-            />
-            <span>{sseConnected ? 'SSE LIVE' : dataSource === 'live' ? 'API LIVE' : 'OFFLINE'}</span>
-          </div>
+          {session && (
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              className="relative inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors cursor-pointer"
+              aria-label={`Open notifications${unreadNotificationCount > 0 ? ` (${unreadNotificationCount} unread)` : ''}`}
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center border border-nsu-navy">
+                  {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
+          )}
 
           <ThemeToggle tone="dark" />
 
@@ -163,6 +192,158 @@ export function AppNavbar() {
           )}
         </div>
       </div>
+
+      {/* Notification Bell Drawer: alerts + removed/un-staged course history */}
+      {notificationsOpen && (
+        <div className="fixed inset-0 z-[80]">
+          <div
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={() => setNotificationsOpen(false)}
+            aria-hidden="true"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notifications and removed courses"
+            className="absolute inset-y-0 right-0 w-80 max-w-[90vw] bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-nsu-teal" />
+                <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                  Notifications &amp; Alerts
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearNotifications}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label="Clear alerts"
+                    title="Clear alerts"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-pointer"
+                  aria-label="Close notifications"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+              {/* Removed / un-staged course history with 1-click restore */}
+              <section className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Removed / Un-staged Courses ({removedCourses.length})
+                  </span>
+                </div>
+                {removedCourses.length === 0 ? (
+                  <p className="px-1 text-[11px] text-slate-400">
+                    No removed courses yet. Un-staged sections appear here for one-click restore.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {removedCourses.map((entry) => {
+                      const label = `${entry.courseCode}.${entry.sectionNumber}`;
+                      return (
+                        <div
+                          key={entry.sectionId}
+                          className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 p-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                                {label}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {entry.courseTitle ?? entry.courseCode}
+                                {entry.timeSlot ? ` • ${entry.days ?? ''} ${entry.timeSlot}` : ''}
+                              </div>
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                Removed at {entry.removedAt}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => restoreSection(entry.sectionId)}
+                              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors cursor-pointer"
+                              aria-label={`Restore ${label}`}
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Restore
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Alert log */}
+              <section className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Alert &amp; Action Log ({notifications.length})
+                  </span>
+                  {notifications.some((item) => !item.read) && (
+                    <button
+                      type="button"
+                      onClick={markNotificationsRead}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-nsu-teal hover:underline cursor-pointer"
+                    >
+                      <CheckCheck className="w-3 h-3" />
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                {notifications.length === 0 ? (
+                  <p className="px-1 text-[11px] text-slate-400">
+                    No notifications right now.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {notifications.map((item) => {
+                      const tone =
+                        item.type === 'removed'
+                          ? 'border-amber-200 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10'
+                          : item.type === 'restored' || item.type === 'success'
+                          ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60';
+                      return (
+                        <div key={item.id} className={`rounded-xl border p-2.5 ${tone}`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100">
+                              {item.title}
+                            </span>
+                            {!item.read && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                            {item.message}
+                          </p>
+                          <div className="text-[10px] text-slate-400 mt-1 font-mono">
+                            {item.timestamp}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+          </aside>
+        </div>
+      )}
     </header>
   );
 }
