@@ -17,6 +17,17 @@ import {
   resolveProgram
 } from './domain/nsu-programs';
 
+/** Program fields attached to every authenticated session payload. */
+async function programInfoFor(services: AppServices, studentId: string) {
+  const program = resolveProgram(studentId);
+  return {
+    programCode: program.code,
+    programName: program.name,
+    department: program.department,
+    requiredCredits: program.requiredCredits
+  };
+}
+
 /**
  * HTTP delivery layer.
  *
@@ -110,7 +121,11 @@ export function buildRouter(services: AppServices): Router {
       const code = typeof req.body?.code === 'string' ? req.body.code : '';
       const rememberDevice = req.body?.rememberDevice === true;
       const result = await services.auth.verifyOtp(email, requestId, code, rememberDevice);
-      res.json(result);
+      const programInfo =
+        result.session.role === 'student'
+          ? await programInfoFor(services, result.session.studentId)
+          : {};
+      res.json({ session: { ...result.session, ...programInfo } });
     })
   );
 
@@ -123,7 +138,9 @@ export function buildRouter(services: AppServices): Router {
         res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
         return;
       }
-      res.json({ session });
+      const programInfo =
+        session.role === 'student' ? await programInfoFor(services, session.studentId) : {};
+      res.json({ session: { ...session, ...programInfo } });
     })
   );
   router.put(
@@ -141,7 +158,12 @@ export function buildRouter(services: AppServices): Router {
         typeof studentId === 'string' ? studentId : '',
         typeof name === 'string' ? name : ''
       );
-      res.json(result);
+      const programInfo = await programInfoFor(services, result.session.studentId);
+      res.json({
+        ...result,
+        session: { ...result.session, ...programInfo },
+        ...programInfo
+      });
     })
   );
 

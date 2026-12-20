@@ -450,6 +450,11 @@ export interface AuthSession {
   issuedAt: string;
   expiresAt: string;
   rememberDevice?: boolean;
+  /** Resolved NSU program fields (students only). */
+  programCode?: string;
+  programName?: string;
+  department?: string;
+  requiredCredits?: number;
 }
 
 export const auth = {

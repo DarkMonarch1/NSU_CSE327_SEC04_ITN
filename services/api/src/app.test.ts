@@ -56,6 +56,17 @@ describe('OTP authentication API', () => {
       .set('Authorization', `Bearer ${verify.body.session.token}`);
     expect(me.status).toBe(200);
     expect(me.body.session.email).toBe('2412159042@northsouth.edu');
+    expect(me.body.session.programCode).toBe('CSE');
+    expect(me.body.session.programName).toBe('BS in Computer Science & Engineering (CSE)');
+
+    const seededMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer student-ratul-session');
+    expect(seededMe.status).toBe(200);
+    expect(seededMe.body.session.programCode).toBe('CSE');
+    expect(seededMe.body.session.programName).toBe(
+      'BS in Computer Science & Engineering (CSE)'
+    );
 
     const unauthorized = await request(app).get('/api/auth/me');
     expect(unauthorized.status).toBe(401);
@@ -106,6 +117,8 @@ describe('PUT /api/auth/profile', () => {
 
     expect(profile.status).toBe(200);
     expect(profile.body.session.studentId).toBe('2412000001');
+    expect(profile.body.session.programCode).toBe('GEN');
+    expect(profile.body.session.programName).toBe('General Undergraduate');
     expect(profile.body.profile).toEqual({
       studentId: '2412000001',
       name: 'New Student',
