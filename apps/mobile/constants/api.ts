@@ -30,6 +30,9 @@ export const ENDPOINTS = {
   admin: {
     health: '/api/admin/health',
   },
+  assistant: {
+    ask: '/api/assistant/ask',
+  },
 } as const;
 
 export const QUICK_SIGN_IN_TOKENS = {

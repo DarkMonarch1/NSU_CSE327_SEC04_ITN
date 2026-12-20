@@ -31,6 +31,7 @@ import type {
   FacultySectionsResponse,
   AdminHealth,
   CatalogInfo,
+  AssistantResponse,
 } from '@/types/api';
 
 const TOKEN_KEY = 'smartadvisor_auth_token';
@@ -364,6 +365,16 @@ export const facultyApi = {
 export const adminApi = {
   async getHealth(): Promise<AdminHealth> {
     return request<AdminHealth>(ENDPOINTS.admin.health);
+  },
+};
+
+// SmartAdvisor AI Assistant API
+export const assistantApi = {
+  async ask(message: string): Promise<AssistantResponse> {
+    return request<AssistantResponse>(ENDPOINTS.assistant.ask, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
   },
 };
 

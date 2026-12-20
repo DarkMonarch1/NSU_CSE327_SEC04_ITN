@@ -10,6 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { LoadingSpinner, Spacing } from '@/components/UI';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { AssistantModal } from '@/components/AssistantModal';
 import {
   BookOpen,
   CalendarDays,
@@ -19,6 +20,7 @@ import {
   LogOut,
   Menu,
   X,
+  Sparkles,
 } from 'lucide-react-native';
 
 type TabName = 'catalog' | 'schedule' | 'transcript' | 'faculty' | 'admin';
@@ -103,9 +105,19 @@ function SignOutButton() {
   );
 }
 
-function HeaderActions() {
+function HeaderActions({ onOpenAssistant }: { onOpenAssistant: () => void }) {
   return (
     <View style={styles.headerActions}>
+      <TouchableOpacity
+        onPress={onOpenAssistant}
+        style={styles.aiButton}
+        activeOpacity={0.75}
+        accessibilityLabel="Open SmartAdvisor AI Guide"
+        accessibilityRole="button"
+      >
+        <Sparkles size={14} color="#FFFFFF" />
+        <Text style={styles.aiButtonText}>AI</Text>
+      </TouchableOpacity>
       <ThemeToggle tone="dark" size={32} />
       <SignOutButton />
     </View>
@@ -131,6 +143,7 @@ export default function TabsLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const role = session?.role ?? 'student';
 
   if (!isReady) {
@@ -161,7 +174,7 @@ export default function TabsLayout() {
           headerTintColor: '#F8FAFC',
           headerTitleStyle: { fontFamily: 'PlusJakartaSans_700Bold', fontWeight: '700' },
           headerLeft: () => <HeaderMenuButton onPress={() => setDrawerOpen(true)} />,
-          headerRight: () => <HeaderActions />,
+          headerRight: () => <HeaderActions onOpenAssistant={() => setAssistantOpen(true)} />,
           tabBarActiveTintColor: colors.nsuTeal,
           tabBarInactiveTintColor: colors.textMuted,
           tabBarLabelStyle: {
@@ -295,6 +308,28 @@ export default function TabsLayout() {
             })}
 
             <TouchableOpacity
+              style={[
+                styles.drawerItem,
+                { borderColor: colors.border },
+              ]}
+              onPress={() => {
+                setDrawerOpen(false);
+                setAssistantOpen(true);
+              }}
+              accessibilityLabel="Open SmartAdvisor AI Guide"
+            >
+              <Sparkles size={20} color={colors.nsuTeal} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.drawerItemLabel, { color: colors.textPrimary }]}>
+                  AI Guide
+                </Text>
+                <Text style={[styles.drawerItemSubtitle, { color: colors.textMuted }]}>
+                  Ask about courses, credits & seats
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               style={[styles.drawerSignOut, { borderColor: colors.error + '55' }]}
               onPress={() => {
                 setDrawerOpen(false);
@@ -317,6 +352,11 @@ export default function TabsLayout() {
           </View>
         </View>
       )}
+
+      <AssistantModal
+        visible={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+      />
     </View>
   );
 }
@@ -332,6 +372,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     marginRight: Spacing.md,
+  },
+  aiButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  aiButtonText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
   },
   menuButton: {
     marginLeft: Spacing.md,

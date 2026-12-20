@@ -267,3 +267,8 @@ export interface AdminHealth {
   catalogInfo: CatalogInfo;
   services: string[];
 }
+
+export interface AssistantResponse {
+  answer: string;
+  source: 'groq' | 'fallback' | 'guardrail';
+}
