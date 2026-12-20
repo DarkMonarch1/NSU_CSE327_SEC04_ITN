@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
-import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   Users,
   FileCheck2,
@@ -108,9 +107,8 @@ export function FacultyHeader() {
             </div>
           </div>
 
-          {/* Right Faculty Profile + Theme Toggle */}
+          {/* Right Faculty Profile */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <ThemeToggle tone="light" />
             <div className="text-right hidden sm:block">
               <div className="font-bold text-xs text-slate-900 dark:text-slate-100">{facultyName}</div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">{facultyTitle}</div>
