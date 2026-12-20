@@ -9,6 +9,7 @@ import { findClashes, ScheduledSection, TimePolicy } from './schedule';
 import { isPassingGrade } from './advising';
 import { totalCredits } from './advising';
 import {
+  applyPrerequisiteChains,
   isCourseInProgramCurriculum,
   resolveNsuCredits,
   resolveProgram,
@@ -24,7 +25,7 @@ export interface AutoAdvisorPreferences {
   preferredDays: 'Any' | 'ST' | 'MW' | 'RA';
   /** Optional comma-separated faculty initials (e.g. 'ITN, AWKM') */
   preferredFacultyInitials: string[];
-  /** Target credit cap (e.g. 12–15) */
+  /** Target credit cap (e.g. 9, 12, 15 or 18) */
   targetCredits: number;
   /** Weight for prerequisite/milestone unlock (0–100) */
   weightPrereq: number;
@@ -53,6 +54,65 @@ export interface GeneratedPlan {
   preferenceScore: number; // 0–100, higher = better matches user preferences
   coursesUnlocked: string[]; // downstream courses now eligible
   clashes: { courseCodeA: string; courseCodeB: string; day: string; message: string }[];
+}
+
+/** Highest credit load an auto-generated plan may target (NSU hard ceiling is 18). */
+const MAX_TARGET_CREDITS = 18;
+
+/**
+ * Senior standing floor for 400-level courses (capstone/research included).
+ * Freshmen and sophomores never receive 4xx recommendations.
+ */
+const SENIOR_STANDING_MIN_CREDITS = 90;
+
+function normalizeCode(code: string): string {
+  return String(code ?? '').trim().toUpperCase();
+}
+
+/** Course number band, e.g. `CSE 433` -> 433; null when the code is unparsable. */
+function courseLevel(code: string): number | null {
+  const match = normalizeCode(code).match(/(\d{3,4})[A-Z]?$/);
+  return match ? Number(match[1]) : null;
+}
+
+/** True when the course is a lab section (course code ends with `L`). */
+function isLabCode(code: string): boolean {
+  return normalizeCode(code).endsWith('L');
+}
+
+/** `CSE 115L` -> `CSE 115`; null for non-lab codes. */
+function theoryCodeForLab(code: string): string | null {
+  const upper = normalizeCode(code);
+  if (!upper.endsWith('L')) return null;
+  return upper.slice(0, -1).trim();
+}
+
+/** Merge registry prerequisite chains once for the whole catalog. */
+function buildPrerequisiteMap(courses: readonly Course[]): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const course of applyPrerequisiteChains(courses)) {
+    map.set(
+      normalizeCode(course.code),
+      course.prerequisiteCodes.map(normalizeCode).filter(Boolean)
+    );
+  }
+  return map;
+}
+
+/**
+ * Effective prerequisites for a course code.
+ *
+ * A lab inherits its theory course's prerequisites (so a freshman with zero
+ * credits can never be offered CSE 215L / CSE 225L just because the lab row
+ * carries no prerequisites of its own).
+ */
+function effectivePrerequisites(code: string, prereqMap: Map<string, string[]>): string[] {
+  const upper = normalizeCode(code);
+  const own = prereqMap.get(upper) ?? [];
+  const theory = theoryCodeForLab(upper);
+  if (!theory) return own;
+  const theoryPrereqs = prereqMap.get(theory) ?? [];
+  return Array.from(new Set([...own, ...theoryPrereqs]));
 }
 
 /** Convert a Section to ScheduledSection for clash detection. */
@@ -86,18 +146,14 @@ function matchesDays(section: Section, days: AutoAdvisorPreferences['preferredDa
   };
   const expected = dayMap[days];
   if (!expected) return true;
-  return section.meetings.some((m) =>
-    m.days.some((d) => expected.includes(d))
-  );
+  return section.meetings.some((m) => m.days.some((d) => expected.includes(d)));
 }
 
 /** Check if a section's faculty matches the user's preferred initials. */
 function matchesFaculty(section: Section, initials: string[]): boolean {
   if (initials.length === 0) return true;
   const initialsUpper = initials.map((i) => i.trim().toUpperCase());
-  return initialsUpper.some((init) =>
-    section.instructor.toUpperCase().includes(init)
-  );
+  return initialsUpper.some((init) => section.instructor.toUpperCase().includes(init));
 }
 
 /** Score how well a section matches user preferences (0–100). */
@@ -133,7 +189,6 @@ function computeIdleGapMinutes(sections: Section[]): number {
     for (const meeting of section.meetings) {
       for (const day of meeting.days) {
         if (!byDay[day]) byDay[day] = [];
-        // Associate section with this day (dedupe by id)
         if (!byDay[day].some((s) => s.id === section.id)) {
           byDay[day].push(section);
         }
@@ -185,11 +240,11 @@ function computeUnlockedCourses(
   const unlocked = new Set<string>();
 
   for (const course of allCourses) {
-    const normalizedCode = course.code.trim().toUpperCase();
+    const normalizedCode = normalizeCode(course.code);
     if (completedAfterPlan.has(normalizedCode)) continue;
     if (!course.prerequisiteCodes || course.prerequisiteCodes.length === 0) continue;
 
-    const prereqs = course.prerequisiteCodes.map((p) => p.trim().toUpperCase()).filter(Boolean);
+    const prereqs = course.prerequisiteCodes.map(normalizeCode).filter(Boolean);
     if (prereqs.length === 0) continue;
 
     const touchesPlan = prereqs.some((p) => plannedCodes.has(p));
@@ -202,6 +257,81 @@ function computeUnlockedCourses(
   }
 
   return Array.from(unlocked).sort();
+}
+
+/**
+ * Weighted candidate score (0–100) combining the three preference sliders.
+ *
+ * Moving any slider genuinely changes the ordering: prerequisite weight drives
+ * courses that unlock the deepest chains, gap weight rewards back-to-back
+ * days, and preference weight rewards time/day/faculty matches.
+ */
+function candidateScore(
+  candidate: { section: Section; course: Course },
+  placed: { section: Section; course: Course }[],
+  prefs: AutoAdvisorPreferences,
+  unlockCount: number
+): number {
+  const prefScore = preferenceScoreForSection(candidate.section, prefs);
+  const unlockScore = Math.min(100, unlockCount * 20);
+
+  const currentIdle = computeIdleGapMinutes(placed.map((p) => p.section));
+  const trialIdle = computeIdleGapMinutes([...placed.map((p) => p.section), candidate.section]);
+  const addedGap = Math.max(0, trialIdle - currentIdle);
+  // A 120-minute idle gap scores zero; no gap scores 100.
+  const gapScore = Math.max(0, 100 - (addedGap / 120) * 100);
+
+  const wp = Math.max(0, prefs.weightPrereq);
+  const wg = Math.max(0, prefs.weightGaps);
+  const wf = Math.max(0, prefs.weightPreference);
+  const total = wp + wg + wf || 1;
+
+  return (wp * unlockScore + wg * gapScore + wf * prefScore) / total;
+}
+
+/** A theory course bundled with its matching-number lab (same section number). */
+interface CandidateBundle {
+  theory: { section: Section; course: Course };
+  lab?: { section: Section; course: Course };
+}
+
+function bundleCredits(bundle: CandidateBundle): number {
+  return (
+    bundle.theory.course.credits + (bundle.lab ? bundle.lab.course.credits : 0)
+  );
+}
+
+function bundleSections(bundle: CandidateBundle): Section[] {
+  return bundle.lab ? [bundle.theory.section, bundle.lab.section] : [bundle.theory.section];
+}
+
+/**
+ * Build a placement bundle for a theory course, pairing it with the lab that
+ * carries the same section number. Labs are never recommended standalone
+ * unless their theory was already completed (retake scenario).
+ */
+function buildBundle(
+  theory: { section: Section; course: Course },
+  labCandidates: { section: Section; course: Course }[] | undefined
+): CandidateBundle {
+  if (!labCandidates || labCandidates.length === 0) return { theory };
+  const matching = labCandidates.find((lab) => lab.section.sectionNo === theory.section.sectionNo);
+  return matching ? { theory, lab: matching } : { theory };
+}
+
+/**
+ * True when a lab row should be skipped because its theory course is offered
+ * this term — the theory loop will place the pair together with a matching
+ * section number. A lab is only placed standalone when its theory is not in
+ * the eligible pool (already completed / not offered).
+ */
+function shouldSkipStandaloneLab(
+  courseCode: string,
+  eligibleByCode: Map<string, { section: Section; course: Course }[]>
+): boolean {
+  if (!isLabCode(courseCode)) return false;
+  const theory = theoryCodeForLab(courseCode);
+  return theory !== null && eligibleByCode.has(theory);
 }
 
 /**
@@ -220,62 +350,86 @@ function milestoneFirst(
   const passed = new Set(
     record.completedCourses
       .filter((c) => isPassingGrade(c.grade))
-      .map((c) => c.code.trim().toUpperCase())
+      .map((c) => normalizeCode(c.code))
   );
 
-  // Course codes belonging to the student's detected program are treated as
-  // core/required and always considered before electives from other departments.
   const isCore = (course: Course): boolean => {
-    const code = course.code.trim().toUpperCase();
-    return priorityPrefixes.some((prefix) => code.startsWith(prefix.trim().toUpperCase()));
+    const code = normalizeCode(course.code);
+    return priorityPrefixes.some((prefix) => code.startsWith(normalizeCode(prefix)));
   };
 
-  // Compute how many downstream courses each eligible course directly unlocks
-  const unlockCount = new Map<string, number>();
-  for (const { course } of eligible) {
-    const codeUpper = course.code.trim().toUpperCase();
-    if (unlockCount.has(codeUpper)) continue;
-    const unlocked = computeUnlockedCourses(passed, new Set([codeUpper]), allCourses);
-    unlockCount.set(codeUpper, unlocked.length);
+  const eligibleByCode = new Map<string, { section: Section; course: Course }[]>();
+  for (const entry of eligible) {
+    const key = normalizeCode(entry.course.code);
+    const list = eligibleByCode.get(key) ?? [];
+    list.push(entry);
+    eligibleByCode.set(key, list);
   }
 
-  // Sort by: program core (desc), unlock count (desc), then preference score (desc)
-  const sorted = [...eligible].sort((a, b) => {
-    const aCore = isCore(a.course) ? 1 : 0;
-    const bCore = isCore(b.course) ? 1 : 0;
-    if (aCore !== bCore) return bCore - aCore;
-
-    const aUnlocks = unlockCount.get(a.course.code.trim().toUpperCase()) ?? 0;
-    const bUnlocks = unlockCount.get(b.course.code.trim().toUpperCase()) ?? 0;
-    if (bUnlocks !== aUnlocks) return bUnlocks - aUnlocks;
-    return (
-      preferenceScoreForSection(b.section, prefs) -
-      preferenceScoreForSection(a.section, prefs)
+  const unlockCount = new Map<string, number>();
+  for (const { course } of eligible) {
+    const codeUpper = normalizeCode(course.code);
+    if (unlockCount.has(codeUpper)) continue;
+    unlockCount.set(
+      codeUpper,
+      computeUnlockedCourses(passed, new Set([codeUpper]), allCourses).length
     );
-  });
+  }
 
   const placed: { section: Section; course: Course }[] = [];
   const placedIds = new Set<string>();
   const selectedCourseCodes = new Set<string>();
-  const targetCredits = Math.min(prefs.targetCredits, 15);
+  const targetCredits = Math.min(prefs.targetCredits, MAX_TARGET_CREDITS);
 
-  for (const candidate of sorted) {
-    const courseUpper = candidate.course.code.trim().toUpperCase();
-    if (passed.has(courseUpper)) continue;
-    if (selectedCourseCodes.has(courseUpper)) continue;
-    if (placedIds.has(candidate.section.id)) continue;
-    if (totalCredits(placed.map(p => ({ section: p.section, credits: p.course.credits }))) + candidate.course.credits > targetCredits) continue;
-
-    const trial = [...placed, candidate];
-    const clashes = findClashes(
-      trial.map((p) => toScheduled(p.section)),
-      { minTransitionMinutes: 0 }
+  // Greedy: core courses dominate, then the weighted candidate score decides.
+  while (true) {
+    const currentCredits = totalCredits(
+      placed.map((p) => ({ section: p.section, credits: p.course.credits }))
     );
-    if (clashes.length > 0) continue;
 
-    placed.push(candidate);
-    placedIds.add(candidate.section.id);
-    selectedCourseCodes.add(courseUpper);
+    let best: { bundle: CandidateBundle; key: number } | null = null;
+
+    for (const entry of eligible) {
+      const courseUpper = normalizeCode(entry.course.code);
+      if (selectedCourseCodes.has(courseUpper)) continue;
+      if (shouldSkipStandaloneLab(courseUpper, eligibleByCode)) continue;
+      if (placedIds.has(entry.section.id)) continue;
+
+      const labCode = eligibleByCode.has(`${courseUpper}L`) ? `${courseUpper}L` : null;
+      const bundle = buildBundle(entry, labCode ? eligibleByCode.get(labCode) : undefined);
+      if (bundle.lab && placedIds.has(bundle.lab.section.id)) continue;
+      if (currentCredits + bundleCredits(bundle) > targetCredits) continue;
+
+      const trial = [...placed, bundle.theory, ...(bundle.lab ? [bundle.lab] : [])];
+      const clashes = findClashes(
+        trial.map((p) => toScheduled(p.section)),
+        { minTransitionMinutes: 0 }
+      );
+      if (clashes.length > 0) continue;
+
+      const score = candidateScore(
+        bundle.theory,
+        placed,
+        prefs,
+        unlockCount.get(courseUpper) ?? 0
+      );
+      const coreBonus = isCore(bundle.theory.course) ? 1000 : 0;
+      const key = coreBonus + score;
+
+      if (!best || key > best.key) {
+        best = { bundle, key };
+      }
+    }
+
+    if (!best) break;
+    placed.push(best.bundle.theory);
+    placedIds.add(best.bundle.theory.section.id);
+    selectedCourseCodes.add(normalizeCode(best.bundle.theory.course.code));
+    if (best.bundle.lab) {
+      placed.push(best.bundle.lab);
+      placedIds.add(best.bundle.lab.section.id);
+      selectedCourseCodes.add(normalizeCode(best.bundle.lab.course.code));
+    }
   }
 
   const sections = placed.map((p) => p.section);
@@ -306,8 +460,7 @@ function milestoneFirst(
  * Algorithm 2 — Minimize Campus Gaps.
  *
  * Optimizes for the tightest back-to-back daily timetable with minimum idle
- * waiting minutes between classes on campus while respecting preferences
- * and zero clashes.
+ * waiting minutes between classes while respecting preferences and zero clashes.
  */
 function minimizeGaps(
   eligible: { section: Section; course: Course }[],
@@ -318,58 +471,78 @@ function minimizeGaps(
   const passed = new Set(
     record.completedCourses
       .filter((c) => isPassingGrade(c.grade))
-      .map((c) => c.code.trim().toUpperCase())
+      .map((c) => normalizeCode(c.code))
   );
 
-  // Sort by: preference score (desc), then credits (desc) to prefer full 3-cr core courses first
-  const sorted = [...eligible].sort((a, b) => {
-    const aScore = preferenceScoreForSection(a.section, prefs);
-    const bScore = preferenceScoreForSection(b.section, prefs);
-    if (bScore !== aScore) return bScore - aScore;
-    return b.course.credits - a.course.credits;
-  });
+  const eligibleByCode = new Map<string, { section: Section; course: Course }[]>();
+  for (const entry of eligible) {
+    const key = normalizeCode(entry.course.code);
+    const list = eligibleByCode.get(key) ?? [];
+    list.push(entry);
+    eligibleByCode.set(key, list);
+  }
+
+  const unlockCount = new Map<string, number>();
+  for (const { course } of eligible) {
+    const codeUpper = normalizeCode(course.code);
+    if (unlockCount.has(codeUpper)) continue;
+    unlockCount.set(
+      codeUpper,
+      computeUnlockedCourses(passed, new Set([codeUpper]), allCourses).length
+    );
+  }
 
   const placed: { section: Section; course: Course }[] = [];
+  const placedIds = new Set<string>();
   const selectedCourseCodes = new Set<string>();
-  const targetCredits = Math.min(prefs.targetCredits, 15);
+  const targetCredits = Math.min(prefs.targetCredits, MAX_TARGET_CREDITS);
 
-  // Greedy: repeatedly pick the non-clashing candidate (unique courseCode) that adds minimal idle gap
+  // Greedy: repeatedly pick the highest weighted-score bundle that fits.
   while (true) {
     const currentCredits = totalCredits(
       placed.map((p) => ({ section: p.section, credits: p.course.credits }))
     );
-    const currentIdle = computeIdleGapMinutes(placed.map((p) => p.section));
 
-    let bestCandidate: { section: Section; course: Course } | null = null;
-    let bestScore = -Infinity;
+    let best: { bundle: CandidateBundle; score: number } | null = null;
 
-    for (const candidate of sorted) {
-      const courseUpper = candidate.course.code.trim().toUpperCase();
-      if (passed.has(courseUpper)) continue;
+    for (const entry of eligible) {
+      const courseUpper = normalizeCode(entry.course.code);
       if (selectedCourseCodes.has(courseUpper)) continue;
-      if (currentCredits + candidate.course.credits > targetCredits) continue;
+      if (shouldSkipStandaloneLab(courseUpper, eligibleByCode)) continue;
+      if (placedIds.has(entry.section.id)) continue;
 
-      const trial = [...placed, candidate];
+      const labCode = eligibleByCode.has(`${courseUpper}L`) ? `${courseUpper}L` : null;
+      const bundle = buildBundle(entry, labCode ? eligibleByCode.get(labCode) : undefined);
+      if (bundle.lab && placedIds.has(bundle.lab.section.id)) continue;
+      if (currentCredits + bundleCredits(bundle) > targetCredits) continue;
+
+      const trial = [...placed, bundle.theory, ...(bundle.lab ? [bundle.lab] : [])];
       const clashes = findClashes(
         trial.map((p) => toScheduled(p.section)),
         { minTransitionMinutes: 0 }
       );
       if (clashes.length > 0) continue;
 
-      const trialIdle = computeIdleGapMinutes(trial.map((p) => p.section));
-      const gapPenalty = trialIdle - currentIdle;
-      const pref = preferenceScoreForSection(candidate.section, prefs);
-      // Lower gap increase and higher preference win
-      const score = pref * 2 - gapPenalty;
-      if (score > bestScore) {
-        bestScore = score;
-        bestCandidate = candidate;
+      const score = candidateScore(
+        bundle.theory,
+        placed,
+        prefs,
+        unlockCount.get(courseUpper) ?? 0
+      );
+      if (!best || score > best.score) {
+        best = { bundle, score };
       }
     }
 
-    if (!bestCandidate) break;
-    placed.push(bestCandidate);
-    selectedCourseCodes.add(bestCandidate.course.code.trim().toUpperCase());
+    if (!best) break;
+    placed.push(best.bundle.theory);
+    placedIds.add(best.bundle.theory.section.id);
+    selectedCourseCodes.add(normalizeCode(best.bundle.theory.course.code));
+    if (best.bundle.lab) {
+      placed.push(best.bundle.lab);
+      placedIds.add(best.bundle.lab.section.id);
+      selectedCourseCodes.add(normalizeCode(best.bundle.lab.course.code));
+    }
   }
 
   const sections = placed.map((p) => p.section);
@@ -399,10 +572,11 @@ function minimizeGaps(
 /**
  * Run both auto-advisor algorithms and return side-by-side plans.
  *
- * Both algorithms are strictly scoped to the student's NSU program curriculum
- * plus the university GED pool (graduate 500+ courses are never recommended),
- * and every course carries its resolved NSU credit value (labs 1.0 Cr,
- * 498R 1.0 Cr, 499A/499B 1.5 Cr).
+ * Guarantees:
+ *  - Completed courses are never suggested again.
+ *  - Prerequisite chains must be satisfied by completed courses.
+ *  - 400-level courses require senior standing (>= 90 earned credits).
+ *  - Theory + lab pairs are recommended with matching section numbers.
  */
 export function generateSchedules(
   eligible: { section: Section; course: Course }[],
@@ -413,6 +587,14 @@ export function generateSchedules(
 ): GeneratedPlan[] {
   const resolvedProgram = program ?? resolveProgram(record.studentId);
 
+  // Every completed course is excluded, regardless of grade, so a student is
+  // never recommended a course already on their transcript.
+  const completedCodes = new Set(
+    record.completedCourses.map((c) => normalizeCode(c.code))
+  );
+
+  const prereqMap = buildPrerequisiteMap(allCourses);
+
   const scopedCourses = allCourses
     .filter((course) => isCourseInProgramCurriculum(course.code, resolvedProgram))
     .map((course) => ({
@@ -420,8 +602,31 @@ export function generateSchedules(
       credits: resolveNsuCredits(course.code, course.credits)
     }));
 
+  const isEligibleCourse = (course: Course): boolean => {
+    const code = normalizeCode(course.code);
+    if (completedCodes.has(code)) return false;
+
+    // Prerequisite DAG must be fully satisfied by completed courses.
+    const prereqs = effectivePrerequisites(code, prereqMap);
+    if (!prereqs.every((p) => completedCodes.has(p))) return false;
+
+    // Senior standing gate for 400-level capstone/research courses.
+    const level = courseLevel(code);
+    if (
+      level !== null &&
+      level >= 400 &&
+      level < 500 &&
+      record.creditsCompleted < SENIOR_STANDING_MIN_CREDITS
+    ) {
+      return false;
+    }
+
+    return true;
+  };
+
   const scopedEligible = eligible
     .filter(({ course }) => isCourseInProgramCurriculum(course.code, resolvedProgram))
+    .filter(({ course }) => isEligibleCourse(course))
     .map(({ section, course }) => ({
       section,
       course: {

@@ -34,6 +34,13 @@ const record: AcademicRecord = {
   cgpa: 0
 };
 
+/** Senior standing record used by capstone/research credit tests. */
+const seniorRecord: AcademicRecord = {
+  ...record,
+  creditsCompleted: 100,
+  cgpa: 3.5
+};
+
 describe('milestone-first program priority', () => {
   const coreCourse = course({ code: 'CSE 327' });
   const coreSection = section({ id: 'CSE327-05', courseCode: 'CSE 327' });
@@ -184,7 +191,7 @@ describe('NSU credit resolution in plans', () => {
   const prefs = { ...DEFAULT_PREFERENCES, targetCredits: 15 };
 
   it('shows true labs/research/thesis credits on every course and total', () => {
-    const plans = generateSchedules(eligible, record, allCourses, prefs, cseProgram);
+    const plans = generateSchedules(eligible, seniorRecord, allCourses, prefs, cseProgram);
 
     for (const plan of plans) {
       expect(plan.totalCredits, plan.algorithm).toBe(5);
@@ -244,5 +251,167 @@ describe('RA preferred days', () => {
 
   it('does not match other days for RA', () => {
     expect(scoreFor(['Mon'])).toBe(0);
+  });
+});
+
+describe('completed course and standing gates', () => {
+  it('never suggests a course already present on the transcript', () => {
+    const completed: AcademicRecord = {
+      ...record,
+      completedCourses: [{ code: 'CSE 327', grade: 'A' }],
+      creditsCompleted: 3
+    };
+    const plans = generateSchedules(
+      [{ section: section({ id: 'CSE327-01', courseCode: 'CSE 327' }), course: course() }],
+      completed,
+      [course()],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+
+    for (const plan of plans) {
+      expect(plan.sections, plan.algorithm).toHaveLength(0);
+    }
+  });
+
+  it('excludes labs whose theory prerequisite chain is unmet for a freshman', () => {
+    const theory = course({ code: 'CSE 225', title: 'Data Structures', prerequisiteCodes: ['CSE 215'] });
+    const theoryPrereq = course({ code: 'CSE 215', title: 'Computer Organization', prerequisiteCodes: ['CSE 115'] });
+    const lab = course({ code: 'CSE 225L', title: 'Data Structures Lab', credits: 1 });
+    const labSection = section({
+      id: 'CSE225L-01',
+      courseCode: 'CSE 225L',
+      meetings: [{ days: ['Mon'], startMinutes: 480, endMinutes: 570, room: 'LIB 602' }]
+    });
+
+    const plans = generateSchedules(
+      [{ section: labSection, course: lab }],
+      record,
+      [theory, theoryPrereq, lab],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+    for (const plan of plans) {
+      expect(plan.sections, plan.algorithm).toHaveLength(0);
+    }
+  });
+
+  it('blocks 400-level capstone/research until 90 earned credits', () => {
+    const research = course({ code: 'CSE 498R', title: 'Special Research', credits: 1 });
+    const researchSection = section({
+      id: 'CSE498R-01',
+      courseCode: 'CSE 498R',
+      meetings: [{ days: ['Tue'], startMinutes: 480, endMinutes: 570, room: 'LIB 602' }]
+    });
+
+    const freshman = generateSchedules(
+      [{ section: researchSection, course: research }],
+      record,
+      [research],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+    for (const plan of freshman) {
+      expect(plan.sections, plan.algorithm).toHaveLength(0);
+    }
+
+    const senior = generateSchedules(
+      [{ section: researchSection, course: research }],
+      seniorRecord,
+      [research],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+    for (const plan of senior) {
+      expect(plan.sections.map((s) => s.courseCode), plan.algorithm).toEqual(['CSE 498R']);
+    }
+  });
+
+  it('pairs a theory course with the lab that shares its section number', () => {
+    const theory = course({ code: 'CSE 115', title: 'Programming Language I' });
+    const lab = course({ code: 'CSE 115L', title: 'Programming Language I Lab', credits: 1 });
+    const theorySection = section({
+      id: 'CSE115-01',
+      courseCode: 'CSE 115',
+      sectionNo: '01',
+      meetings: [{ days: ['Sun'], startMinutes: 480, endMinutes: 570, room: 'SAC 502' }]
+    });
+    const labSection = section({
+      id: 'CSE115L-02',
+      courseCode: 'CSE 115L',
+      sectionNo: '02',
+      meetings: [{ days: ['Tue'], startMinutes: 480, endMinutes: 570, room: 'LIB 602' }]
+    });
+
+    const plans = generateSchedules(
+      [
+        { section: theorySection, course: theory },
+        { section: labSection, course: lab }
+      ],
+      record,
+      [theory, lab],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+    for (const plan of plans) {
+      const numbers = plan.sections
+        .filter((s) => s.courseCode.startsWith('CSE 115'))
+        .map((s) => s.sectionNo);
+      // No lab with section 01 exists, so the theory stands alone — but the
+      // mismatched lab (02) is never bundled with theory section 01.
+      expect(numbers, plan.algorithm).toEqual(['01']);
+    }
+  });
+});
+
+describe('weightage sliders', () => {
+  const gedA = course({ code: 'ENG 102', title: 'English Composition', department: 'English & Mod. Lang' });
+  const gedASection = section({
+    id: 'ENG102-01',
+    courseCode: 'ENG 102',
+    meetings: [{ days: ['Sun', 'Tue'], startMinutes: 480, endMinutes: 570, room: 'NAC 408' }]
+  });
+  const gedB = course({ code: 'HIS 101', title: 'History of Civilization', department: 'English & Mod. Lang' });
+  const gedBSection = section({
+    id: 'HIS101-01',
+    courseCode: 'HIS 101',
+    meetings: [{ days: ['Mon', 'Wed'], startMinutes: 480, endMinutes: 570, room: 'NAC 410' }]
+  });
+  const downstream = ['HIS 102', 'HIS 103', 'HIS 104'].map((code) =>
+    course({ code, department: 'English & Mod. Lang', prerequisiteCodes: ['ENG 102'] })
+  );
+  const eligible = [
+    { section: gedASection, course: gedA },
+    { section: gedBSection, course: gedB }
+  ];
+  const allCourses = [gedA, gedB, ...downstream];
+
+  const firstCourseFor = (prefs: typeof DEFAULT_PREFERENCES) => {
+    const plans = generateSchedules(eligible, record, allCourses, prefs, cseProgram);
+    return plans.find((p) => p.algorithm === 'milestone-first')!.sections[0]?.courseCode;
+  };
+
+  it('prioritizes unlock depth when the prerequisite weight dominates', () => {
+    const code = firstCourseFor({
+      ...DEFAULT_PREFERENCES,
+      targetCredits: 3,
+      preferredDays: 'MW',
+      weightPrereq: 100,
+      weightGaps: 0,
+      weightPreference: 0
+    });
+    expect(code).toBe('ENG 102');
+  });
+
+  it('prioritizes day preference when the preference weight dominates', () => {
+    const code = firstCourseFor({
+      ...DEFAULT_PREFERENCES,
+      targetCredits: 3,
+      preferredDays: 'MW',
+      weightPrereq: 0,
+      weightGaps: 0,
+      weightPreference: 100
+    });
+    expect(code).toBe('HIS 101');
   });
 });
