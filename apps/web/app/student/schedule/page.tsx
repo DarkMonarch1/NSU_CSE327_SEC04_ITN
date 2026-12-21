@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
 import { api, toCourseSection, resolveNsuCredits, formatTimeRange, EnrichedApiSection } from '@/lib/api';
@@ -114,6 +115,7 @@ async function fetchAllTermSections(): Promise<EnrichedApiSection[]> {
 }
 
 export default function StudentSchedulePage() {
+  const { session } = useAuth();
   const {
     student,
     stagedSections,
@@ -123,6 +125,15 @@ export default function StudentSchedulePage() {
     confirmSchedule,
     advisingBanner
   } = useSmartAdvisor();
+  const maxCredits = session?.maxCredits ?? student.maxCredits ?? 14;
+  const earnedCredits = student.creditsCompleted;
+  const capMessage = session?.customMaxCredits !== null && session?.customMaxCredits !== undefined
+    ? `At your ${maxCredits}-credit Admin-set cap...`
+    : earnedCredits >= 100
+    ? `At your ${maxCredits}-credit senior cap (100+ credits)...`
+    : student.cgpa >= 3.5 && earnedCredits < 100
+    ? `At your ${maxCredits}-credit merit cap (CGPA ≥ 3.50)...`
+    : `At your ${maxCredits}-credit semester cap...`;
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -215,6 +226,9 @@ export default function StudentSchedulePage() {
 
       <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
         <div className="max-w-7xl mx-auto space-y-6">
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs font-semibold text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+            {capMessage} your Auto-Advisor plan is limited to {maxCredits} credits per semester.
+          </div>
           {advisingBanner && (
             <div
               className={`rounded-xl px-4 py-3 border text-xs font-medium shadow-sm ${
@@ -255,7 +269,7 @@ export default function StudentSchedulePage() {
               <div className="text-right">
                 <div className="text-xs text-slate-500 font-medium">Selected Load</div>
                 <div className="text-sm font-bold text-indigo-700 tabular-nums font-mono">
-                  {totalCredits.toFixed(1)} / {(student.maxCredits ?? 14).toFixed(1)} Cr
+                  {totalCredits.toFixed(1)} / {maxCredits.toFixed(1)} Cr
                 </div>
               </div>
 

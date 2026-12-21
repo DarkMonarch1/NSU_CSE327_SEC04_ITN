@@ -402,19 +402,9 @@ export default function StudentDashboardPage() {
   }, [quoteDate]);
 
   const dailyMotivation = useMemo(() => {
-    const remainingCredits = Math.max(0, student.creditsTotal - student.creditsCompleted);
-    const creditsPerSemester = Math.min(
-      maxCredits,
-      Math.max(9, Math.ceil(remainingCredits / Math.max(1, targetSemestersRemaining)))
-    );
-    const realisticSemestersNeeded = Math.ceil(remainingCredits / maxCredits);
     const index = quoteDate.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % MOTIVATIONAL_QUOTES.length;
-    const baseQuote = MOTIVATIONAL_QUOTES[index];
-    return {
-      quote: `Your ${student.cgpa.toFixed(2)} CGPA reflects your progress across ${student.creditsCompleted.toFixed(1)} earned credits. With ${targetSemestersRemaining} semesters remaining, aim for ${creditsPerSemester} credits per semester${creditsPerSemester === maxCredits ? ' (your current max cap)' : ''}; about ${realisticSemestersNeeded} semesters at ${maxCredits} Cr/sem are needed to complete the remaining ${remainingCredits} Cr. ${baseQuote.quote}`,
-      author: baseQuote.author
-    };
-  }, [quoteDate, student.cgpa, student.creditsCompleted, student.creditsTotal, targetSemestersRemaining, maxCredits]);
+    return MOTIVATIONAL_QUOTES[index];
+  }, [quoteDate]);
 
   const saveGraduationTarget = async () => {
     if (!session?.token || !session.studentId) return;

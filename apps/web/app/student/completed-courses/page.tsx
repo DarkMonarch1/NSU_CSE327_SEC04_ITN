@@ -437,6 +437,19 @@ export default function CompletedCoursesPage() {
 
   const totalCompletedCredits = earnedCredits;
   const totalCredits = student.creditsTotal;
+  const remainingCredits = Math.max(0, totalCredits - earnedCredits);
+  const maxCredits = session?.maxCredits ?? student.maxCredits ?? 14;
+  const targetSemesters = Math.max(1, targetSemestersLeft);
+  const cappedCreditsPerSemester = remainingCredits > 0
+    ? Math.min(maxCredits, Math.max(9, Math.ceil(remainingCredits / targetSemesters)))
+    : 0;
+  const capDescription = session?.customMaxCredits !== null && session?.customMaxCredits !== undefined
+    ? `${maxCredits}-credit Admin-set cap`
+    : earnedCredits >= 100
+    ? `${maxCredits}-credit senior cap (100+ credits)`
+    : computedCgpa >= 3.5 && earnedCredits < 100
+    ? `${maxCredits}-credit merit cap (CGPA ≥ 3.50)`
+    : `${maxCredits}-credit semester cap`;
   const progressPercent =
     totalCredits > 0 ? Math.min(100, (earnedCredits / totalCredits) * 100) : 0;
   const firstRow = totalCount === 0 ? 0 : (currentPage - 1) * PAGE_LIMIT + 1;
@@ -529,6 +542,31 @@ export default function CompletedCoursesPage() {
                 )}
               </div>
             </div>
+
+            <section className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 dark:border-indigo-900 dark:bg-indigo-950/30">
+              <h3 className="text-sm font-bold text-indigo-900 dark:text-indigo-100">Pacing Summary</h3>
+              <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div>
+                  <div className="text-indigo-700 dark:text-indigo-300">CGPA</div>
+                  <div className="font-bold tabular-nums text-slate-900 dark:text-slate-100">{computedCgpa.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div className="text-indigo-700 dark:text-indigo-300">Earned credits</div>
+                  <div className="font-bold tabular-nums text-slate-900 dark:text-slate-100">{earnedCredits.toFixed(1)} Cr</div>
+                </div>
+                <div>
+                  <div className="text-indigo-700 dark:text-indigo-300">Remaining credits</div>
+                  <div className="font-bold tabular-nums text-slate-900 dark:text-slate-100">{remainingCredits.toFixed(1)} Cr</div>
+                </div>
+                <div>
+                  <div className="text-indigo-700 dark:text-indigo-300">Capped semester pace</div>
+                  <div className="font-bold tabular-nums text-slate-900 dark:text-slate-100">{cappedCreditsPerSemester} Cr/sem</div>
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-indigo-700 dark:text-indigo-300">
+                {capDescription} • about {Math.ceil(remainingCredits / maxCredits)} semesters at the active cap.
+              </p>
+            </section>
 
             {session?.batchCode && session.academicSystem && (
               <section className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 dark:border-indigo-900 dark:bg-indigo-950/30">

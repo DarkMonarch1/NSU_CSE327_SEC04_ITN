@@ -6,12 +6,26 @@ import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
 import { Bot, Loader2, MessageCircle, Minus, Send, Sparkles, X } from 'lucide-react';
 
-const STARTER_PROMPTS = [
-  'How does Auto-Advisor work?',
-  'How do I request a full seat?',
-  'What are NSU lab & 499 credits?',
-  'How do I upload my RDS3 PDF?'
-] as const;
+const STARTER_PROMPTS_BY_ROLE = {
+  student: [
+    'How does Auto-Advisor work?',
+    'How do I request a full seat?',
+    'What are NSU lab & 499 credits?',
+    'How do I upload my RDS3 PDF?'
+  ],
+  faculty: [
+    'How do I expand section seat capacity?',
+    'How do I approve a student seat request?',
+    'Which courses can a Department Chair manage?',
+    'How do I review advising exceptions?'
+  ],
+  admin: [
+    "How do I reset a student's advising timer?",
+    "How do I change a student's credit limit?",
+    'How do I assign a Department Chairman role?',
+    'How do I edit database records quickly?'
+  ]
+} as const;
 
 interface ChatEntry {
   id: string;
@@ -19,8 +33,11 @@ interface ChatEntry {
   content: string;
 }
 
-const WELCOME_MESSAGE =
-  "Hi! I'm the SmartAdvisor NSU Assistant. Ask me about Term 271 courses, prerequisites, CGPA/credit rules, Auto-Advisor schedules, seat requests, or SmartAdvisor features.";
+const WELCOME_MESSAGES = {
+  student: "Hi! I'm your SmartAdvisor NSU student guide. Ask me about courses, Auto-Advisor, credit rules, seat requests, or your transcript.",
+  faculty: "Hi! I'm your SmartAdvisor NSU faculty guide. Ask me about your department's courses, section capacity, seat requests, or advising exceptions.",
+  admin: "Hi! I'm your SmartAdvisor NSU admin guide. Ask me about student advising controls, credit limits, roles, or database tools."
+} as const;
 
 export function SmartAdvisorAssistant() {
   const { session, isLoggedIn } = useAuth();
@@ -31,12 +48,25 @@ export function SmartAdvisorAssistant() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatEntry[]>([
-    { id: 'assistant-welcome', role: 'assistant', content: WELCOME_MESSAGE }
+    { id: 'assistant-welcome', role: 'assistant', content: WELCOME_MESSAGES.student }
   ]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const token = session?.token;
+  const role = session?.role === 'admin'
+    ? 'admin'
+    : session?.role === 'faculty' || session?.role?.startsWith('chair_')
+    ? 'faculty'
+    : 'student';
+  const starterPrompts = STARTER_PROMPTS_BY_ROLE[role];
+  const welcomeMessage = WELCOME_MESSAGES[role];
 
   const hidden = !isLoggedIn || !token || pathname === '/' || pathname === '/login';
+
+  useEffect(() => {
+    setMessages((previous) => previous.length === 1 && previous[0].id === 'assistant-welcome'
+      ? [{ id: 'assistant-welcome', role: 'assistant', content: welcomeMessage }]
+      : previous);
+  }, [welcomeMessage]);
 
   useEffect(() => {
     if (!open) return;
@@ -196,7 +226,7 @@ export function SmartAdvisorAssistant() {
 
           <div className="border-t border-slate-200 bg-white px-3.5 pt-2.5 pb-3 dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap gap-1.5 mb-2.5">
-              {STARTER_PROMPTS.map((prompt) => (
+              {starterPrompts.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
