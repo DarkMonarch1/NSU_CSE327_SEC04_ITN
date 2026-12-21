@@ -19,6 +19,7 @@ import type {
   CompletedCourse,
   AcademicRecord,
   AcademicRecordResponse,
+  Rds3ImportResponse,
   NsuProgram,
   NsuProgramsResponse,
   AutoAdvisorPreferences,
@@ -258,6 +259,14 @@ export const studentApi = {
       body: JSON.stringify({ completedCourses }),
     });
     return data.record;
+  },
+
+  async importRds3Pdf(pdfBytes: ArrayBuffer): Promise<Rds3ImportResponse> {
+    return request<Rds3ImportResponse>('/api/student/import-rds3-pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' },
+      body: pdfBytes,
+    });
   },
 
   async getAutoAdvise(preferences: AutoAdvisorPreferences): Promise<AutoAdviseResponse> {

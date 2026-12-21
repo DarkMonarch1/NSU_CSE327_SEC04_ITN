@@ -17,6 +17,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
 import { useAuth } from '@/hooks/useAuth';
 import {
   catalogApi,
@@ -57,9 +58,12 @@ import {
   BookOpen,
   ChevronDown,
   CheckCircle2,
+  FileText,
+  Upload,
 } from 'lucide-react-native';
 import { GRADE_OPTIONS } from '@/constants/api';
 import { AcademicRecord, ApiCourse, CompletedCourse } from '@/types/api';
+import { completedCourseColor, courseColorStyle, type CourseColorState } from '@/lib/courseState';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 const LOGGER_PAGE_SIZE = 30;
@@ -77,6 +81,7 @@ export default function TranscriptScreen() {
   const [gradePickerCourseCode, setGradePickerCourseCode] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   // Completed courses & record metadata from server
   const [academicRecord, setAcademicRecord] = useState<AcademicRecord | null>(null);
@@ -128,6 +133,15 @@ export default function TranscriptScreen() {
   }, [selectedCategory, searchQuery]);
 
   const allCourses = coursesData ?? [];
+  const passedCourseCodes = useMemo(
+    () =>
+      new Set(
+        completedCourses
+          .filter((course) => !['F', 'P'].includes(course.grade.trim().toUpperCase()))
+          .map((course) => course.code.trim().toUpperCase())
+      ),
+    [completedCourses]
+  );
 
   // Calculate stats
   const stats = useMemo(() => {
@@ -245,6 +259,37 @@ export default function TranscriptScreen() {
     }
   };
 
+  const handleRds3Upload = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled) return;
+
+      const fileResponse = await fetch(result.assets[0].uri);
+      if (!fileResponse.ok) throw new Error('Could not read the selected PDF.');
+      setIsImporting(true);
+      const imported = await studentApi.importRds3Pdf(await fileResponse.arrayBuffer());
+      setAcademicRecord(imported.record);
+      setCompletedCourses(imported.record.completedCourses ?? []);
+      await refreshSession();
+      queryClient.invalidateQueries({ queryKey: ['completedCourses'] });
+      Alert.alert(
+        'RDS3 Import Complete',
+        `Imported ${imported.importedCount} grades; added ${imported.addedCourses.length} new courses.`
+      );
+    } catch (error) {
+      Alert.alert(
+        'RDS3 Import Failed',
+        error instanceof Error ? error.message : 'Could not import the selected PDF.'
+      );
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   if (!isStudent) {
     return (
       <Screen>
@@ -312,6 +357,27 @@ export default function TranscriptScreen() {
               subtitle={programCode ?? 'NSU'}
             />
           </View>
+
+          <Card style={styles.importCard}>
+            <View style={styles.importRow}>
+              <View style={styles.importCopy}>
+                <FileText size={20} color={c.nsuTeal} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.importTitle}>NSU RDS3 Grade History</Text>
+                  <Text style={styles.importSubtitle}>Import a grade-history PDF into your transcript</Text>
+                </View>
+              </View>
+              <Button
+                title={isImporting ? 'Importing...' : 'Upload PDF'}
+                variant="secondary"
+                size="sm"
+                loading={isImporting}
+                disabled={isImporting}
+                onPress={() => void handleRds3Upload()}
+                leftIcon={<Upload size={15} color="#FFFFFF" />}
+              />
+            </View>
+          </Card>
 
           {/* Program Badge */}
           {(programName || programCode) && (
@@ -436,7 +502,21 @@ export default function TranscriptScreen() {
             ) : (
               <View>
                 {visibleCourses.map((course) => {
-                  const logged = completedCourses.some((item) => item.code === course.code);
+                  const completed = completedCourses.find(
+                    (item) => item.code.trim().toUpperCase() === course.code.trim().toUpperCase()
+                  );
+                  const missingPrerequisites = (course.prerequisiteCodes ?? []).some(
+                    (prerequisite) => !passedCourseCodes.has(prerequisite.trim().toUpperCase())
+                  );
+                  const belowCreditFloor =
+                    course.minCreditsRequired !== undefined &&
+                    stats.earnedCredits < course.minCreditsRequired;
+                  const courseState: CourseColorState = completed
+                    ? completedCourseColor(completed.grade)
+                    : missingPrerequisites || belowCreditFloor
+                    ? 'prerequisite-locked'
+                    : 'new';
+                  const logged = Boolean(completed);
                   const credits = resolveNsuCredits(course.code, course.credits);
                   const grade = courseGrades[course.code] ?? 'A';
                   const hasDistinctTitle =
@@ -444,7 +524,10 @@ export default function TranscriptScreen() {
                     course.code.trim().toUpperCase();
 
                   return (
-                    <View key={course.code} style={styles.loggerRow}>
+                    <View
+                      key={course.code}
+                      style={[styles.loggerRow, courseColorStyle(courseState, isDark)]}
+                    >
                       <View style={styles.loggerCourseInfo}>
                         <View style={styles.loggerCodeRow}>
                           <Text style={styles.loggerCourseCode}>{course.code}</Text>
@@ -605,7 +688,7 @@ function CompletedCourseCard({
   onGradePress: () => void;
   onRemove: () => void;
 }) {
-  const { colors: c } = useTheme();
+  const { colors: c, isDark } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
   const gradeColors: Record<string, string> = {
     'A': c.success, 'A-': c.success,
@@ -618,7 +701,7 @@ function CompletedCourseCard({
   const gradeColor = gradeColors[course.grade] ?? c.textSecondary;
 
   return (
-    <Card style={styles.courseCard}>
+    <Card style={[styles.courseCard, courseColorStyle(completedCourseColor(course.grade), isDark)]}>
       <View style={styles.courseHeader}>
         <View style={styles.courseCodeContainer}>
           <Text style={styles.courseCode}>{course.code}</Text>
@@ -722,6 +805,29 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
     marginBottom: Spacing.md,
+  },
+  importCard: {
+    marginBottom: Spacing.md,
+  },
+  importRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  importCopy: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  importTitle: {
+    ...Typography.bodyBold,
+    color: c.textPrimary,
+  },
+  importSubtitle: {
+    ...Typography.caption,
+    color: c.textSecondary,
   },
   statCard: {
     flex: 1,

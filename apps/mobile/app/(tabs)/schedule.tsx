@@ -59,6 +59,8 @@ import {
   TimeWindowOption,
 } from '@/types/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { formatNsuSchedule, nsuDayCodes } from '@/lib/schedule';
+import { addMobileNotification } from '@/lib/notifications';
 
 export default function ScheduleScreen() {
   const { colors: c } = useTheme();
@@ -116,10 +118,19 @@ export default function ScheduleScreen() {
 
   // Drop / un-enroll mutation
   const dropMutation = useMutation({
-    mutationFn: (sectionId: string) => studentApi.dropSection(sectionId),
-    onSuccess: (receipt) => {
+    mutationFn: (section: EnrichedSection) => studentApi.dropSection(section.id),
+    onSuccess: (receipt, section) => {
       setExecutedSections(receipt.sections);
       setExecuteError(null);
+      if (session?.email) {
+        void addMobileNotification(session.email, {
+          title: `${section.courseCode} removed`,
+          message: `${section.courseCode} Sec ${section.sectionNo} was removed from your schedule.`,
+          type: 'removed',
+          removedSectionId: section.id,
+          termCode: section.termCode,
+        }).catch((error) => console.error('Could not save drop notification:', error));
+      }
       Alert.alert(
         'Course Dropped',
         `${receipt.transactionId}\nDropped ${receipt.droppedSectionIds.length} section(s). Remaining load: ${receipt.totalCredits} credits.`
@@ -142,7 +153,7 @@ export default function ScheduleScreen() {
         {
           text: 'Drop',
           style: 'destructive',
-          onPress: () => dropMutation.mutate(section.id),
+          onPress: () => dropMutation.mutate(section),
         },
       ]
     );
@@ -163,6 +174,13 @@ export default function ScheduleScreen() {
     onSuccess: (receipt) => {
       setExecutedSections(receipt.sections);
       setExecuteError(null);
+      if (session?.email) {
+        void addMobileNotification(session.email, {
+          title: 'Schedule registered',
+          message: `${receipt.sections.length} section(s) and ${receipt.totalCredits} credits were registered.`,
+          type: 'success',
+        }).catch((error) => console.error('Could not save registration notification:', error));
+      }
       Alert.alert(
         'Registration Successful',
         `${receipt.transactionId}\nEnrolled in ${receipt.sections.length} section(s) (${receipt.totalCredits} credits)`
@@ -243,8 +261,10 @@ export default function ScheduleScreen() {
                     </Text>
                     {section.meetings?.[0] && (
                       <Text style={styles.enrolledMeta}>
-                        {section.meetings[0].days.join('/')} •{' '}
-                        {formatTimeRange(section.meetings[0].startMinutes, section.meetings[0].endMinutes)}
+                        {formatNsuSchedule(
+                          section.meetings[0].days,
+                          formatTimeRange(section.meetings[0].startMinutes, section.meetings[0].endMinutes)
+                        )}
                       </Text>
                     )}
                   </View>
@@ -567,7 +587,10 @@ function PlanSectionRow({
         <View style={styles.planSectionMeta}>
           {meeting && (
             <Text style={[styles.planSectionMetaText, Typography.numeric]}>
-              {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)} • {meeting.room}
+              {formatNsuSchedule(
+                meeting.days,
+                formatTimeRange(meeting.startMinutes, meeting.endMinutes)
+              )} • {meeting.room}
             </Text>
           )}
           <Text style={[styles.planSectionMetaText, Typography.numeric]}>
@@ -600,10 +623,13 @@ function ExecutedScheduleView({
   ];
 
   const getSectionForSlot = (day: string, slot: { start: number; end: number }) => {
+    const dayCode = nsuDayCodes(day === 'Thursday' ? 'Thu' : day === 'Saturday' ? 'Sat' : day)
+      .values()
+      .next().value;
     return sections.find((sec) =>
       sec.meetings?.some(
         (m) =>
-          m.days.some((d) => d.toLowerCase().startsWith(day.toLowerCase().slice(0, 3))) &&
+          Boolean(dayCode && nsuDayCodes(m.days).has(dayCode)) &&
           m.startMinutes === slot.start &&
           m.endMinutes === slot.end
       )

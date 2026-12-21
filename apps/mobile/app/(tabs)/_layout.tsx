@@ -3,14 +3,35 @@
  * with a role-aware slide-in navigation drawer.
  */
 
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Alert, StyleSheet, Pressable } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Alert,
+  StyleSheet,
+  Pressable,
+  Modal,
+  ScrollView,
+  ActivityIndicator,
+} from 'react-native';
 import { Tabs, Redirect, useRouter, usePathname } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
-import { LoadingSpinner, Spacing } from '@/components/UI';
+import { LoadingSpinner, Spacing, BorderRadius } from '@/components/UI';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { AssistantModal } from '@/components/AssistantModal';
+import { CURRENT_TERM } from '@/constants/api';
+import { studentApi } from '@/lib/api';
+import {
+  addMobileNotification,
+  clearMobileNotifications,
+  dismissMobileNotification,
+  getMobileNotifications,
+  MobileNotification,
+  subscribeToMobileNotifications,
+} from '@/lib/notifications';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   CalendarDays,
@@ -21,6 +42,9 @@ import {
   Menu,
   X,
   Sparkles,
+  Bell,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react-native';
 
 type TabName = 'catalog' | 'schedule' | 'transcript' | 'faculty' | 'admin';
@@ -105,18 +129,16 @@ function SignOutButton() {
   );
 }
 
-function HeaderActions({ onOpenAssistant }: { onOpenAssistant: () => void }) {
+function HeaderActions({ onOpenNotifications }: { onOpenNotifications: () => void }) {
   return (
     <View style={styles.headerActions}>
       <TouchableOpacity
-        onPress={onOpenAssistant}
-        style={styles.aiButton}
+        onPress={onOpenNotifications}
+        style={styles.headerIconButton}
         activeOpacity={0.75}
-        accessibilityLabel="Open SmartAdvisor AI Guide"
-        accessibilityRole="button"
+        accessibilityLabel="Open notifications"
       >
-        <Sparkles size={14} color="#FFFFFF" />
-        <Text style={styles.aiButtonText}>AI</Text>
+        <Bell size={18} color="#FFFFFF" />
       </TouchableOpacity>
       <ThemeToggle tone="dark" size={32} />
       <SignOutButton />
@@ -140,11 +162,47 @@ function HeaderMenuButton({ onPress }: { onPress: () => void }) {
 export default function TabsLayout() {
   const { session, isReady, logout } = useAuth();
   const { colors, isDark } = useTheme();
+  const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantPillCompact, setAssistantPillCompact] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<MobileNotification[]>([]);
+  const [undoingNotificationId, setUndoingNotificationId] = useState<string | null>(null);
   const role = session?.role ?? 'student';
+
+  useEffect(() => {
+    const email = session?.email?.trim().toLowerCase();
+    if (!email) {
+      setNotifications([]);
+      return;
+    }
+
+    let active = true;
+    const refresh = () => {
+      void getMobileNotifications(email)
+        .then((items) => {
+          if (active) setNotifications(items);
+        })
+        .catch((error) => console.error('Could not load mobile notifications:', error));
+    };
+    refresh();
+    const subscription = subscribeToMobileNotifications((changedEmail) => {
+      if (changedEmail === email) refresh();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [session?.email]);
+
+  useEffect(() => {
+    if (assistantOpen) return;
+    const timer = setTimeout(() => setAssistantPillCompact(true), 8000);
+    return () => clearTimeout(timer);
+  }, [assistantOpen]);
 
   if (!isReady) {
     return (
@@ -165,6 +223,42 @@ export default function TabsLayout() {
     router.navigate(href as never);
   };
 
+  const dismissNotification = async (id: string) => {
+    if (!session?.email) return;
+    try {
+      await dismissMobileNotification(session.email, id);
+    } catch (error) {
+      Alert.alert('Could Not Clear Notification', error instanceof Error ? error.message : 'Please try again.');
+    }
+  };
+
+  const undoRemovedSection = async (notification: MobileNotification) => {
+    if (!session?.studentId || !session.email || !notification.removedSectionId) return;
+    setUndoingNotificationId(notification.id);
+    try {
+      await studentApi.register({
+        studentId: session.studentId,
+        termCode: notification.termCode ?? CURRENT_TERM,
+        sectionIds: [notification.removedSectionId],
+      });
+      await dismissMobileNotification(session.email, notification.id);
+      await addMobileNotification(session.email, {
+        title: 'Course restored',
+        message: `${notification.title.replace(' removed', '')} was restored to your schedule.`,
+        type: 'restored',
+      });
+      await queryClient.invalidateQueries({ queryKey: ['enrollments'] });
+      await queryClient.invalidateQueries({ queryKey: ['sections'] });
+    } catch (error) {
+      Alert.alert(
+        'Could Not Restore Course',
+        error instanceof Error ? error.message : 'The section may no longer be available.'
+      );
+    } finally {
+      setUndoingNotificationId(null);
+    }
+  };
+
   return (
     <View style={{ flex: 1 }}>
       <Tabs
@@ -174,7 +268,7 @@ export default function TabsLayout() {
           headerTintColor: '#F8FAFC',
           headerTitleStyle: { fontFamily: 'PlusJakartaSans_700Bold', fontWeight: '700' },
           headerLeft: () => <HeaderMenuButton onPress={() => setDrawerOpen(true)} />,
-          headerRight: () => <HeaderActions onOpenAssistant={() => setAssistantOpen(true)} />,
+          headerRight: () => <HeaderActions onOpenNotifications={() => setNotificationsOpen(true)} />,
           tabBarActiveTintColor: colors.nsuTeal,
           tabBarInactiveTintColor: colors.textMuted,
           tabBarLabelStyle: {
@@ -357,6 +451,132 @@ export default function TabsLayout() {
         visible={assistantOpen}
         onClose={() => setAssistantOpen(false)}
       />
+      <Modal
+        visible={notificationsOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setNotificationsOpen(false)}
+      >
+        <View style={styles.notificationsOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setNotificationsOpen(false)}
+            accessibilityLabel="Close notification drawer"
+          />
+          <View
+            style={[
+              styles.notificationsPanel,
+              {
+                backgroundColor: colors.cardBackground,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={[styles.notificationsHeader, { borderBottomColor: colors.border }]}>
+              <View style={styles.notificationsTitleRow}>
+                <Bell size={17} color={colors.nsuTeal} />
+                <Text style={[styles.notificationsTitle, { color: colors.textPrimary }]}>
+                  Notifications
+                </Text>
+              </View>
+              <View style={styles.notificationsHeaderActions}>
+                {notifications.length > 0 && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (session?.email) {
+                        void clearMobileNotifications(session.email).catch((error) =>
+                          Alert.alert('Could Not Clear Notifications', String(error))
+                        );
+                      }
+                    }}
+                    accessibilityLabel="Clear all notifications"
+                    style={styles.notificationIconButton}
+                  >
+                    <Trash2 size={16} color={colors.textMuted} />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={() => setNotificationsOpen(false)}
+                  accessibilityLabel="Close notifications"
+                  style={styles.notificationIconButton}
+                >
+                  <X size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            </View>
+            <ScrollView contentContainerStyle={styles.notificationsList}>
+              {notifications.length === 0 ? (
+                <Text style={[styles.notificationsEmpty, { color: colors.textMuted }]}>
+                  No notifications right now.
+                </Text>
+              ) : (
+                notifications.map((notification) => (
+                  <View
+                    key={notification.id}
+                    style={[
+                      styles.notificationCard,
+                      {
+                        backgroundColor:
+                          notification.type === 'removed'
+                            ? (isDark ? '#451a03' : '#fffbeb')
+                            : notification.type === 'success' || notification.type === 'restored'
+                            ? (isDark ? '#052e16' : '#ecfdf5')
+                            : colors.background,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.notificationItemHeader}>
+                      <Text style={[styles.notificationItemTitle, { color: colors.textPrimary }]}>
+                        {notification.title}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => void dismissNotification(notification.id)}
+                        accessibilityLabel={`Dismiss ${notification.title}`}
+                        style={styles.notificationIconButton}
+                      >
+                        <X size={15} color={colors.textMuted} />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={[styles.notificationMessage, { color: colors.textSecondary }]}>
+                      {notification.message}
+                    </Text>
+                    {notification.removedSectionId && (
+                      <TouchableOpacity
+                        onPress={() => void undoRemovedSection(notification)}
+                        disabled={undoingNotificationId === notification.id}
+                        style={[styles.undoButton, { backgroundColor: colors.nsuTeal }]}
+                        accessibilityLabel="Undo removed course"
+                      >
+                        {undoingNotificationId === notification.id ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <RotateCcw size={13} color="#FFFFFF" />
+                        )}
+                        <Text style={styles.undoButtonText}>Undo</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      <TouchableOpacity
+        onPress={() => setAssistantOpen(true)}
+        style={[
+          styles.aiFloatingPill,
+          assistantPillCompact && styles.aiFloatingPillCompact,
+          { backgroundColor: colors.nsuNavy },
+        ]}
+        activeOpacity={0.8}
+        accessibilityLabel="Open SmartAdvisor AI Guide"
+        accessibilityRole="button"
+      >
+        <Sparkles size={15} color="#FFFFFF" />
+        {!assistantPillCompact && <Text style={styles.aiFloatingPillText}>AI Guide</Text>}
+      </TouchableOpacity>
     </View>
   );
 }
@@ -372,6 +592,105 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     marginRight: Spacing.md,
+  },
+  headerIconButton: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BorderRadius.md,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  notificationsOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(2, 6, 23, 0.55)',
+  },
+  notificationsPanel: {
+    maxHeight: '75%',
+    minHeight: '45%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  notificationsHeader: {
+    minHeight: 54,
+    paddingHorizontal: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+  },
+  notificationsTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  notificationsTitle: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  notificationsHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  notificationIconButton: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BorderRadius.sm,
+  },
+  notificationsList: {
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  notificationsEmpty: {
+    textAlign: 'center',
+    paddingVertical: Spacing.xl,
+    fontFamily: 'Inter_400Regular',
+    fontSize: 13,
+  },
+  notificationCard: {
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderRadius: BorderRadius.lg,
+  },
+  notificationItemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  notificationItemTitle: {
+    flex: 1,
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  notificationMessage: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  undoButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.xs + 1,
+    borderRadius: BorderRadius.md,
+    marginTop: Spacing.sm,
+  },
+  undoButtonText: {
+    color: '#FFFFFF',
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 11,
   },
   aiButton: {
     flexDirection: 'row',
@@ -389,6 +708,31 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: 0.4,
+  },
+  aiFloatingPill: {
+    position: 'absolute',
+    right: Spacing.md,
+    bottom: 76,
+    zIndex: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    elevation: 8,
+  },
+  aiFloatingPillCompact: {
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.sm + 2,
+  },
+  aiFloatingPillText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   menuButton: {
     marginLeft: Spacing.md,

@@ -116,6 +116,13 @@ export interface AcademicRecordResponse {
   record: AcademicRecord;
 }
 
+export interface Rds3ImportResponse {
+  record: AcademicRecord;
+  importedCount: number;
+  mergedCount: number;
+  addedCourses: CompletedCourse[];
+}
+
 export interface ProfileUpdateResponse {
   session: AuthSession;
   record: AcademicRecord;

@@ -54,6 +54,9 @@ import {
 } from 'lucide-react-native';
 import { CURRENT_TERM, DEPARTMENT_FILTERS } from '@/constants/api';
 import { EnrichedSection, SeatRequest } from '@/types/api';
+import { completedCourseColor, courseColorStyle, type CourseColorState } from '@/lib/courseState';
+import { formatNsuSchedule } from '@/lib/schedule';
+import { addMobileNotification } from '@/lib/notifications';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 const QUICK_SEAT_REASONS = [
@@ -137,14 +140,35 @@ export default function CatalogScreen() {
     staleTime: 1000 * 30,
   });
   const enrolledSections = enrollmentsQuery.data?.sections ?? [];
+  const academicRecordQuery = useQuery({
+    queryKey: ['completedCourses', session?.studentId],
+    queryFn: studentApi.getCompletedCourses,
+    enabled: isStudent,
+    staleTime: 1000 * 30,
+  });
+  const transcript = academicRecordQuery.data?.completedCourses ?? [];
+  const passedCourseCodes = new Set(
+    transcript
+      .filter((course) => course.grade !== 'F' && course.grade !== 'P')
+      .map((course) => course.code.trim().toUpperCase())
+  );
 
   const dropMutation = useMutation({
-    mutationFn: (sectionId: string) => studentApi.dropSection(sectionId),
-    onSuccess: (receipt) => {
+    mutationFn: (section: EnrichedSection) => studentApi.dropSection(section.id),
+    onSuccess: (receipt, section) => {
       Alert.alert(
         'Course Dropped',
         `Remaining load: ${receipt.totalCredits} credits.`
       );
+      if (session?.email) {
+        void addMobileNotification(session.email, {
+          title: `${section.courseCode} removed`,
+          message: `${section.courseCode} Sec ${section.sectionNo} was removed from your schedule.`,
+          type: 'removed',
+          removedSectionId: section.id,
+          termCode: section.termCode,
+        }).catch((error) => console.error('Could not save drop notification:', error));
+      }
       queryClient.invalidateQueries({ queryKey: ['enrollments'] });
       queryClient.invalidateQueries({ queryKey: ['sections'] });
       queryClient.invalidateQueries({ queryKey: ['autoAdvise'] });
@@ -163,7 +187,7 @@ export default function CatalogScreen() {
         {
           text: 'Drop',
           style: 'destructive',
-          onPress: () => dropMutation.mutate(section.id),
+          onPress: () => dropMutation.mutate(section),
         },
       ]
     );
@@ -238,6 +262,13 @@ export default function CatalogScreen() {
         termCode: CURRENT_TERM,
         sectionIds: [section.id],
       });
+      if (session.email) {
+        void addMobileNotification(session.email, {
+          title: `${section.courseCode} enrolled`,
+          message: `${section.courseCode} Sec ${section.sectionNo} was added to your schedule.`,
+          type: 'success',
+        }).catch((error) => console.error('Could not save enrollment notification:', error));
+      }
       Alert.alert(
         'Enrolled Successfully',
         `${section.courseCode} (Sec ${section.sectionNo})\nReceipt: ${receipt.transactionId}`
@@ -364,16 +395,34 @@ export default function CatalogScreen() {
       ) : (
         <FlatList
           data={sections}
-          renderItem={({ item }) => (
-            <SectionCard
-              section={item}
-              canEnroll={isStudent}
-              isStaging={stagingSections.has(item.id)}
-              onPress={() => handleStageSection(item)}
-              seatRequest={seatRequestFor(item.id)}
-              onRequestSeat={() => openSeatRequestModal(item)}
-            />
-          )}
+          renderItem={({ item }) => {
+            const completed = transcript.find(
+              (course) => course.code.trim().toUpperCase() === item.courseCode.trim().toUpperCase()
+            );
+            const missingPrerequisites = (item.prerequisiteCodes ?? []).some(
+              (code) => !passedCourseCodes.has(code.trim().toUpperCase())
+            );
+            const belowCreditFloor =
+              item.minCreditsRequired !== undefined &&
+              (academicRecordQuery.data?.creditsCompleted ?? 0) < item.minCreditsRequired;
+            const courseState: CourseColorState = completed
+              ? completedCourseColor(completed.grade)
+              : missingPrerequisites || belowCreditFloor
+              ? 'prerequisite-locked'
+              : 'new';
+
+            return (
+              <SectionCard
+                section={item}
+                canEnroll={isStudent}
+                isStaging={stagingSections.has(item.id)}
+                onPress={() => handleStageSection(item)}
+                seatRequest={seatRequestFor(item.id)}
+                onRequestSeat={() => openSeatRequestModal(item)}
+                courseState={courseState}
+              />
+            );
+          }}
           keyExtractor={(item) => item.id}
           ListEmptyComponent={
             <EmptyState
@@ -539,6 +588,7 @@ function SectionCard({
   onPress,
   seatRequest,
   onRequestSeat,
+  courseState,
 }: {
   section: EnrichedSection;
   canEnroll: boolean;
@@ -546,8 +596,9 @@ function SectionCard({
   onPress: () => void;
   seatRequest?: SeatRequest;
   onRequestSeat: () => void;
+  courseState: CourseColorState;
 }) {
-  const { colors: c } = useTheme();
+  const { colors: c, isDark } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
   const credits = resolveNsuCredits(section.courseCode, section.credits);
   const availableSeats = section.availableSeats ?? Math.max(0, section.capacity - section.enrolled);
@@ -559,7 +610,7 @@ function SectionCard({
     : null;
 
   return (
-    <Card style={styles.sectionCard}>
+    <Card style={[styles.sectionCard, courseColorStyle(courseState, isDark)]}>
       {/* Header */}
       <View style={styles.sectionHeader}>
         <View style={styles.sectionCodeContainer}>
@@ -584,7 +635,10 @@ function SectionCard({
             <View style={styles.detailRow}>
               <Clock size={14} color={c.textMuted} />
               <Text style={[styles.detailText, Typography.numeric]}>
-                {meeting.days.join('/')} {formatTimeRange(meeting.startMinutes, meeting.endMinutes)}
+                {formatNsuSchedule(
+                  meeting.days,
+                  formatTimeRange(meeting.startMinutes, meeting.endMinutes)
+                )}
               </Text>
             </View>
             <View style={styles.detailRow}>
