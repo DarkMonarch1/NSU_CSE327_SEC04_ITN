@@ -39,6 +39,11 @@ import {
 import { decodeNsuBatch, realisticSemestersNeeded, recommendedCreditsPerSemester } from './domain/nsu-batch';
 import { extractRds3CourseGrades } from './modules/student/rds3-parser';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import {
+  normalizeCourseCode,
+  resolveCourseTitle,
+  withResolvedCourseTitle
+} from './catalog/nsu-course-titles';
 
 /** Program fields attached to every authenticated session payload. */
 async function programInfoFor(
@@ -127,7 +132,7 @@ async function draftPlanSections(services: AppServices, sectionIds: readonly str
             availableSeats: availableSeats(section),
             isFull: !availableSeats(section)
           },
-          course
+          course: withResolvedCourseTitle(course)
         }
       : null;
   }));
@@ -448,13 +453,20 @@ export function buildRouter(services: AppServices): Router {
         services.advising.getStudentProgram(session.studentId)
       ]);
       const creditMap = new Map<string, number>();
+      const titleMap = new Map<string, string>();
       for (const course of allCourses) {
-        creditMap.set(course.code.trim().toUpperCase(), course.credits);
+        const code = normalizeCourseCode(course.code);
+        creditMap.set(code, course.credits);
+        titleMap.set(code, course.title);
       }
       const enrichedCompleted = record.completedCourses.map((c) => ({
         ...c,
-        credits: c.credits ?? creditMap.get(c.code.trim().toUpperCase()) ?? 3,
-        ...(c.title ? { title: c.title } : {}),
+        credits: c.credits ?? creditMap.get(normalizeCourseCode(c.code)) ?? 3,
+        title: resolveCourseTitle(
+          c.code,
+          c.title,
+          titleMap.get(normalizeCourseCode(c.code))
+        ),
         ...(c.isWaiver ? { isWaiver: true } : {}),
         ...(c.isCustom ? { isCustom: true } : {})
       }));
@@ -489,8 +501,11 @@ export function buildRouter(services: AppServices): Router {
       }
       const allCourses = await services.catalog.listAllCourses();
       const creditMap = new Map<string, number>();
+      const titleMap = new Map<string, string>();
       for (const course of allCourses) {
-        creditMap.set(course.code.trim().toUpperCase(), course.credits);
+        const normalizedCode = normalizeCourseCode(course.code);
+        creditMap.set(normalizedCode, course.credits);
+        titleMap.set(normalizedCode, course.title);
       }
       const normalized = completedCourses.map((c: unknown) => {
         if (!c || typeof c !== 'object' || !('code' in c) || typeof c.code !== 'string' || !c.code.trim()) {
@@ -498,12 +513,13 @@ export function buildRouter(services: AppServices): Router {
         }
         const entry = c as Record<string, unknown>;
         const code = String(entry.code).trim().toUpperCase();
+        const normalizedCode = normalizeCourseCode(code);
         const grade = typeof entry.grade === 'string' ? entry.grade.trim().toUpperCase() : '';
         if (!Object.hasOwn(NSU_GRADE_POINTS, grade) && !['I', 'W', 'WAIVER'].includes(grade)) {
           throw new ValidationError(`Unsupported NSU grade '${grade}' for ${code}.`);
         }
         const rawCredits = entry.credits === undefined
-          ? creditMap.get(code) ?? 3
+          ? creditMap.get(normalizedCode) ?? 3
           : Number(entry.credits);
         if (!Number.isFinite(rawCredits) || rawCredits <= 0 || rawCredits > 30) {
           throw new ValidationError(`Credits for ${code} must be a positive number no greater than 30.`);
@@ -520,7 +536,7 @@ export function buildRouter(services: AppServices): Router {
           code,
           grade: isWaiver ? 'Waiver' : grade,
           credits: rawCredits,
-          ...(title ? { title } : {}),
+          title: resolveCourseTitle(code, title, titleMap.get(normalizedCode)),
           ...(isWaiver ? { isWaiver: true } : {}),
           ...(entry.isCustom === true ? { isCustom: true } : {})
         };
@@ -597,8 +613,11 @@ export function buildRouter(services: AppServices): Router {
       ]);
 
       const creditMap = new Map<string, number>();
+      const titleMap = new Map<string, string>();
       for (const course of allCourses) {
-        creditMap.set(course.code.trim().toUpperCase(), course.credits);
+        const code = normalizeCourseCode(course.code);
+        creditMap.set(code, course.credits);
+        titleMap.set(code, course.title);
       }
 
       const merged = new Map<string, { code: string; grade: string; credits: number }>();
@@ -608,7 +627,7 @@ export function buildRouter(services: AppServices): Router {
         merged.set(code, {
           code,
           grade: String(course.grade ?? 'A').trim().toUpperCase() || 'A',
-          credits: creditMap.get(code) ?? resolveNsuCredits(code, 3)
+          credits: creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3)
         });
       }
 
@@ -618,13 +637,21 @@ export function buildRouter(services: AppServices): Router {
         const entry = {
           code,
           grade: pair.grade,
-          credits: creditMap.get(code) ?? resolveNsuCredits(code, 3)
+          credits: creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3)
         };
         if (!merged.has(code)) addedCourses.push(entry);
         merged.set(code, entry);
       }
 
       const completed = Array.from(merged.values());
+      const enrichedCompleted = completed.map((course) => ({
+        ...course,
+        title: resolveCourseTitle(
+          course.code,
+          undefined,
+          titleMap.get(normalizeCourseCode(course.code))
+        )
+      }));
       const { creditsCompleted, cgpa } = summarizeTranscript(completed);
       const record: AcademicRecord = {
         studentId: session.studentId,
@@ -645,7 +672,7 @@ export function buildRouter(services: AppServices): Router {
           studentId: session.studentId,
           name: profile?.name ?? null,
           ...program,
-          completedCourses: completed
+          completedCourses: enrichedCompleted
         },
         importedCount: pairs.length,
         mergedCount: completed.length,
@@ -1148,7 +1175,7 @@ export function buildRouter(services: AppServices): Router {
           const course = courseByCode.get(section.courseCode);
           return {
             ...section,
-            courseTitle: course?.title ?? section.courseCode,
+            courseTitle: resolveCourseTitle(section.courseCode, course?.title),
             credits: course?.credits ?? 3,
             department: course?.department ?? department.name,
             prerequisiteCodes: course?.prerequisiteCodes ?? [],
@@ -1340,7 +1367,8 @@ export function buildRouter(services: AppServices): Router {
     asyncHandler(async (req, res) => {
       const table = String(req.params.table);
       if (table === 'courses') {
-        res.json({ rows: await services.store.courses.listCourses() });
+        const courses = await services.store.courses.listCourses();
+        res.json({ rows: courses.map(withResolvedCourseTitle) });
         return;
       }
       if (table === 'sections') {

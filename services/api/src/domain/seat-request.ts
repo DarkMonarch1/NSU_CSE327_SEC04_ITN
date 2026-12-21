@@ -1,10 +1,9 @@
 /**
  * Seat-request domain constants and guards.
  *
- * Full-seat requests are exclusively routed to the course supervisor
- * Intisar Tahmid Naheen [ITN]. These constants are shared by the email
- * notifier, the seat-request use-case and route-level RBAC so there is a
- * single source of truth for the recipient.
+ * ITN remains the authorized decision-maker for full-seat requests. Approval
+ * notification delivery may use a configured inbox, but route-level RBAC and
+ * the default notification address continue to use this canonical identity.
  */
 
 export const ITN_FACULTY_EMAIL = 'intisar.naheen@northsouth.edu';

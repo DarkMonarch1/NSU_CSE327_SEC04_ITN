@@ -59,4 +59,27 @@ describe('seat-request notifier routing', () => {
   it('uses the mock notifier in test environments', () => {
     expect(createSeatRequestNotifier({ NODE_ENV: 'test' })).toBeInstanceOf(MockSeatRequestNotifier);
   });
+
+  it('uses a configured approval inbox while keeping student confirmations routed to the student', async () => {
+    const notifier = createSeatRequestNotifier({
+      NODE_ENV: 'test',
+      SEAT_REQUEST_APPROVER_EMAIL: 'seat-approvals@northsouth.edu'
+    }) as MockSeatRequestNotifier;
+    await notifier.sendApprovalRequest(sampleRequest(), links);
+    await notifier.sendDecisionConfirmation(sampleRequest(), 'approved', links);
+
+    expect(notifier.messages[0].to).toBe('seat-approvals@northsouth.edu');
+    expect(notifier.messages[1].to).toBe('jihanur.ratul.241@northsouth.edu');
+  });
+
+  it('falls back to ITN when the approval inbox setting is blank or absent', async () => {
+    for (const env of [
+      { NODE_ENV: 'test' },
+      { NODE_ENV: 'test', SEAT_REQUEST_APPROVER_EMAIL: '  ' }
+    ]) {
+      const notifier = createSeatRequestNotifier(env) as MockSeatRequestNotifier;
+      await notifier.sendApprovalRequest(sampleRequest(), links);
+      expect(notifier.messages[0].to).toBe(ITN_FACULTY_EMAIL);
+    }
+  });
 });

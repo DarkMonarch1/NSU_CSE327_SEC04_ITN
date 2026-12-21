@@ -9,14 +9,14 @@ import {
   isItnEmail,
   isNsuStudentEmail
 } from '../../domain/seat-request';
+import { currentSeatRequestApproverEmail } from '../../config/env';
 
 /**
  * Brevo/console/mock notifier for seat requests.
  *
- * Routing invariant: approval-request notifications go EXCLUSIVELY to
- * intisar.naheen@northsouth.edu. No other faculty address can ever receive
- * a seat-request email, and decision confirmations go only to the
- * requesting student's @northsouth.edu address.
+ * Approval requests go to the configured approver inbox (ITN by default);
+ * decision confirmations always go only to the requesting student's
+ * @northsouth.edu address. Approval authorization remains ITN-only.
  */
 
 export interface SeatRequestEmailMessage {
@@ -91,8 +91,12 @@ function decisionHtml(
 }
 
 /** Ensures a seat-request message can only route to allowed recipients. */
-function assertRecipient(to: string): void {
-  if (!isNsuStudentEmail(to) && !isItnEmail(to)) {
+function normalizedApproverEmail(email: string): string {
+  return email.trim().toLowerCase() || ITN_FACULTY_EMAIL;
+}
+
+function assertRecipient(to: string, approverEmail: string): void {
+  if (!isNsuStudentEmail(to) && !isItnEmail(to) && to.trim().toLowerCase() !== approverEmail) {
     throw new Error(`Refusing to send a seat-request email to non-NSU address: ${to}`);
   }
 }
@@ -100,9 +104,11 @@ function assertRecipient(to: string): void {
 export class MockSeatRequestNotifier implements SeatRequestNotifier {
   readonly messages: SeatRequestEmailMessage[] = [];
 
+  constructor(private readonly approverEmail = currentSeatRequestApproverEmail()) {}
+
   async sendApprovalRequest(request: SeatRequest, links: SeatRequestEmailLinks): Promise<void> {
     this.messages.push({
-      to: ITN_FACULTY_EMAIL,
+      to: this.approverEmail,
       subject: approvalSubject(request),
       html: approvalHtml(request, links)
     });
@@ -125,9 +131,11 @@ export class MockSeatRequestNotifier implements SeatRequestNotifier {
 }
 
 export class ConsoleSeatRequestNotifier implements SeatRequestNotifier {
+  constructor(private readonly approverEmail = currentSeatRequestApproverEmail()) {}
+
   async sendApprovalRequest(request: SeatRequest, links: SeatRequestEmailLinks): Promise<void> {
     console.info(
-      `[SmartAdvisor SeatRequest][DEV] approval to=${ITN_FACULTY_EMAIL} course=${request.courseCode} section=${request.sectionNumber} student=${request.studentId} approveUrl=${links.approveUrl}`
+      `[SmartAdvisor SeatRequest][DEV] approval to=${this.approverEmail} course=${request.courseCode} section=${request.sectionNumber} student=${request.studentId} approveUrl=${links.approveUrl}`
     );
   }
 
@@ -149,15 +157,19 @@ export interface BrevoSeatRequestNotifierConfig {
   apiKey: string;
   senderEmail: string;
   senderName?: string;
+  approverEmail?: string;
 }
 
 export class BrevoSeatRequestNotifier implements SeatRequestNotifier {
   private readonly endpoint = 'https://api.brevo.com/v3/smtp/email';
+  private readonly approverEmail: string;
 
-  constructor(private readonly config: BrevoSeatRequestNotifierConfig) {}
+  constructor(private readonly config: BrevoSeatRequestNotifierConfig) {
+    this.approverEmail = normalizedApproverEmail(config.approverEmail ?? currentSeatRequestApproverEmail());
+  }
 
   private async send(message: SeatRequestEmailMessage): Promise<void> {
-    assertRecipient(message.to);
+    assertRecipient(message.to, this.approverEmail);
     const response = await fetch(this.endpoint, {
       method: 'POST',
       headers: {
@@ -184,8 +196,7 @@ export class BrevoSeatRequestNotifier implements SeatRequestNotifier {
 
   async sendApprovalRequest(request: SeatRequest, links: SeatRequestEmailLinks): Promise<void> {
     await this.send({
-      // Approval-request notifications are hard-pinned to ITN only.
-      to: ITN_FACULTY_EMAIL,
+      to: this.approverEmail,
       subject: approvalSubject(request),
       html: approvalHtml(request, links)
     });
@@ -210,8 +221,9 @@ export class BrevoSeatRequestNotifier implements SeatRequestNotifier {
 
 /** Chooses the notifier from environment configuration. */
 export function createSeatRequestNotifier(env: NodeJS.ProcessEnv = process.env): SeatRequestNotifier {
+  const approverEmail = normalizedApproverEmail(env.SEAT_REQUEST_APPROVER_EMAIL ?? '');
   if (env.NODE_ENV === 'test' || env.SEAT_REQUEST_NOTIFIER === 'mock') {
-    return new MockSeatRequestNotifier();
+    return new MockSeatRequestNotifier(approverEmail);
   }
 
   const apiKey = env.BREVO_API_KEY;
@@ -220,11 +232,12 @@ export function createSeatRequestNotifier(env: NodeJS.ProcessEnv = process.env):
     return new BrevoSeatRequestNotifier({
       apiKey,
       senderEmail,
-      senderName: env.BREVO_SENDER_NAME
+      senderName: env.BREVO_SENDER_NAME,
+      approverEmail
     });
   }
 
-  return new ConsoleSeatRequestNotifier();
+  return new ConsoleSeatRequestNotifier(approverEmail);
 }
 
 /** Renders the one-click approval result page shown in the faculty browser. */

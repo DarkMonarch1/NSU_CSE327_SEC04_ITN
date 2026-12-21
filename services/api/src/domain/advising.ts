@@ -62,7 +62,7 @@ export function resolveMaxCredits(
     return customMaxCredits;
   }
   if (earnedCredits >= 100) return 18;
-  if (cgpa >= 3.5 && earnedCredits > 0) return 16;
+  if (cgpa >= 3.5) return 16;
   return 14;
 }
 

@@ -18,6 +18,7 @@ import {
 } from '../../ports';
 import { PaginationParams, PaginationResult, paginateSections } from '../../utils/pagination';
 import { resolveSectionMaxRoomCapacity } from '../../domain/room-capacity';
+import { resolveCourseTitle, withResolvedCourseTitle } from '../../catalog/nsu-course-titles';
 
 /**
  * Catalog read use-cases.
@@ -76,7 +77,9 @@ export class CatalogService {
       this.courses.listCourses(),
       this.sections.listSections(termCode ? { termCode } : undefined)
     ]);
-    const allCourses = applyPrerequisiteChains(rawCourses).map(withResolvedNsuCredits);
+    const allCourses = applyPrerequisiteChains(rawCourses)
+      .map(withResolvedCourseTitle)
+      .map(withResolvedNsuCredits);
 
     return allCourses.map((course) => ({
       course,
@@ -88,14 +91,16 @@ export class CatalogService {
   }
 
   async listAllCourses(): Promise<Course[]> {
-    return applyPrerequisiteChains(await this.courses.listCourses()).map(withResolvedNsuCredits);
+    return applyPrerequisiteChains(await this.courses.listCourses())
+      .map(withResolvedCourseTitle)
+      .map(withResolvedNsuCredits);
   }
 
   async getCourse(code: string, termCode?: string): Promise<CourseWithSections> {
     const found = await this.courses.findCourse(code);
     if (!found) throw new NotFoundError(`Course ${code} not found.`);
     const [chain] = applyPrerequisiteChains([found]);
-    const course = withResolvedNsuCredits(chain);
+    const course = withResolvedNsuCredits(withResolvedCourseTitle(chain));
 
     const sections = await this.sections.listSections({
       courseCode: course.code,
@@ -121,7 +126,7 @@ export class CatalogService {
       this.courses.listCourses(),
       this.sections.listSections(filter)
     ]);
-    const allCourses = applyPrerequisiteChains(rawCourses);
+    const allCourses = applyPrerequisiteChains(rawCourses).map(withResolvedCourseTitle);
 
     const courseMap = new Map<string, Course>();
     for (const course of allCourses) {
@@ -132,7 +137,7 @@ export class CatalogService {
       const course = courseMap.get(section.courseCode);
       return {
         ...toSectionView(section),
-        courseTitle: course?.title ?? section.courseCode,
+        courseTitle: resolveCourseTitle(section.courseCode, course?.title),
         credits: resolveNsuCredits(section.courseCode, course?.credits ?? 3),
         department: course?.department ?? 'ECE / CSE',
         prerequisiteCodes: course?.prerequisiteCodes ?? [],

@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { ITN_FACULTY_EMAIL } from '../domain/seat-request';
 
 /**
  * Module-level environment bootstrap.
@@ -17,6 +18,8 @@ export interface AppConfig {
    * deterministic knowledge + live catalog fallback engine.
    */
   groqApiKey?: string;
+  /** Inbox for seat-request notification delivery; decisions remain ITN-authorized. */
+  seatRequestApproverEmail: string;
 }
 
 function readOptionalEnv(name: string): string | undefined {
@@ -26,7 +29,8 @@ function readOptionalEnv(name: string): string | undefined {
 
 /** Snapshot of optional environment-driven configuration. */
 export const config: AppConfig = {
-  groqApiKey: readOptionalEnv('GROQ_API_KEY')
+  groqApiKey: readOptionalEnv('GROQ_API_KEY'),
+  seatRequestApproverEmail: currentSeatRequestApproverEmail()
 };
 
 /**
@@ -35,4 +39,9 @@ export const config: AppConfig = {
  */
 export function currentGroqApiKey(): string | undefined {
   return readOptionalEnv('GROQ_API_KEY');
+}
+
+/** Resolves the approval-notification inbox, falling back when blank or unset. */
+export function currentSeatRequestApproverEmail(): string {
+  return readOptionalEnv('SEAT_REQUEST_APPROVER_EMAIL') ?? ITN_FACULTY_EMAIL;
 }

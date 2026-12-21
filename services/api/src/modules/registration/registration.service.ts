@@ -13,6 +13,7 @@ import {
 } from '../../ports';
 import { toSectionView, SectionView } from '../catalog/catalog.service';
 import { RegistrationRepository } from '../../ports';
+import { withResolvedCourseTitle } from '../../catalog/nsu-course-titles';
 
 /**
  * Registration use-case.
@@ -256,7 +257,9 @@ export class RegistrationService {
         if (!section) continue;
         const rawCourse = await this.courses.findCourse(section.courseCode);
         if (!rawCourse) continue;
-        const course = withResolvedNsuCredits(applyPrerequisiteChains([rawCourse])[0]);
+        const course = withResolvedNsuCredits(
+          withResolvedCourseTitle(applyPrerequisiteChains([rawCourse])[0])
+        );
         enrollments.push({
           transactionId: record.transactionId,
           termCode: record.termCode,

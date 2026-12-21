@@ -11,7 +11,7 @@ import { Event } from '../../ports/event-bus';
 
 const NOW = new Date('2026-12-18T10:00:00.000Z');
 
-const setup = (sections = SEED_SECTIONS) => {
+const setup = (sections = SEED_SECTIONS, approverEmail?: string) => {
   const store = createInMemoryStore({
     courses: SEED_COURSES,
     sections,
@@ -24,7 +24,7 @@ const setup = (sections = SEED_SECTIONS) => {
     events.push(event);
   });
 
-  const notifier = new MockSeatRequestNotifier();
+  const notifier = new MockSeatRequestNotifier(approverEmail);
   const registration = new RegistrationService(
     store.courses,
     store.sections,
@@ -44,6 +44,7 @@ const setup = (sections = SEED_SECTIONS) => {
     {
       apiPublicUrl: 'https://api.smartadvisor.test',
       webPublicUrl: 'https://smartadvisor.test',
+      approverEmail,
       now: () => NOW
     }
   );
@@ -83,6 +84,16 @@ describe('SeatRequestService', () => {
     expect(createdEvent).toBeDefined();
     expect(createdEvent?.payload.sectionId).toBe('CSE327-03');
     expect(createdEvent?.payload).not.toHaveProperty('approvalToken');
+  });
+
+  it('records and emails the configured approval inbox without changing ITN identity', async () => {
+    const configuredInbox = 'seat-approvals@northsouth.edu';
+    const { service, notifier } = setup(SEED_SECTIONS, configuredInbox);
+    const { request } = await service.createRequest(input);
+
+    expect(request.facultyEmail).toBe(configuredInbox);
+    expect(request.facultyName).toBe(ITN_FACULTY_NAME);
+    expect(notifier.messages[0].to).toBe(configuredInbox);
   });
 
   it('refuses requests for sections with open seats and archived sections', async () => {

@@ -84,10 +84,12 @@ describe('summarizeTranscript', () => {
 
   describe('NSU semester credit caps', () => {
     it('resolves 14, 16, and 18 credit caps and honors an Admin override', () => {
-      expect(resolveMaxCredits(0, 3.9)).toBe(14);
+      expect(resolveMaxCredits(0, 3.9)).toBe(16);
       expect(resolveMaxCredits(50, 3.49)).toBe(14);
       expect(resolveMaxCredits(50, 3.5)).toBe(16);
+      expect(resolveMaxCredits(99, 3.5)).toBe(16);
       expect(resolveMaxCredits(100, 2.0)).toBe(18);
+      expect(resolveMaxCredits(120, 3.49)).toBe(18);
       expect(resolveMaxCredits(20, 2.0, 20)).toBe(20);
       expect(resolveMaxCredits(20, 2.0, 0)).toBe(14);
     });

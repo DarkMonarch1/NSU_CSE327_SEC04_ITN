@@ -11,6 +11,7 @@ import {
 } from '../../ports';
 import { EventBus } from '../../ports/event-bus';
 import { ITN_FACULTY_EMAIL, ITN_FACULTY_NAME, isNsuStudentEmail } from '../../domain/seat-request';
+import { currentSeatRequestApproverEmail } from '../../config/env';
 import { resolveSectionMaxRoomCapacity } from '../../domain/room-capacity';
 import { RegistrationReceipt, RegistrationService } from './registration.service';
 
@@ -20,8 +21,8 @@ import { RegistrationReceipt, RegistrationService } from './registration.service
  * Flow:
  *   1. Student requests a seat in a full section.
  *   2. Request is persisted as `pending` with a cryptographic approval token.
- *   3. The ITN-only notifier emails Intisar Tahmid Naheen [ITN] the details
- *      and a one-click approve link; an in-app SSE event is broadcast.
+ *   3. The notifier emails the configured approval inbox (ITN by default)
+ *      the details and a one-click approve link; an in-app SSE event is broadcast.
  *   4. ITN approves (via the emailed token link or the portal) -> capacity is
  *      incremented by 1 within the room's physical limit and the student is
  *      auto-enrolled through RegistrationService; or ITN rejects.
@@ -45,6 +46,7 @@ export interface SeatRequestDecisionResult {
 export interface SeatRequestServiceConfig {
   apiPublicUrl?: string;
   webPublicUrl?: string;
+  approverEmail?: string;
   now?: () => Date;
 }
 
@@ -60,6 +62,7 @@ export class SeatRequestService {
   private readonly now: () => Date;
   private readonly apiPublicUrl: string;
   private readonly webPublicUrl: string;
+  private readonly approverEmail: string;
 
   constructor(
     private readonly sections: SectionRepository,
@@ -72,6 +75,7 @@ export class SeatRequestService {
     this.now = config.now ?? (() => new Date());
     this.apiPublicUrl = (config.apiPublicUrl ?? process.env.API_PUBLIC_URL ?? 'http://localhost:4000').replace(/\/+$/, '');
     this.webPublicUrl = (config.webPublicUrl ?? process.env.WEB_PUBLIC_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
+    this.approverEmail = config.approverEmail?.trim() || currentSeatRequestApproverEmail();
   }
 
   private linksFor(request: SeatRequest) {
@@ -143,8 +147,7 @@ export class SeatRequestService {
       sectionId: section.id,
       courseCode: section.courseCode,
       sectionNumber: section.sectionNo,
-      // Every seat-request notification is routed exclusively to ITN.
-      facultyEmail: ITN_FACULTY_EMAIL,
+      facultyEmail: this.approverEmail || ITN_FACULTY_EMAIL,
       facultyName: ITN_FACULTY_NAME,
       reason,
       status: 'pending',

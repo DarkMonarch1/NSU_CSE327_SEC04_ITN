@@ -67,6 +67,35 @@ describe('CatalogService', () => {
     const course = await catalog.getCourse('cse 327', SEED_TERM);
     expect(course.course.title).toBe('Software Engineering');
   });
+
+  it('uses canonical titles for known courses and leaves unknown titles uninvented', async () => {
+    const section = SEED_SECTIONS.find((item) => item.courseCode === 'CSE 327')!;
+    const knownCatalog = new CatalogService(
+      { listCourses: async () => [], findCourse: async () => null } as any,
+      { listSections: async () => [section] } as any
+    );
+    const known = await knownCatalog.listSectionsPaginated({ page: 1, limit: 10 });
+    expect(known.items[0].courseTitle).toBe('Software Engineering');
+
+    const genericTitleCatalog = new CatalogService(
+      {
+        listCourses: async () => [{ ...SEED_COURSES[0], title: 'NSU course' }],
+        findCourse: async () => ({ ...SEED_COURSES[0], title: 'NSU course' })
+      } as any,
+      { listSections: async () => [section] } as any
+    );
+    expect((await genericTitleCatalog.listCourses())[0].course.title).toBe('Software Engineering');
+    expect((await genericTitleCatalog.listAllCourses())[0].title).toBe('Software Engineering');
+
+    const unknownCatalog = new CatalogService(
+      { listCourses: async () => [], findCourse: async () => null } as any,
+      {
+        listSections: async () => [{ ...section, courseCode: 'CSE 999' }]
+      } as any
+    );
+    const unknown = await unknownCatalog.listSectionsPaginated({ page: 1, limit: 10 });
+    expect(unknown.items[0].courseTitle).toBe('CSE 999');
+  });
 });
 
 describe('AdvisingService', () => {

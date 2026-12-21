@@ -407,6 +407,25 @@ describe('PUT /api/student/completed-courses', () => {
     expect(transcript.body.record.cgpa).toBe(2.57);
   });
 
+  it('replaces generic catalog titles in the completed-course transcript response', async () => {
+    const services = createTestServices();
+    const app = createApp({ services });
+    const token = await studentSession(app);
+
+    await services.store.students.upsertAcademicRecord({
+      studentId: '2412159042',
+      completedCourses: [{ code: 'CSE 327', grade: 'A', title: 'NSU Course' }],
+      creditsCompleted: 3,
+      cgpa: 4
+    });
+
+    const transcript = await request(app)
+      .get('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${token}`);
+    expect(transcript.status).toBe(200);
+    expect(transcript.body.record.completedCourses[0].title).toBe('Software Engineering');
+  });
+
   it('persists custom course metadata and applies I, W, and Waiver accounting', async () => {
     const app = freshApp();
     const token = await studentSession(app);
@@ -784,6 +803,9 @@ describe('POST /api/student/import-rds3-pdf', () => {
 
     const codes = res.body.record.completedCourses.map((c: { code: string }) => c.code);
     expect(codes).toEqual(expect.arrayContaining(['CSE 216', 'CSE 215L', 'MAT 120']));
+    expect(
+      res.body.record.completedCourses.find((c: { code: string }) => c.code === 'CSE 215L').title
+    ).toBe('Programming Language II Lab');
     // Existing transcript rows keep their code and pick up the imported grade.
     expect(
       res.body.record.completedCourses.find((c: { code: string }) => c.code === 'MAT 120').grade
