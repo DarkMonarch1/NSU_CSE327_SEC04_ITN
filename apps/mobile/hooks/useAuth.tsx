@@ -13,7 +13,11 @@ interface AuthContextType {
   login: (session: AuthSession) => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
-  updateProfile: (studentId: string, name: string) => Promise<void>;
+  updateProfile: (
+    studentId: string,
+    name: string,
+    targetSemestersLeft?: number
+  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -70,10 +74,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
   }, [queryClient]);
 
-  const updateProfile = useCallback(async (studentId: string, name: string) => {
+  const updateProfile = useCallback(async (
+    studentId: string,
+    name: string,
+    targetSemestersLeft?: number
+  ) => {
     setIsLoading(true);
     try {
-      const updatedSession = await authApi.updateProfile(studentId, name);
+      const updatedSession = await authApi.updateProfile(studentId, name, targetSemestersLeft);
       setSession(updatedSession);
     } finally {
       setIsLoading(false);

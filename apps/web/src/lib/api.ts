@@ -240,6 +240,7 @@ export interface ApiAcademicRecord {
   programName?: string;
   department?: string;
   requiredCredits?: number;
+  targetSemestersLeft?: number;
   targetSemestersRemaining?: number;
   completedCourses: ApiCompletedCourse[];
   creditsCompleted: number;
@@ -252,6 +253,7 @@ export interface NsuProgram {
   name: string;
   department: string;
   requiredCredits: number;
+  programYears?: 4 | 5;
   corePrefixes: string[];
   idSuffixes: string[];
 }
@@ -498,11 +500,21 @@ export const api = {
 
   updateProfile(
     token: string,
-    profile: { studentId: string; name: string; targetSemestersRemaining?: number }
+    profile: {
+      studentId: string;
+      name: string;
+      targetSemestersLeft?: number;
+      targetSemestersRemaining?: number;
+    }
   ): Promise<{
     session: AuthSession;
     record: ApiAcademicRecord;
-    profile: { studentId: string; name: string; targetSemestersRemaining?: number };
+    profile: {
+      studentId: string;
+      name: string;
+      targetSemestersLeft?: number;
+      targetSemestersRemaining?: number;
+    };
   }> {
     return request('/api/auth/profile', {
       method: 'PUT',
@@ -593,6 +605,7 @@ export const api = {
       weightPrereq?: number;
       weightGaps?: number;
       weightPreference?: number;
+      targetSemestersLeft?: number;
     }
   ): Promise<{ plans: Array<{
     algorithm: 'milestone-first' | 'minimize-gaps';
@@ -648,6 +661,16 @@ export interface AuthSession {
   programName?: string;
   department?: string;
   requiredCredits?: number;
+  batchCode?: string;
+  batchLabel?: string;
+  batchTerm?: 'Spring' | 'Summer' | 'Fall';
+  academicSystem?: 'Bi-Semester' | 'Tri-Semester';
+  programYears?: 4 | 5;
+  semestersElapsed?: number;
+  standardTotalSemesters?: number;
+  defaultSemestersLeft?: number;
+  remainingCredits?: number;
+  targetSemestersLeft?: number;
   targetSemestersRemaining?: number;
   advisingStartsAt?: string | null;
   advisingDurationMinutes?: number;

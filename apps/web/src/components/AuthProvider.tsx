@@ -22,7 +22,7 @@ export interface AuthContextValue {
   updateProfile: (
     studentId: string,
     name: string,
-    targetSemestersRemaining?: number
+    targetSemestersLeft?: number
   ) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
   logout: () => void;
@@ -146,7 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (
       studentId: string,
       name: string,
-      targetSemestersRemaining?: number
+      targetSemestersLeft?: number
     ): Promise<AuthSession> => {
       if (!session?.token) {
         throw new Error('A signed-in student session is required to update the profile.');
@@ -157,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const result = await api.updateProfile(session.token, {
           studentId,
           name,
-          ...(targetSemestersRemaining !== undefined ? { targetSemestersRemaining } : {})
+          ...(targetSemestersLeft !== undefined ? { targetSemestersLeft } : {})
         });
         persistSession(result.session);
         return result.session;

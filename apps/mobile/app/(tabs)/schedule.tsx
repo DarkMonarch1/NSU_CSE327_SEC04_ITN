@@ -65,14 +65,19 @@ import { addMobileNotification } from '@/lib/notifications';
 export default function ScheduleScreen() {
   const { colors: c } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
-  const { session } = useAuth();
+  const { session, updateProfile } = useAuth();
   const queryClient = useQueryClient();
+  const [targetSemestersLeft, setTargetSemestersLeft] = useState(
+    session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
+  );
+  const [savingTarget, setSavingTarget] = useState(false);
 
   const [preferences, setPreferences] = useState<AutoAdvisorPreferences>({
     timeWindow: 'Any',
     preferredDays: 'Any',
     preferredFacultyInitials: [],
     targetCredits: 15,
+    targetSemestersLeft: session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4,
     weightPrereq: 40,
     weightGaps: 30,
     weightPreference: 30,
@@ -84,6 +89,42 @@ export default function ScheduleScreen() {
   const [executeError, setExecuteError] = useState<string | null>(null);
 
   const isStudent = session?.role === 'student';
+
+  useEffect(() => {
+    const savedTarget = session?.targetSemestersLeft ?? session?.defaultSemestersLeft;
+    if (savedTarget !== undefined) setTargetSemestersLeft(savedTarget);
+  }, [session?.targetSemestersLeft, session?.defaultSemestersLeft]);
+
+  useEffect(() => {
+    const remaining = Math.max(0, session?.remainingCredits ?? 0);
+    const requiredPerSemester = Math.ceil(remaining / Math.max(1, targetSemestersLeft));
+    const targetCredits =
+      requiredPerSemester <= 9 ? 9 : requiredPerSemester <= 12 ? 12 : requiredPerSemester <= 15 ? 15 : 18;
+    setPreferences((previous) => ({
+      ...previous,
+      targetSemestersLeft,
+      targetCredits
+    }));
+  }, [session?.remainingCredits, targetSemestersLeft]);
+
+  const saveGraduationTarget = async () => {
+    if (!session?.studentId) return;
+    setSavingTarget(true);
+    try {
+      await updateProfile(
+        session.studentId,
+        session.name ?? session.email.split('@')[0],
+        targetSemestersLeft
+      );
+    } catch (error) {
+      Alert.alert(
+        'Could Not Save Target',
+        error instanceof Error ? error.message : 'Please try again.'
+      );
+    } finally {
+      setSavingTarget(false);
+    }
+  };
 
   // Always pass the resolved programCode (CSE for IDs ending in 42) so the
   // advisor scopes recommendations to the student's degree curriculum.
@@ -242,6 +283,38 @@ export default function ScheduleScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {session?.batchCode && session.academicSystem && (
+            <Card style={{ marginBottom: Spacing.md }}>
+              <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
+                Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
+                {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                ({session.standardTotalSemesters} Semesters)
+              </Text>
+              <Text style={{ ...Typography.caption, color: c.textSecondary, marginTop: Spacing.xs }}>
+                Default {session.defaultSemestersLeft} semesters left • about{' '}
+                {Math.ceil((session.remainingCredits ?? 0) / Math.max(1, targetSemestersLeft))} Cr/sem
+              </Text>
+              <Select
+                label="Target semesters to graduate"
+                value={String(targetSemestersLeft)}
+                onChange={(value) => setTargetSemestersLeft(Number(value))}
+                options={Array.from({ length: 15 }, (_, index) => {
+                  const value = String(index + 1);
+                  return { value, label: value };
+                })}
+              />
+              <Button
+                title={savingTarget ? 'Saving...' : 'Save Graduation Target'}
+                variant="secondary"
+                size="sm"
+                loading={savingTarget}
+                disabled={savingTarget}
+                onPress={() => void saveGraduationTarget()}
+              />
+            </Card>
+          )}
+
           {/* Enrolled Courses with Drop / Un-Enroll */}
           {enrolledSections.length > 0 && (
             <Card style={styles.enrolledCard}>

@@ -789,8 +789,16 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         programCode: record.programCode?.trim().toUpperCase() || prev.programCode,
         department: record.department?.trim() || prev.department,
         creditsTotal,
+        targetSemestersLeft:
+          record.targetSemestersLeft ??
+          record.targetSemestersRemaining ??
+          prev.targetSemestersLeft ??
+          prev.targetSemestersRemaining,
         targetSemestersRemaining:
-          record.targetSemestersRemaining ?? prev.targetSemestersRemaining,
+          record.targetSemestersLeft ??
+          record.targetSemestersRemaining ??
+          prev.targetSemestersLeft ??
+          prev.targetSemestersRemaining,
         creditsCompleted: stats.creditsCompleted,
         cgpa: stats.cgpa,
         standing: stats.standing,

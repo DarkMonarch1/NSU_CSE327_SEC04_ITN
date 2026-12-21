@@ -48,6 +48,7 @@ import {
   EmptyState,
   AlertBanner,
   Modal,
+  Select,
 } from '@/components/UI';
 import {
   Plus,
@@ -71,7 +72,7 @@ const LOGGER_PAGE_SIZE = 30;
 export default function TranscriptScreen() {
   const { colors: c, isDark } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
-  const { session, refreshSession } = useAuth();
+  const { session, refreshSession, updateProfile } = useAuth();
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -86,6 +87,10 @@ export default function TranscriptScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [targetSemestersLeft, setTargetSemestersLeft] = useState(
+    session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
+  );
+  const [savingTarget, setSavingTarget] = useState(false);
 
   // Completed courses & record metadata from server
   const [academicRecord, setAcademicRecord] = useState<AcademicRecord | null>(null);
@@ -161,6 +166,31 @@ export default function TranscriptScreen() {
   const programCode = academicRecord?.programCode ?? session?.programCode;
   const programName =
     academicRecord?.programName ?? (programCode ? getProgramName(programCode) : null);
+  const remainingCredits = Math.max(0, requiredCredits - stats.earnedCredits);
+
+  useEffect(() => {
+    const savedTarget = session?.targetSemestersLeft ?? session?.defaultSemestersLeft;
+    if (savedTarget !== undefined) setTargetSemestersLeft(savedTarget);
+  }, [session?.targetSemestersLeft, session?.defaultSemestersLeft]);
+
+  const saveGraduationTarget = async () => {
+    if (!session?.studentId) return;
+    setSavingTarget(true);
+    try {
+      await updateProfile(
+        session.studentId,
+        session.name ?? session.email.split('@')[0],
+        targetSemestersLeft
+      );
+    } catch (error) {
+      Alert.alert(
+        'Could Not Save Target',
+        error instanceof Error ? error.message : 'Please try again.'
+      );
+    } finally {
+      setSavingTarget(false);
+    }
+  };
 
   const resolvedProgram = useMemo<CourseCategoryProgram>(() => {
     const code = (programCode ?? 'GEN').trim().toUpperCase();
@@ -436,6 +466,38 @@ export default function TranscriptScreen() {
                   ]}
                 />
               </View>
+            </Card>
+          )}
+
+          {session?.batchCode && session.academicSystem && (
+            <Card style={{ marginBottom: Spacing.md }}>
+              <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
+                Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
+                {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                {programCode === 'PHR' ? 'B.Pharm' : programCode === 'ARCH' ? 'B.Arch' : programCode}{' '}
+                ({session.standardTotalSemesters} Semesters)
+              </Text>
+              <Text style={{ ...Typography.caption, color: c.textSecondary, marginTop: Spacing.xs }}>
+                Default {session.defaultSemestersLeft} semesters left • about{' '}
+                {Math.ceil(remainingCredits / Math.max(1, targetSemestersLeft))} Cr/sem
+              </Text>
+              <Select
+                label="Target semesters to graduate"
+                value={String(targetSemestersLeft)}
+                onChange={(value) => setTargetSemestersLeft(Number(value))}
+                options={Array.from({ length: 15 }, (_, index) => {
+                  const value = String(index + 1);
+                  return { value, label: value };
+                })}
+              />
+              <Button
+                title={savingTarget ? 'Saving...' : 'Save Graduation Target'}
+                variant="secondary"
+                size="sm"
+                loading={savingTarget}
+                disabled={savingTarget}
+                onPress={() => void saveGraduationTarget()}
+              />
             </Card>
           )}
 

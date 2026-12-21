@@ -167,10 +167,18 @@ export const authApi = {
     return session;
   },
 
-  async updateProfile(studentId: string, name: string): Promise<AuthSession> {
+  async updateProfile(
+    studentId: string,
+    name: string,
+    targetSemestersLeft?: number
+  ): Promise<AuthSession> {
     const data = await request<ProfileUpdateResponse>(ENDPOINTS.auth.profile, {
       method: 'PUT',
-      body: JSON.stringify({ studentId, name }),
+      body: JSON.stringify({
+        studentId,
+        name,
+        ...(targetSemestersLeft !== undefined ? { targetSemestersLeft } : {})
+      }),
     });
     const session: AuthSession = {
       ...data.session,

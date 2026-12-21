@@ -145,7 +145,9 @@ export default function StudentDashboardPage() {
   const [preferredDays, setPreferredDays] = useState<'Any' | 'ST' | 'MW' | 'RA'>('Any');
   const [preferredFacultyInitials, setPreferredFacultyInitials] = useState<string>('');
   const [targetCredits, setTargetCredits] = useState<number>(15);
-  const [targetSemestersRemaining, setTargetSemestersRemaining] = useState(4);
+  const [targetSemestersRemaining, setTargetSemestersRemaining] = useState(
+    session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
+  );
   const [quoteDate, setQuoteDate] = useState(() => new Date().toDateString());
   const [savingGraduationTarget, setSavingGraduationTarget] = useState(false);
   const [graduationTargetNotice, setGraduationTargetNotice] = useState<string | null>(null);
@@ -360,10 +362,24 @@ export default function StudentDashboardPage() {
   }, [authReady, advisingWindow, session?.email, session?.token, student.email]);
 
   useEffect(() => {
-    if (student.targetSemestersRemaining !== undefined) {
-      setTargetSemestersRemaining(student.targetSemestersRemaining);
-    }
-  }, [student.targetSemestersRemaining]);
+    const savedTarget =
+      session?.targetSemestersLeft ??
+      student.targetSemestersLeft ??
+      student.targetSemestersRemaining ??
+      session?.defaultSemestersLeft;
+    if (savedTarget !== undefined) setTargetSemestersRemaining(savedTarget);
+  }, [
+    session?.targetSemestersLeft,
+    session?.defaultSemestersLeft,
+    student.targetSemestersLeft,
+    student.targetSemestersRemaining
+  ]);
+
+  useEffect(() => {
+    const remaining = Math.max(0, student.creditsTotal - student.creditsCompleted);
+    const requiredPerSemester = Math.ceil(remaining / Math.max(1, targetSemestersRemaining));
+    setTargetCredits(requiredPerSemester <= 9 ? 9 : requiredPerSemester <= 12 ? 12 : requiredPerSemester <= 15 ? 15 : 18);
+  }, [student.creditsCompleted, student.creditsTotal, targetSemestersRemaining]);
 
   useEffect(() => {
     const now = new Date();
@@ -402,7 +418,7 @@ export default function StudentDashboardPage() {
       await api.updateProfile(session.token, {
         studentId: session.studentId,
         name: student.name,
-        targetSemestersRemaining
+        targetSemestersLeft: targetSemestersRemaining
       });
       await refreshAcademicRecord();
       setGraduationTargetNotice('Graduation target saved.');
@@ -494,6 +510,7 @@ export default function StudentDashboardPage() {
         preferredDays,
         preferredFacultyInitials: preferredFacultyInitials.split(',').map(s => s.trim()).filter(Boolean),
         targetCredits,
+        targetSemestersLeft: targetSemestersRemaining,
         weightPrereq,
         weightGaps,
         weightPreference
@@ -1380,9 +1397,17 @@ export default function StudentDashboardPage() {
                     <div className="text-[10px] text-slate-400">
                       {student.program} &bull; <span className="font-mono tabular-nums">{student.creditsTotal} Cr required</span>
                     </div>
+                    {session?.batchCode && session.academicSystem && (
+                      <div className="text-[10px] font-semibold text-indigo-700">
+                        Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
+                        {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                        {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                        ({session.standardTotalSemesters} Semesters) • Default {session.defaultSemestersLeft} left
+                      </div>
+                    )}
                     <div className="flex items-center gap-2 pt-2">
                       <label htmlFor="graduation-semesters" className="text-[10px] text-slate-500">
-                        Semesters to graduation
+                        Target semesters to graduate
                       </label>
                       <select
                         id="graduation-semesters"
@@ -1390,7 +1415,7 @@ export default function StudentDashboardPage() {
                         onChange={(event) => setTargetSemestersRemaining(Number(event.target.value))}
                         className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
                       >
-                        {Array.from({ length: 16 }, (_, index) => index + 1).map((count) => (
+                        {Array.from({ length: 15 }, (_, index) => index + 1).map((count) => (
                           <option key={count} value={count}>{count}</option>
                         ))}
                       </select>
@@ -1402,6 +1427,9 @@ export default function StudentDashboardPage() {
                       >
                         {savingGraduationTarget ? 'Saving…' : 'Save target'}
                       </button>
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      About {Math.ceil(Math.max(0, student.creditsTotal - student.creditsCompleted) / Math.max(1, targetSemestersRemaining))} Cr/sem to graduate
                     </div>
                     {graduationTargetNotice && (
                       <div className="text-[10px] text-slate-500">{graduationTargetNotice}</div>

@@ -67,7 +67,7 @@ function sortByCourseCode(a: UniqueCourse, b: UniqueCourse): number {
 }
 
 export default function CompletedCoursesPage() {
-  const { session, isReady } = useAuth();
+  const { session, isReady, updateProfile } = useAuth();
   const {
     student,
     sections: fallbackSections,
@@ -86,11 +86,22 @@ export default function CompletedCoursesPage() {
   const [isLoadingTranscript, setIsLoadingTranscript] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
+  const [targetSemestersLeft, setTargetSemestersLeft] = useState(
+    session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
+  );
+  const [savingTarget, setSavingTarget] = useState(false);
+  const [targetNotice, setTargetNotice] = useState<string | null>(null);
 
   // Unique catalog courses + NSU program registry
   const [courses, setCourses] = useState<UniqueCourse[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [programRegistry, setProgramRegistry] = useState<NsuProgramRegistry | null>(null);
+
+  useEffect(() => {
+    const savedTarget =
+      session?.targetSemestersLeft ?? session?.defaultSemestersLeft;
+    if (savedTarget !== undefined) setTargetSemestersLeft(savedTarget);
+  }, [session?.targetSemestersLeft, session?.defaultSemestersLeft]);
 
   // Unique course logger filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -384,6 +395,20 @@ export default function CompletedCoursesPage() {
     }
   };
 
+  const handleSaveGraduationTarget = async () => {
+    if (!session?.studentId) return;
+    setSavingTarget(true);
+    setTargetNotice(null);
+    try {
+      await updateProfile(session.studentId, session.name ?? student.name, targetSemestersLeft);
+      setTargetNotice('Graduation target saved.');
+    } catch (error) {
+      setTargetNotice(error instanceof Error ? error.message : 'Could not save your target.');
+    } finally {
+      setSavingTarget(false);
+    }
+  };
+
   // Import an NSU RDS3 grade-history PDF, merge pairs, save and refresh stats.
   const handleRds3Upload = async (file: File | null | undefined) => {
     if (!file || !session?.token) return;
@@ -504,6 +529,46 @@ export default function CompletedCoursesPage() {
                 )}
               </div>
             </div>
+
+            {session?.batchCode && session.academicSystem && (
+              <section className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 dark:border-indigo-900 dark:bg-indigo-950/30">
+                <div className="text-sm font-bold text-indigo-900 dark:text-indigo-100">
+                  Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
+                  {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                  {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                  ({session.standardTotalSemesters} Semesters)
+                </div>
+                <div className="mt-1 text-xs text-indigo-700 dark:text-indigo-300">
+                  Default {session.defaultSemestersLeft} semesters left • {Math.ceil(
+                    Math.max(0, totalCredits - earnedCredits) / Math.max(1, targetSemestersLeft)
+                  )} Cr/sem at your selected pace
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <label htmlFor="completed-graduation-target" className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Target semesters to graduate
+                  </label>
+                  <select
+                    id="completed-graduation-target"
+                    value={targetSemestersLeft}
+                    onChange={(event) => setTargetSemestersLeft(Number(event.target.value))}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {Array.from({ length: 15 }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>{count}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={savingTarget}
+                    onClick={() => void handleSaveGraduationTarget()}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    {savingTarget ? 'Saving…' : 'Save target'}
+                  </button>
+                  {targetNotice && <span className="text-xs text-slate-500">{targetNotice}</span>}
+                </div>
+              </section>
+            )}
 
             {(importStatus || importError) && (
               <div

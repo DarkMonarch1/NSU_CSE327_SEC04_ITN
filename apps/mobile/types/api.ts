@@ -85,6 +85,20 @@ export interface AuthSession {
   rememberDevice?: boolean;
   name?: string;
   programCode?: string;
+  programName?: string;
+  department?: string;
+  requiredCredits?: number;
+  batchCode?: string;
+  batchLabel?: string;
+  batchTerm?: 'Spring' | 'Summer' | 'Fall';
+  academicSystem?: 'Bi-Semester' | 'Tri-Semester';
+  programYears?: 4 | 5;
+  semestersElapsed?: number;
+  standardTotalSemesters?: number;
+  defaultSemestersLeft?: number;
+  remainingCredits?: number;
+  targetSemestersLeft?: number;
+  targetSemestersRemaining?: number;
   advisingStartsAt?: string | null;
   advisingDurationMinutes?: number;
   advisingWindowResetAt?: string | null;
@@ -115,6 +129,7 @@ export interface StudentProgram {
   programName: string;
   department: string;
   requiredCredits: number;
+  programYears?: 4 | 5;
 }
 
 export interface CompletedCourse {
@@ -133,6 +148,17 @@ export interface AcademicRecord {
   programName?: string;
   department?: string;
   requiredCredits?: number;
+  batchCode?: string;
+  batchLabel?: string;
+  batchTerm?: 'Spring' | 'Summer' | 'Fall';
+  academicSystem?: 'Bi-Semester' | 'Tri-Semester';
+  programYears?: 4 | 5;
+  semestersElapsed?: number;
+  standardTotalSemesters?: number;
+  defaultSemestersLeft?: number;
+  remainingCredits?: number;
+  targetSemestersLeft?: number;
+  targetSemestersRemaining?: number;
   completedCourses: CompletedCourse[];
   creditsCompleted: number;
   cgpa: number;
@@ -156,6 +182,8 @@ export interface ProfileUpdateResponse {
     studentId: string;
     name: string;
     program: StudentProgram;
+    targetSemestersLeft?: number;
+    targetSemestersRemaining?: number;
   };
 }
 
@@ -164,6 +192,7 @@ export interface NsuProgram {
   name: string;
   department: string;
   requiredCredits: number;
+  programYears?: 4 | 5;
   corePrefixes: readonly string[] | string[];
   curriculumPrefixes?: readonly string[] | string[];
   curriculumCodes?: readonly string[] | string[];
@@ -186,6 +215,7 @@ export interface AutoAdvisorPreferences {
   weightPrereq: number;
   weightGaps: number;
   weightPreference: number;
+  targetSemestersLeft?: number;
   /** Detected NSU program code (e.g. CSE) so the advisor scopes recommendations. */
   programCode?: string;
 }
