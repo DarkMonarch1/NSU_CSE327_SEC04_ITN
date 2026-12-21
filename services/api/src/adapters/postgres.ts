@@ -437,7 +437,10 @@ export class PostgresStudentRepository implements StudentRepository {
       name: row.display_name ? String(row.display_name) : null,
       ...(program ? { program } : {}),
       ...(row.target_semesters_remaining !== null && row.target_semesters_remaining !== undefined
-        ? { targetSemestersRemaining: Number(row.target_semesters_remaining) }
+        ? {
+            targetSemestersLeft: Number(row.target_semesters_remaining),
+            targetSemestersRemaining: Number(row.target_semesters_remaining)
+          }
         : {})
     };
   }
@@ -465,7 +468,7 @@ export class PostgresStudentRepository implements StudentRepository {
         profile.program?.programName ?? null,
         profile.program?.department ?? null,
         profile.program?.requiredCredits ?? null,
-        profile.targetSemestersRemaining ?? null
+        profile.targetSemestersLeft ?? profile.targetSemestersRemaining ?? null
       ]
     );
   }

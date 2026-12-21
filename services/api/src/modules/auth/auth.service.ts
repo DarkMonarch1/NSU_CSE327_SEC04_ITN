@@ -273,7 +273,7 @@ export class AuthService {
     token: string,
     rawStudentId: string,
     rawName: string,
-    rawTargetSemestersRemaining?: number
+    rawTargetSemestersLeft?: number
   ): Promise<ProfileUpdateResult> {
     const current = await this.sessions.findByToken(token);
     if (!current || this.clock() > new Date(current.expiresAt)) {
@@ -293,19 +293,24 @@ export class AuthService {
       throw new ValidationError('Display name must be between 2 and 80 characters.');
     }
     if (
-      rawTargetSemestersRemaining !== undefined &&
-      (!Number.isInteger(rawTargetSemestersRemaining) ||
-        rawTargetSemestersRemaining < 1 ||
-        rawTargetSemestersRemaining > 16)
+      rawTargetSemestersLeft !== undefined &&
+      (!Number.isInteger(rawTargetSemestersLeft) ||
+        rawTargetSemestersLeft < 1 ||
+        rawTargetSemestersLeft > 15)
     ) {
-      throw new ValidationError('Target semesters remaining must be a whole number from 1 to 16.');
+      throw new ValidationError('Target semesters left must be a whole number from 1 to 15.');
     }
 
     const [previousRecord, targetRecord] = await Promise.all([
       this.students.findAcademicRecord(current.studentId),
       current.studentId === studentId ? Promise.resolve(null) : this.students.findAcademicRecord(studentId)
     ]);
-    const existingProfile = await this.students.findStudentProfile(studentId);
+    const [existingProfile, previousProfile] = await Promise.all([
+      this.students.findStudentProfile(studentId),
+      current.studentId === studentId
+        ? Promise.resolve(null)
+        : this.students.findStudentProfile(current.studentId)
+    ]);
 
     // Preserve transcript history if the record was previously keyed by the
     // placeholder email ID. The target record wins on duplicate course codes.
@@ -326,13 +331,22 @@ export class AuthService {
     };
 
     await this.students.upsertAcademicRecord(record);
-    const targetSemestersRemaining =
-      rawTargetSemestersRemaining ?? existingProfile?.targetSemestersRemaining;
+    const targetSemestersLeft =
+      rawTargetSemestersLeft ??
+      existingProfile?.targetSemestersLeft ??
+      existingProfile?.targetSemestersRemaining ??
+      previousProfile?.targetSemestersLeft ??
+      previousProfile?.targetSemestersRemaining;
     const profile = {
       studentId,
       name,
       program: programSnapshot(studentId),
-      ...(targetSemestersRemaining !== undefined ? { targetSemestersRemaining } : {})
+      ...(targetSemestersLeft !== undefined
+        ? {
+            targetSemestersLeft,
+            targetSemestersRemaining: targetSemestersLeft
+          }
+        : {})
     };
     await this.students.upsertStudentProfile(profile);
 

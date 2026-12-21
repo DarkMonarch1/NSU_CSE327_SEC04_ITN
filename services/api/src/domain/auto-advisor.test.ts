@@ -61,6 +61,30 @@ describe('milestone-first program priority', () => {
     title: 'English Composition',
     department: 'English & Mod. Lang'
   });
+
+  describe('target graduation credit pace', () => {
+    it('uses targetSemestersLeft to cap generated schedules to the nearest supported load', () => {
+      const eligible = Array.from({ length: 6 }, (_, index) => {
+        const code = `CSE ${101 + index}`;
+        const entry = course({ code });
+        return {
+          course: entry,
+          section: section({ id: `CSE${101 + index}-01`, courseCode: code })
+        };
+      });
+      const plans = generateSchedules(
+        eligible,
+        record,
+        eligible.map(({ course: entry }) => entry),
+        { ...DEFAULT_PREFERENCES, targetCredits: 18, targetSemestersLeft: 15 },
+        cseProgram
+      );
+
+      expect(plans.length).toBe(2);
+      expect(plans.every((plan) => plan.totalCredits <= 9)).toBe(true);
+      expect(plans.every((plan) => plan.totalCredits > 0)).toBe(true);
+    });
+  });
   const gedSection = section({
     id: 'ENG102-01',
     courseCode: 'ENG 102',

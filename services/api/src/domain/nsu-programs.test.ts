@@ -3,6 +3,7 @@ import {
   GENERAL_UNDERGRADUATE_PROGRAM,
   NSU_PROGRAMS,
   applyPrerequisiteChains,
+  programByCode,
   isCoreCourseForProgram,
   isCourseInProgramCurriculum,
   isUndergraduateCourseCode,
@@ -52,7 +53,7 @@ describe('resolveProgram', () => {
       '42': { code: 'CSE', credits: 130, department: 'CSE' },
       '43': { code: 'EEE', credits: 130, department: 'EEE/ECE' },
       '25': { code: 'CEE', credits: 149, department: 'EEE/ECE' },
-      '10': { code: 'ARCH', credits: 170, department: 'EEE/ECE' },
+      '44': { code: 'ARCH', credits: 175, department: 'EEE/ECE' },
       '30': { code: 'BBA', credits: 120, department: 'BBA' },
       '20': { code: 'ECO', credits: 120, department: 'BBA' },
       '46': { code: 'PHR', credits: 160, department: 'MAT/PHY/CHE' },
@@ -87,12 +88,14 @@ describe('resolveProgram', () => {
     const tabs = new Set(['All', 'CSE', 'EEE/ECE', 'BBA', 'MAT/PHY/CHE', 'ENG/GED', 'Archived ITN']);
     for (const program of NSU_PROGRAMS) {
       expect(tabs.has(program.department), `${program.code} -> ${program.department}`).toBe(true);
+      expect(program.programYears).toBe(program.code === 'ARCH' || program.code === 'PHR' ? 5 : 4);
     }
   });
 
   it('formats the `CSE • 130 Cr` badge', () => {
     expect(programBadge(resolveProgram('2412159042'))).toBe('CSE • 130 Cr');
-    expect(programBadge(resolveProgram('2412159010'))).toBe('ARCH • 170 Cr');
+    expect(programBadge(resolveProgram('2412159044'))).toBe('ARCH • 175 Cr');
+    expect(programByCode('PHARM')?.programYears).toBe(5);
   });
 });
 

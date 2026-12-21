@@ -19,6 +19,8 @@ export interface NsuProgram {
   department: string;
   /** Total credits required to graduate. */
   requiredCredits: number;
+  /** Standard degree duration, defaulting to four years when omitted. */
+  programYears?: 4 | 5;
   /** Course-code prefixes treated as core/required for this program. */
   corePrefixes: readonly string[];
   /** Two-digit NSU student-ID suffixes that resolve to this program. */
@@ -34,6 +36,7 @@ export const GENERAL_UNDERGRADUATE_PROGRAM: NsuProgram = {
   name: 'General Undergraduate',
   department: 'All',
   requiredCredits: 130,
+  programYears: 4,
   corePrefixes: [],
   curriculumPrefixes: [],
   curriculumCodes: [],
@@ -125,7 +128,8 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     code: 'ARCH',
     name: 'Bachelor of Architecture (B.Arch)',
     department: 'EEE/ECE',
-    requiredCredits: 170,
+    requiredCredits: 175,
+    programYears: 5,
     corePrefixes: ['ARCH', 'MAT', 'PHY'],
     curriculumPrefixes: ['ARC', 'ARCH'],
     curriculumCodes: [
@@ -140,7 +144,7 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
       'CHE 101',
       'CHE 101L'
     ],
-    idSuffixes: ['10']
+    idSuffixes: ['44']
   },
   {
     code: 'BBA',
@@ -174,6 +178,7 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     name: 'Bachelor of Pharmacy (B.Pharm)',
     department: 'MAT/PHY/CHE',
     requiredCredits: 160,
+    programYears: 5,
     corePrefixes: ['PHR', 'CHE', 'BIO', 'MAT', 'PHY'],
     curriculumPrefixes: ['PHR'],
     curriculumCodes: [
@@ -302,7 +307,10 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     curriculumCodes: [],
     idSuffixes: ['16']
   }
-];
+].map((program): NsuProgram => ({
+  ...program,
+  programYears: program.programYears === 5 ? 5 : 4
+}));
 
 const PROGRAM_BY_SUFFIX: Readonly<Record<string, NsuProgram>> = Object.freeze(
   NSU_PROGRAMS.reduce<Record<string, NsuProgram>>((acc, program) => {
@@ -325,7 +333,8 @@ const PROGRAM_BY_CODE: Readonly<Record<string, NsuProgram>> = Object.freeze(
 
 /** Looks a program up by its badge code (e.g. persisted `CSE`), else null. */
 export function programByCode(code: string | null | undefined): NsuProgram | null {
-  return PROGRAM_BY_CODE[String(code ?? '').trim().toUpperCase()] ?? null;
+  const normalized = String(code ?? '').trim().toUpperCase();
+  return PROGRAM_BY_CODE[normalized === 'PHARM' ? 'PHR' : normalized] ?? null;
 }
 
 /** NSU IDs are exactly 10 digits; anything else has no resolvable program. */

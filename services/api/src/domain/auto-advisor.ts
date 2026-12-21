@@ -15,6 +15,7 @@ import {
   resolveProgram,
   NsuProgram
 } from './nsu-programs';
+import { recommendedCreditsPerSemester } from './nsu-batch';
 
 export type AlgorithmName = 'milestone-first' | 'minimize-gaps';
 
@@ -28,6 +29,8 @@ export interface AutoAdvisorPreferences {
   /** Target credit cap (e.g. 9, 12, 15 or 18) */
   targetCredits: number;
   /** Preferred number of semesters remaining before graduation. */
+  targetSemestersLeft?: number;
+  /** Compatibility alias for existing advisor clients. */
   targetSemestersRemaining?: number;
   /** Weight for prerequisite/milestone unlock (0–100) */
   weightPrereq: number;
@@ -56,6 +59,13 @@ export interface GeneratedPlan {
   preferenceScore: number; // 0–100, higher = better matches user preferences
   coursesUnlocked: string[]; // downstream courses now eligible
   clashes: { courseCodeA: string; courseCodeB: string; day: string; message: string }[];
+}
+
+export function targetCreditsForPace(recommendedCredits: number): 9 | 12 | 15 | 18 {
+  if (recommendedCredits <= 9) return 9;
+  if (recommendedCredits <= 12) return 12;
+  if (recommendedCredits <= 15) return 15;
+  return 18;
 }
 
 /** Highest credit load an auto-generated plan may target (NSU hard ceiling is 18). */
@@ -656,25 +666,20 @@ export function generateSchedules(
   program?: NsuProgram | null
 ): GeneratedPlan[] {
   const resolvedProgram = program ?? resolveProgram(record.studentId);
-  const pacedPreferences =
-    prefs.targetSemestersRemaining !== undefined &&
-    Number.isInteger(prefs.targetSemestersRemaining) &&
-    prefs.targetSemestersRemaining > 0
-      ? {
-          ...prefs,
-          targetCredits: Math.max(
-            12,
-            Math.min(
-              18,
-              Math.ceil(
-                Math.max(0, resolvedProgram.requiredCredits - record.creditsCompleted) /
-                  prefs.targetSemestersRemaining /
-                  3
-              ) * 3
-            )
-          )
-        }
-      : prefs;
+  const semestersLeft = prefs.targetSemestersLeft ?? prefs.targetSemestersRemaining;
+  const recommendedCredits =
+    semestersLeft !== undefined && Number.isInteger(semestersLeft) && semestersLeft > 0
+      ? recommendedCreditsPerSemester(
+          Math.max(0, resolvedProgram.requiredCredits - record.creditsCompleted),
+          semestersLeft
+        )
+      : null;
+  const pacedPreferences = recommendedCredits === null
+    ? prefs
+    : {
+        ...prefs,
+        targetCredits: targetCreditsForPace(recommendedCredits)
+      };
 
   const lockedCourseCodes = new Set(
     record.completedCourses

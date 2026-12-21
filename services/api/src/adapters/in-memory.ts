@@ -181,13 +181,21 @@ export class InMemoryStudentRepository implements StudentRepository {
   async upsertStudentProfile(profile: StudentProfile): Promise<void> {
     const existing = this.profiles.get(profile.studentId);
     const program = profile.program ?? existing?.program;
-    const targetSemestersRemaining =
-      profile.targetSemestersRemaining ?? existing?.targetSemestersRemaining;
+    const targetSemestersLeft =
+      profile.targetSemestersLeft ??
+      profile.targetSemestersRemaining ??
+      existing?.targetSemestersLeft ??
+      existing?.targetSemestersRemaining;
     const next: StudentProfile = {
       studentId: profile.studentId,
       name: profile.name ?? existing?.name ?? null,
       ...(program ? { program: { ...program } } : {}),
-      ...(targetSemestersRemaining !== undefined ? { targetSemestersRemaining } : {})
+      ...(targetSemestersLeft !== undefined
+        ? {
+            targetSemestersLeft,
+            targetSemestersRemaining: targetSemestersLeft
+          }
+        : {})
     };
     this.profiles.set(profile.studentId, next);
   }

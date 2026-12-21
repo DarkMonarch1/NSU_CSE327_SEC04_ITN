@@ -142,12 +142,17 @@ describe('graduation target profile preference', () => {
       .send({
         studentId: '2412159042',
         name: 'Ratul',
-        targetSemestersRemaining: 4
+        targetSemestersLeft: 4
       });
 
     expect(savedProfile.status).toBe(200);
+    expect(savedProfile.body.profile.targetSemestersLeft).toBe(4);
     expect(savedProfile.body.profile.targetSemestersRemaining).toBe(4);
+    expect(savedProfile.body.session.targetSemestersLeft).toBe(4);
     expect(savedProfile.body.session.targetSemestersRemaining).toBe(4);
+    expect(savedProfile.body.session.batchLabel).toBe('Batch 241 • Spring 2024');
+    expect(savedProfile.body.session.academicSystem).toBe('Bi-Semester');
+    expect(savedProfile.body.session.programYears).toBe(4);
 
     const currentSession = await request(app)
       .get('/api/auth/me')
@@ -161,7 +166,7 @@ describe('graduation target profile preference', () => {
       .send({
         studentId: '2412159042',
         name: 'Ratul',
-        targetSemestersRemaining: '4'
+        targetSemestersLeft: '4'
       });
     expect(invalidTarget.status).toBe(422);
   });
@@ -341,12 +346,21 @@ describe('GET /api/nsu-programs', () => {
     expect(res.body.programs.length).toBeGreaterThanOrEqual(18);
 
     const cse = res.body.programs.find((program: { code: string }) => program.code === 'CSE');
-    expect(cse).toMatchObject({ department: 'CSE', requiredCredits: 130, idSuffixes: ['42'] });
+    expect(cse).toMatchObject({
+      department: 'CSE',
+      requiredCredits: 130,
+      programYears: 4,
+      idSuffixes: ['42']
+    });
 
     const architecture = res.body.programs.find(
       (program: { code: string }) => program.code === 'ARCH'
     );
-    expect(architecture.requiredCredits).toBe(170);
+    expect(architecture).toMatchObject({
+      requiredCredits: 175,
+      programYears: 5,
+      idSuffixes: ['44']
+    });
 
     expect(res.body.fallback).toMatchObject({ code: 'GEN', requiredCredits: 130 });
   });

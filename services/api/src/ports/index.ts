@@ -40,6 +40,8 @@ export interface StudentProfile {
   name: string | null;
   /** Absent on rows written before program resolution existed. */
   program?: StudentProgram;
+  targetSemestersLeft?: number;
+  /** Compatibility alias for existing profile consumers. */
   targetSemestersRemaining?: number;
 }
 

@@ -35,22 +35,33 @@ import {
   resolveNsuCredits,
   resolveProgram
 } from './domain/nsu-programs';
+import { decodeNsuBatch } from './domain/nsu-batch';
 import { extractRds3CourseGrades } from './modules/student/rds3-parser';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
 /** Program fields attached to every authenticated session payload. */
 async function programInfoFor(services: AppServices, studentId: string) {
-  const [program, profile] = await Promise.all([
+  const [program, profile, record] = await Promise.all([
     Promise.resolve(resolveProgram(studentId)),
-    services.advising.getStudentProfile(studentId)
+    services.advising.getStudentProfile(studentId),
+    services.store.students.findAcademicRecord(studentId)
   ]);
+  const batch = decodeNsuBatch(studentId, program, record?.creditsCompleted ?? 0);
+  const targetSemestersLeft =
+    profile?.targetSemestersLeft ??
+    profile?.targetSemestersRemaining ??
+    batch?.defaultSemestersLeft;
   return {
     programCode: program.code,
     programName: program.name,
     department: program.department,
     requiredCredits: program.requiredCredits,
-    ...(profile?.targetSemestersRemaining !== undefined
-      ? { targetSemestersRemaining: profile.targetSemestersRemaining }
+    ...(batch ?? {}),
+    ...(targetSemestersLeft !== undefined
+      ? {
+          targetSemestersLeft,
+          targetSemestersRemaining: targetSemestersLeft
+        }
       : {})
   };
 }
@@ -80,7 +91,7 @@ async function studentSessionInfoFor(services: AppServices, session: AuthSession
       personalWindow?.advisingDurationMinutes ?? globalWindow.durationMinutes,
     advisingWindowResetAt: personalWindow?.advisingWindowResetAt ?? null,
     targetGraduationSemesters:
-      personalWindow?.targetGraduationSemesters ?? programInfo.targetSemestersRemaining ?? null,
+      personalWindow?.targetGraduationSemesters ?? programInfo.targetSemestersLeft ?? null,
     advisingWindowUpdatedAt: personalWindow?.updatedAt ?? globalWindow.updatedAt
   };
 }
@@ -243,18 +254,19 @@ export function buildRouter(services: AppServices): Router {
         res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
         return;
       }
-      const { studentId, name, targetSemestersRemaining } = req.body ?? {};
+      const { studentId, name, targetSemestersLeft, targetSemestersRemaining } = req.body ?? {};
+      const target = targetSemestersLeft ?? targetSemestersRemaining;
       if (
-        targetSemestersRemaining !== undefined &&
-        typeof targetSemestersRemaining !== 'number'
+        target !== undefined &&
+        (typeof target !== 'number' || !Number.isInteger(target) || target < 1 || target > 15)
       ) {
-        throw new ValidationError('targetSemestersRemaining must be a whole number from 1 to 16.');
+        throw new ValidationError('targetSemestersLeft must be a whole number from 1 to 15.');
       }
       const result = await services.auth.updateStudentProfile(
         token,
         typeof studentId === 'string' ? studentId : '',
         typeof name === 'string' ? name : '',
-        targetSemestersRemaining
+        target
       );
       const programInfo = await studentSessionInfoFor(services, result.session);
       res.json({
@@ -408,8 +420,13 @@ export function buildRouter(services: AppServices): Router {
           studentId: record.studentId,
           name: profile?.name ?? null,
           ...program,
-          ...(profile?.targetSemestersRemaining !== undefined
-            ? { targetSemestersRemaining: profile.targetSemestersRemaining }
+          ...((profile?.targetSemestersLeft ?? profile?.targetSemestersRemaining) !== undefined
+            ? {
+                targetSemestersLeft:
+                  profile?.targetSemestersLeft ?? profile?.targetSemestersRemaining,
+                targetSemestersRemaining:
+                  profile?.targetSemestersLeft ?? profile?.targetSemestersRemaining
+              }
             : {}),
           completedCourses: enrichedCompleted
         }
@@ -605,10 +622,22 @@ export function buildRouter(services: AppServices): Router {
         preferredDays,
         preferredFacultyInitials,
         targetCredits,
+        targetSemestersLeft,
+        targetSemestersRemaining,
         weightPrereq,
         weightGaps,
         weightPreference
       } = req.body ?? {};
+      const requestedSemestersLeft = targetSemestersLeft ?? targetSemestersRemaining;
+      if (
+        requestedSemestersLeft !== undefined &&
+        (typeof requestedSemestersLeft !== 'number' ||
+          !Number.isInteger(requestedSemestersLeft) ||
+          requestedSemestersLeft < 1 ||
+          requestedSemestersLeft > 15)
+      ) {
+        throw new ValidationError('targetSemestersLeft must be a whole number from 1 to 15.');
+      }
 
       // Validate preferences
       const prefs = {
@@ -619,6 +648,7 @@ export function buildRouter(services: AppServices): Router {
         weightPrereq: typeof weightPrereq === 'number' ? weightPrereq : 40,
         weightGaps: typeof weightGaps === 'number' ? weightGaps : 30,
         weightPreference: typeof weightPreference === 'number' ? weightPreference : 30,
+        targetSemestersLeft: requestedSemestersLeft,
         targetSemestersRemaining: undefined as number | undefined
       };
 
@@ -627,9 +657,6 @@ export function buildRouter(services: AppServices): Router {
         services.advising.getStudentRecord(session.studentId),
         services.advising.getStudentProfile(session.studentId)
       ]);
-      if (profile?.targetSemestersRemaining !== undefined) {
-        prefs.targetSemestersRemaining = profile.targetSemestersRemaining;
-      }
 
       // Get all eligible sections (prereqs met, open seats, not archived)
       const allSections = await services.catalog.listSections({ termCode: CURRENT_TERM_CODE });
@@ -637,6 +664,16 @@ export function buildRouter(services: AppServices): Router {
       const studentProgram = await services.advising.getStudentProgram(session.studentId);
       const program =
         programByCode(studentProgram.programCode) ?? resolveProgram(session.studentId);
+      const batch = decodeNsuBatch(session.studentId, program, record.creditsCompleted);
+      const effectiveSemestersLeft =
+        requestedSemestersLeft ??
+        profile?.targetSemestersLeft ??
+        profile?.targetSemestersRemaining ??
+        batch?.defaultSemestersLeft;
+      if (effectiveSemestersLeft !== undefined) {
+        prefs.targetSemestersLeft = effectiveSemestersLeft;
+        prefs.targetSemestersRemaining = effectiveSemestersLeft;
+      }
 
       const courseMap = new Map<string, { course: Course; sections: Section[] }>();
       for (const course of allCourses) {
@@ -1103,7 +1140,10 @@ export function buildRouter(services: AppServices): Router {
               advisingDurationMinutes,
               advisingWindowResetAt,
               targetGraduationSemesters:
-                personalWindow?.targetGraduationSemesters ?? profile?.targetSemestersRemaining ?? null,
+                personalWindow?.targetGraduationSemesters ??
+                profile?.targetSemestersLeft ??
+                profile?.targetSemestersRemaining ??
+                null,
               updatedAt: personalWindow?.updatedAt ?? null,
               status: statusForAdvisingWindow(
                 advisingStartsAt,
@@ -1168,7 +1208,10 @@ export function buildRouter(services: AppServices): Router {
           ? new Date().toISOString()
           : existing?.advisingWindowResetAt ?? null,
         targetGraduationSemesters:
-          existing?.targetGraduationSemesters ?? profile?.targetSemestersRemaining ?? null,
+          existing?.targetGraduationSemesters ??
+          profile?.targetSemestersLeft ??
+          profile?.targetSemestersRemaining ??
+          null,
         updatedAt: new Date().toISOString()
       });
       res.json({
