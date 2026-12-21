@@ -17,7 +17,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useAuth } from '@/hooks/useAuth';
-import { facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
+import { catalogApi, facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
 import {
   Colors,
   Typography,
@@ -50,6 +50,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 const ITN_EMAIL = 'intisar.naheen@northsouth.edu';
 const QUICK_STEPS = [1, 2, 5, 10] as const;
 const DEFAULT_ROOM_MAX = 55;
+const OVERSIGHT_DEPARTMENTS = [
+  { label: 'All', value: 'All' },
+  { label: 'ECE / CSE / EEE', value: 'ECE / CSE' },
+  { label: 'MAT / PHY / CHE', value: 'MAT/PHY/CHE' },
+  { label: 'BBA', value: 'BBA' },
+  { label: 'ENG / GED', value: 'ENG/GED' },
+] as const;
 
 export default function FacultyScreen() {
   const { colors: c } = useTheme();
@@ -58,7 +65,17 @@ export default function FacultyScreen() {
   const queryClient = useQueryClient();
   const isItn = session?.email?.trim().toLowerCase() === ITN_EMAIL;
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'my' | 'all'>('my');
+  const [allSearch, setAllSearch] = useState('');
+  const [allDepartment, setAllDepartment] = useState('All');
+  const [allPage, setAllPage] = useState(1);
 
+  const facultySectionsQuery = useQuery({
+    queryKey: ['facultySections', session?.email],
+    queryFn: facultyApi.getMySections,
+    enabled: session?.role === 'faculty',
+    staleTime: 1000 * 60 * 2,
+  });
   const {
     data,
     isLoading,
@@ -66,11 +83,20 @@ export default function FacultyScreen() {
     isError,
     refetch,
     error,
-  } = useQuery({
-    queryKey: ['facultySections', session?.email],
-    queryFn: facultyApi.getMySections,
-    enabled: session?.role === 'faculty',
-    staleTime: 1000 * 60 * 2,
+  } = facultySectionsQuery;
+
+  const allCatalogQuery = useQuery({
+    queryKey: ['allCatalogFacultySections', allSearch, allDepartment, allPage],
+    queryFn: () =>
+      catalogApi.getSections({
+        search: allSearch,
+        department: allDepartment,
+        page: allPage,
+        limit: 24,
+        includeArchived: false,
+      }),
+    enabled: isItn && viewMode === 'all',
+    staleTime: 1000 * 60,
   });
 
   const seatRequestsQuery = useQuery({
@@ -86,6 +112,7 @@ export default function FacultyScreen() {
       facultyApi.expandSectionCapacity(sectionId, { newCapacity }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['facultySections'] });
+      queryClient.invalidateQueries({ queryKey: ['allCatalogFacultySections'] });
     },
   });
 
@@ -115,11 +142,18 @@ export default function FacultyScreen() {
     },
   });
 
-  const sections = data?.sections ?? [];
-  const total = data?.total ?? sections.length;
+  const sections =
+    viewMode === 'all' && isItn
+      ? allCatalogQuery.data?.items ?? []
+      : data?.sections ?? [];
+  const total =
+    viewMode === 'all' && isItn
+      ? allCatalogQuery.data?.total ?? 0
+      : data?.total ?? sections.length;
 
   const handleRefresh = () => {
-    refetch();
+    if (viewMode === 'all' && isItn) allCatalogQuery.refetch();
+    else refetch();
     if (isItn) seatRequestsQuery.refetch();
   };
 
@@ -179,7 +213,7 @@ export default function FacultyScreen() {
     );
   };
 
-  if (isLoading) {
+  if (viewMode === 'my' && isLoading) {
     return (
       <Screen style={{ flex: 1, justifyContent: 'center' }}>
         <LoadingSpinner />
@@ -187,7 +221,7 @@ export default function FacultyScreen() {
     );
   }
 
-  if (isError) {
+  if (viewMode === 'my' && isError) {
     return (
       <Screen>
         <EmptyState
@@ -221,9 +255,36 @@ export default function FacultyScreen() {
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
           <View style={styles.listHeader}>
+            {isItn && (
+              <View style={styles.viewToggle}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: viewMode === 'my' }}
+                  style={[styles.viewToggleButton, viewMode === 'my' && styles.viewToggleButtonActive]}
+                  onPress={() => setViewMode('my')}
+                >
+                  <Text style={[styles.viewToggleText, viewMode === 'my' && styles.viewToggleTextActive]}>
+                    My Sections
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: viewMode === 'all' }}
+                  style={[styles.viewToggleButton, viewMode === 'all' && styles.viewToggleButtonActive]}
+                  onPress={() => setViewMode('all')}
+                >
+                  <Text style={[styles.viewToggleText, viewMode === 'all' && styles.viewToggleTextActive]}>
+                    All Courses
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
             <View style={styles.summaryBar}>
               <Text style={[styles.summaryText, Typography.numeric]}>
-                Showing {sections.length} of {total} assigned section{total !== 1 ? 's' : ''}
+                Showing {sections.length} of {total}{' '}
+                {viewMode === 'all'
+                  ? `catalog sections • Page ${allPage} of ${allCatalogQuery.data?.totalPages ?? 1}`
+                  : `assigned section${total !== 1 ? 's' : ''}`}
               </Text>
               <Button
                 variant="ghost"
@@ -233,7 +294,48 @@ export default function FacultyScreen() {
                 style={{ width: 'auto' }}
               />
             </View>
-            {isItn && (
+            {isItn && viewMode === 'all' && (
+              <View style={styles.allCoursesTools}>
+                <TextInput
+                  value={allSearch}
+                  onChangeText={(value) => {
+                    setAllPage(1);
+                    setAllSearch(value);
+                  }}
+                  placeholder="Search course, title, faculty, or room"
+                  placeholderTextColor={c.textMuted}
+                  style={styles.allCoursesSearch}
+                  accessibilityLabel="Search all course sections"
+                />
+                <View style={styles.departmentFilters}>
+                  {OVERSIGHT_DEPARTMENTS.map((department) => (
+                    <TouchableOpacity
+                      key={department.value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: allDepartment === department.value }}
+                      style={[
+                        styles.departmentFilter,
+                        allDepartment === department.value && styles.departmentFilterActive,
+                      ]}
+                      onPress={() => {
+                        setAllPage(1);
+                        setAllDepartment(department.value);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.departmentFilterText,
+                          allDepartment === department.value && styles.departmentFilterTextActive,
+                        ]}
+                      >
+                        {department.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+            {isItn && viewMode === 'my' && (
               <SeatRequestQueue
                 requests={pendingRequests}
                 loading={seatRequestsQuery.isLoading}
@@ -245,15 +347,55 @@ export default function FacultyScreen() {
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            title="No Assigned Sections"
-            subtitle="You don't have any sections assigned for this term"
-            icon={<BookOpen size={48} color={c.textMuted} />}
-          />
+          viewMode === 'all' && allCatalogQuery.isLoading ? (
+            <LoadingSpinner />
+          ) : viewMode === 'all' && allCatalogQuery.isError ? (
+            <EmptyState
+              title="Failed to Load Catalog"
+              subtitle={allCatalogQuery.error instanceof Error
+                ? allCatalogQuery.error.message
+                : 'Could not load catalog sections.'}
+              icon={<AlertCircle size={48} color={c.error} />}
+              action={<Button title="Retry" onPress={() => allCatalogQuery.refetch()} />}
+            />
+          ) : (
+            <EmptyState
+              title={viewMode === 'all' ? 'No Matching Sections' : 'No Assigned Sections'}
+              subtitle={
+                viewMode === 'all'
+                  ? 'Try another search or department.'
+                  : "You don't have any sections assigned for this term"
+              }
+              icon={<BookOpen size={48} color={c.textMuted} />}
+            />
+          )
+        }
+        ListFooterComponent={
+          viewMode === 'all' && allCatalogQuery.data ? (
+            <View style={styles.pageControls}>
+              <Button
+                title="Previous"
+                variant="secondary"
+                disabled={allPage <= 1 || allCatalogQuery.isFetching}
+                onPress={() => setAllPage((page) => page - 1)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Next"
+                variant="secondary"
+                disabled={allPage >= allCatalogQuery.data.totalPages || allCatalogQuery.isFetching}
+                onPress={() => setAllPage((page) => page + 1)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          ) : null
         }
         refreshControl={
           <RefreshControl
-            refreshing={isRefetching || seatRequestsQuery.isFetching}
+            refreshing={
+              (viewMode === 'all' ? allCatalogQuery.isRefetching : isRefetching) ||
+              (isItn && viewMode === 'my' && seatRequestsQuery.isFetching)
+            }
             onRefresh={handleRefresh}
             colors={[c.nsuTeal]}
           />
@@ -559,6 +701,67 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   listHeader: {
     gap: Spacing.sm,
   },
+  viewToggle: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: BorderRadius.md,
+    backgroundColor: c.background,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  viewToggleButton: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+  },
+  viewToggleButtonActive: {
+    backgroundColor: c.nsuTeal,
+  },
+  viewToggleText: {
+    ...Typography.captionBold,
+    color: c.textSecondary,
+  },
+  viewToggleTextActive: {
+    color: '#ffffff',
+  },
+  allCoursesTools: {
+    gap: Spacing.sm,
+  },
+  allCoursesSearch: {
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    backgroundColor: c.cardBackground,
+    color: c.textPrimary,
+    ...Typography.body,
+  },
+  departmentFilters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  departmentFilter: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.cardBackground,
+  },
+  departmentFilterActive: {
+    borderColor: c.nsuTeal,
+    backgroundColor: c.nsuTeal,
+  },
+  departmentFilterText: {
+    ...Typography.small,
+    color: c.textSecondary,
+  },
+  departmentFilterTextActive: {
+    color: '#ffffff',
+  },
   summaryBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -574,6 +777,11 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.lg,
     gap: Spacing.md,
+  },
+  pageControls: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
   },
   seatRequestPanel: {
     backgroundColor: c.cardBackground,

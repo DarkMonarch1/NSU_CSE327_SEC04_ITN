@@ -22,6 +22,14 @@ import {
 
 const QUICK_STEPS = [1, 2, 5, 10] as const;
 const DEFAULT_ROOM_MAX = 55;
+const ITN_EMAIL = 'intisar.naheen@northsouth.edu';
+const OVERSIGHT_DEPARTMENTS = [
+  { label: 'All', value: 'All' },
+  { label: 'ECE / CSE / EEE', value: 'ECE / CSE' },
+  { label: 'MAT / PHY / CHE', value: 'MAT/PHY/CHE' },
+  { label: 'BBA', value: 'BBA' },
+  { label: 'ENG / GED', value: 'ENG/GED' }
+] as const;
 
 function roomMaxOf(section: CourseSection): number {
   return section.maxRoomCapacity ?? DEFAULT_ROOM_MAX;
@@ -30,9 +38,18 @@ function roomMaxOf(section: CourseSection): number {
 export default function FacultyCoursesPage() {
   const { sections: fallbackSections, auditLog } = useSmartAdvisor();
   const { session } = useAuth();
+  const isItn = session?.email?.trim().toLowerCase() === ITN_EMAIL;
   const [facultySections, setFacultySections] = useState<CourseSection[]>([]);
+  const [oversightSections, setOversightSections] = useState<CourseSection[]>([]);
   const [targets, setTargets] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState<boolean>(true);
+  const [oversightLoading, setOversightLoading] = useState(false);
+  const [oversightSearch, setOversightSearch] = useState('');
+  const [debouncedOversightSearch, setDebouncedOversightSearch] = useState('');
+  const [oversightDepartment, setOversightDepartment] = useState('All');
+  const [oversightPage, setOversightPage] = useState(1);
+  const [oversightTotal, setOversightTotal] = useState(0);
+  const [oversightTotalPages, setOversightTotalPages] = useState(1);
   const [expandingId, setExpandingId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
 
@@ -64,6 +81,48 @@ export default function FacultyCoursesPage() {
   useEffect(() => {
     void loadSections();
   }, [loadSections]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedOversightSearch(oversightSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [oversightSearch]);
+
+  useEffect(() => {
+    if (!isItn || !session?.token) return;
+    let active = true;
+    setOversightLoading(true);
+    api.listSectionsPaginated({
+      search: debouncedOversightSearch,
+      department: oversightDepartment,
+      page: oversightPage,
+      limit: 24,
+      includeArchived: false
+    }).then((response) => {
+      if (!active) return;
+      const mapped = (response.items ?? []).map((section) => toCourseSection(section));
+      setOversightSections(mapped);
+      setOversightTotal(response.total);
+      setOversightTotalPages(response.totalPages);
+      setTargets((prev) => {
+        const next = { ...prev };
+        for (const section of mapped) next[section.id] ??= section.capacity;
+        return next;
+      });
+    }).catch((error) => {
+      if (!active) return;
+      setBanner({
+        type: 'error',
+        message: error instanceof ApiError
+          ? error.message
+          : 'All-courses capacity oversight could not be loaded.'
+      });
+    }).finally(() => {
+      if (active) setOversightLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isItn, session?.token, debouncedOversightSearch, oversightDepartment, oversightPage]);
 
   const updateTarget = (section: CourseSection, value: number) => {
     setTargets((prev) => ({ ...prev, [section.id]: value }));
@@ -128,6 +187,18 @@ export default function FacultyCoursesPage() {
             : item
         )
       );
+      setOversightSections((prev) =>
+        prev.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                capacity: updated.capacity,
+                enrolled: updated.enrolled,
+                maxRoomCapacity: nextMax
+              }
+            : item
+        )
+      );
       setTargets((prev) => ({ ...prev, [section.id]: updated.capacity }));
       setBanner({
         type: 'success',
@@ -158,7 +229,11 @@ export default function FacultyCoursesPage() {
                 Course Capacity Oversight &amp; Roster Management
               </h1>
               <p className="text-xs text-slate-500">
-                Department of Electrical &amp; Computer Engineering &bull;{' '}
+                {isItn
+                  ? 'Department of Electrical & Computer Engineering • Chairman & Course Supervisor [ITN]'
+                  : 'Department of Electrical & Computer Engineering'}
+              </p>
+              <p className="text-[11px] text-slate-400">
                 {loading ? 'Loading sections...' : `${facultySections.length} assigned sections`}
               </p>
             </div>
@@ -189,7 +264,7 @@ export default function FacultyCoursesPage() {
           {/* Live pending full-seat requests (ITN-only queue) */}
           <SeatRequestQueue showWhenEmpty />
 
-          {/* Course Cards Grid */}
+          <h2 className="text-sm font-bold text-slate-800">My Assigned Sections</h2>
           {loading && facultySections.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-nsu-teal" />
@@ -372,6 +447,186 @@ export default function FacultyCoursesPage() {
                 );
               })}
             </div>
+          )}
+
+          {isItn && (
+            <section className="space-y-4" aria-labelledby="chairman-oversight-heading">
+              <div className="flex flex-col gap-3">
+                <div>
+                  <h2 id="chairman-oversight-heading" className="text-sm font-bold text-slate-800">
+                    All Courses &mdash; Chairman Capacity Oversight
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Search the full catalog and expand any section within its room limit.
+                  </p>
+                </div>
+
+                <input
+                  type="search"
+                  value={oversightSearch}
+                  onChange={(event) => {
+                    setOversightPage(1);
+                    setOversightSearch(event.target.value);
+                  }}
+                  placeholder="Search course code, title, faculty, or room"
+                  aria-label="Search all course sections"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-nsu-teal sm:max-w-md"
+                />
+
+                <div className="flex flex-wrap gap-2" aria-label="Filter by department">
+                  {OVERSIGHT_DEPARTMENTS.map((department) => (
+                    <button
+                      key={department.value}
+                      type="button"
+                      aria-pressed={oversightDepartment === department.value}
+                      onClick={() => {
+                        setOversightPage(1);
+                        setOversightDepartment(department.value);
+                      }}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        oversightDepartment === department.value
+                          ? 'border-nsu-teal bg-nsu-teal text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-nsu-teal'
+                      }`}
+                    >
+                      {department.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {oversightLoading ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                  <Loader2 className="mx-auto mb-2 h-4 w-4 animate-spin text-nsu-teal" />
+                  Loading catalog sections...
+                </div>
+              ) : oversightSections.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                  No sections match this search and department.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {oversightSections.map((sec) => {
+                    const roomMax = roomMaxOf(sec);
+                    const target = targets[sec.id] ?? sec.capacity;
+                    const delta = target - sec.capacity;
+                    const targetInvalid =
+                      !Number.isInteger(target) || target < sec.enrolled || target > roomMax;
+                    const busy = expandingId === sec.id;
+
+                    return (
+                      <article
+                        key={sec.id}
+                        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:bg-slate-900"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono text-sm font-black text-slate-900">
+                              {sec.courseCode} <span className="text-xs">Sec {sec.sectionNumber}</span>
+                            </p>
+                            <p className="truncate text-xs text-slate-500">{sec.courseTitle}</p>
+                          </div>
+                          <span className="shrink-0 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700">
+                            Room Max: {roomMax}
+                          </span>
+                        </div>
+                        <div className="space-y-1 text-xs text-slate-600">
+                          <p>{sec.faculty}</p>
+                          <p className="font-mono text-[11px]">
+                            {sec.days} {sec.timeSlot} &bull; {sec.room || 'TBA'}
+                          </p>
+                          <p>{sec.enrolled} / {sec.capacity} enrolled</p>
+                        </div>
+                        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <p className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
+                            <span className="flex items-center gap-1">
+                              <Layers className="h-3.5 w-3.5 text-nsu-teal" />
+                              Expand Capacity
+                            </span>
+                            <span className="font-mono normal-case text-indigo-700">
+                              {delta === 0 ? 'No change' : `${delta > 0 ? '+' : ''}${delta} seats`}
+                            </span>
+                          </p>
+                          <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+                            Custom target
+                            <input
+                              type="number"
+                              min={sec.enrolled}
+                              max={roomMax}
+                              step={1}
+                              value={Number.isFinite(target) ? target : ''}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                updateTarget(sec, value === '' ? 0 : Number(value));
+                              }}
+                              className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs font-bold text-slate-900"
+                            />
+                          </label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {QUICK_STEPS.map((step) => (
+                              <button
+                                key={step}
+                                type="button"
+                                disabled={target >= roomMax}
+                                onClick={() => bumpTarget(sec, step)}
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                +{step}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => updateTarget(sec, sec.capacity)}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                          {targetInvalid && (
+                            <p className="text-[10px] font-medium text-rose-700">
+                              Target must be between {sec.enrolled} (enrolled) and {roomMax} (room max).
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy || targetInvalid || target === sec.capacity}
+                            onClick={() => void handleExpand(sec)}
+                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-nsu-navy px-3 py-2.5 text-xs font-bold text-white transition-colors hover:bg-nsu-teal disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            {busy ? 'Saving...' : `Apply Target (${target} seats)`}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
+                <span>
+                  {oversightTotal} sections &bull; Page {oversightPage} of {Math.max(1, oversightTotalPages)}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={oversightPage <= 1 || oversightLoading}
+                    onClick={() => setOversightPage((page) => page - 1)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={oversightPage >= oversightTotalPages || oversightLoading}
+                    onClick={() => setOversightPage((page) => page + 1)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </section>
           )}
 
           {/* Recent Advising & Override Audit Log */}
