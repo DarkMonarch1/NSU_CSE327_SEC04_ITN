@@ -191,6 +191,19 @@ export interface AdminHealthResponse {
 
 export type AdminDatabaseTable = 'courses' | 'sections' | 'seat_requests' | 'users';
 
+export interface AdminStudentAdvisingWindow {
+  email: string;
+  name: string | null;
+  studentId: string;
+  programCode: string | null;
+  advisingStartsAt: string | null;
+  advisingDurationMinutes: number;
+  advisingWindowResetAt: string | null;
+  targetGraduationSemesters: number | null;
+  updatedAt?: string | null;
+  status: 'Scheduled' | 'Active' | 'Expired';
+}
+
 export interface SectionListParams {
   term?: string;
   department?: string;
@@ -497,6 +510,30 @@ export const api = {
     });
   },
 
+  getAdminStudentAdvisingWindows(
+    token: string
+  ): Promise<{ students: AdminStudentAdvisingWindow[]; globalDurationMinutes: number }> {
+    return request('/api/admin/students/advising-windows', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  updateAdminStudentAdvisingWindow(
+    token: string,
+    email: string,
+    payload: {
+      advisingStartsAt: string | null;
+      advisingDurationMinutes: number;
+      resetNow: boolean;
+    }
+  ): Promise<AdminStudentAdvisingWindow> {
+    return request(`/api/admin/students/${encodeURIComponent(email)}/advising-window`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+  },
+
   getAdminTable(
     token: string,
     table: AdminDatabaseTable
@@ -586,6 +623,11 @@ export interface AuthSession {
   department?: string;
   requiredCredits?: number;
   targetSemestersRemaining?: number;
+  advisingStartsAt?: string | null;
+  advisingDurationMinutes?: number;
+  advisingWindowResetAt?: string | null;
+  advisingWindowUpdatedAt?: string;
+  targetGraduationSemesters?: number | null;
 }
 
 export const auth = {

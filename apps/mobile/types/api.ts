@@ -67,6 +67,11 @@ export interface AuthSession {
   rememberDevice?: boolean;
   name?: string;
   programCode?: string;
+  advisingStartsAt?: string | null;
+  advisingDurationMinutes?: number;
+  advisingWindowResetAt?: string | null;
+  advisingWindowUpdatedAt?: string;
+  targetGraduationSemesters?: number | null;
 }
 
 export interface AuthSessionResponse {

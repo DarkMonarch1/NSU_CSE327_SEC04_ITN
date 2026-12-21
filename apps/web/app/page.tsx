@@ -66,6 +66,7 @@ export default function LoginPage() {
 
   // Student profile setup / edit (real 10-digit NSU ID + display name)
   const [showProfileForm, setShowProfileForm] = useState(false);
+  const [profileReviewComplete, setProfileReviewComplete] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [profileStudentId, setProfileStudentId] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export default function LoginPage() {
 
   // Registry used to preview the program implied by the typed NSU ID suffix.
   const [programRegistry, setProgramRegistry] = useState<NsuProgramRegistry | null>(null);
+  const profileReviewTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,12 +91,36 @@ export default function LoginPage() {
     };
   }, []);
 
-  // Persisted sessions auto-open the role portal once /api/auth/me hydration finishes.
+  // Students confirm their NSU ID after every sign-in, including persisted sessions.
   useEffect(() => {
-    if (!isReady || !session || showProfileForm) return;
-    if (session.role === 'student' && !isValidStudentId(session.studentId)) return;
+    if (!isReady) return;
+    if (!session) {
+      profileReviewTokenRef.current = null;
+      return;
+    }
+    if (session.role === 'student') {
+      if (profileReviewComplete) {
+        router.replace(homeRouteForRole(session.role));
+        return;
+      }
+      if (profileReviewTokenRef.current !== session.token) {
+        profileReviewTokenRef.current = session.token;
+        setProfileStudentId(isValidStudentId(session.studentId) ? session.studentId : '');
+        setProfileName(session.name ?? '');
+        setProfileError(null);
+        setShowProfileForm(true);
+        void api.getStudentTranscript(session.token).then(({ record }) => {
+          if (profileReviewTokenRef.current !== session.token) return;
+          if (record.studentId) setProfileStudentId(record.studentId);
+          if (record.name) setProfileName(record.name);
+        }).catch(() => {
+          // The student can confirm or edit the ID without a transcript response.
+        });
+      }
+      return;
+    }
     router.replace(homeRouteForRole(session.role));
-  }, [isReady, session, showProfileForm, router]);
+  }, [isReady, session, profileReviewComplete, router]);
 
   const detectedProgram =
     programRegistry && isValidStudentId(profileStudentId)
@@ -166,19 +192,15 @@ export default function LoginPage() {
       return;
     }
     try {
+      profileReviewTokenRef.current = null;
+      setProfileReviewComplete(false);
       const verifiedSession = await verifyOtp(
         `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`,
         requestId,
         code,
         rememberDevice
       );
-      if (verifiedSession.role === 'student' && !isValidStudentId(verifiedSession.studentId)) {
-        setProfileStudentId('');
-        setProfileName('');
-        setProfileError(null);
-        setShowProfileForm(true);
-        return;
-      }
+      if (verifiedSession.role === 'student') return;
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
       // Error surfaced via useAuth().error
@@ -189,14 +211,10 @@ export default function LoginPage() {
     clearError();
     setLocalError(null);
     try {
+      profileReviewTokenRef.current = null;
+      setProfileReviewComplete(false);
       const verifiedSession = await loginWithToken(token);
-      if (verifiedSession.role === 'student' && !isValidStudentId(verifiedSession.studentId)) {
-        setProfileStudentId('');
-        setProfileName('');
-        setProfileError(null);
-        setShowProfileForm(true);
-        return;
-      }
+      if (verifiedSession.role === 'student') return;
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
       // Error surfaced via useAuth().error
@@ -240,6 +258,7 @@ export default function LoginPage() {
     setProfileSaving(true);
     try {
       const updated = await updateProfile(studentId, name);
+      setProfileReviewComplete(true);
       setShowProfileForm(false);
       router.push(homeRouteForRole(updated.role));
     } catch (err) {
@@ -250,6 +269,8 @@ export default function LoginPage() {
   };
 
   const handleLogout = () => {
+    setProfileReviewComplete(false);
+    profileReviewTokenRef.current = null;
     logout();
     router.push('/login');
   };
@@ -281,15 +302,15 @@ export default function LoginPage() {
                 <GraduationCap className="w-7 h-7" />
               </div>
               <h2 className="text-2xl font-bold text-slate-900 mb-2">
-                {needsStudentProfile ? 'Complete Student Profile' : 'Update Student Profile'}
+                {needsStudentProfile ? 'Complete Student Profile' : 'Confirm / Edit Student ID'}
               </h2>
               <p className="text-slate-600 text-sm">
                 Signed in as{' '}
                 <span className="font-mono font-semibold text-slate-900">{session.email}</span>
               </p>
               <p className="text-xs text-slate-500 mt-2">
-                Enter your real 10-digit NSU Student ID and display name. They are persisted to
-                your academic record and used across the dashboard and sidebar.
+                Confirm or edit your 10-digit NSU Student ID. Your program is detected as you type
+                and the profile is saved before opening the dashboard.
               </p>
             </div>
 
@@ -360,7 +381,7 @@ export default function LoginPage() {
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Save Profile & Open Portal</span>
+                    <span>Continue to Dashboard →</span>
                   </>
                 )}
               </button>

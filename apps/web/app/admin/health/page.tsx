@@ -6,7 +6,12 @@ import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { AdminSidebar } from '@/components/AdminSidebar';
-import { api, AdminDatabaseTable, AdminHealthResponse } from '@/lib/api';
+import {
+  api,
+  AdminDatabaseTable,
+  AdminHealthResponse,
+  AdminStudentAdvisingWindow
+} from '@/lib/api';
 import {
   Activity,
   Zap,
@@ -40,6 +45,13 @@ const ADMIN_TABLE_ID: Record<AdminDatabaseTable, string> = {
   users: 'id'
 };
 
+function toLocalDateTime(value: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export default function AdminHealthPage() {
   const {
     metrics,
@@ -55,6 +67,13 @@ export default function AdminHealthPage() {
   const [windowDuration, setWindowDuration] = useState('30');
   const [windowSaving, setWindowSaving] = useState(false);
   const [windowNotice, setWindowNotice] = useState<string | null>(null);
+  const [studentWindows, setStudentWindows] = useState<AdminStudentAdvisingWindow[]>([]);
+  const [studentWindowDrafts, setStudentWindowDrafts] = useState<
+    Record<string, { startsAt: string; duration: string }>
+  >({});
+  const [studentWindowsLoading, setStudentWindowsLoading] = useState(false);
+  const [studentWindowSavingEmail, setStudentWindowSavingEmail] = useState<string | null>(null);
+  const [studentWindowNotice, setStudentWindowNotice] = useState<string | null>(null);
   const [selectedTable, setSelectedTable] = useState<AdminDatabaseTable>('courses');
   const [tableRows, setTableRows] = useState<Record<string, unknown>[]>([]);
   const [tableDrafts, setTableDrafts] = useState<Record<string, Record<string, string>>>({});
@@ -76,6 +95,48 @@ export default function AdminHealthPage() {
       });
     return () => {
       cancelled = true;
+    };
+  }, [session?.token]);
+
+  useEffect(() => {
+    if (!session?.token) return;
+    let active = true;
+    const loadStudentWindows = () => {
+      setStudentWindowsLoading(true);
+      api
+        .getAdminStudentAdvisingWindows(session.token)
+        .then(({ students }) => {
+          if (!active) return;
+          setStudentWindows(students);
+          setStudentWindowDrafts((previous) => {
+            const next = { ...previous };
+            for (const student of students) {
+              if (!next[student.email]) {
+                next[student.email] = {
+                  startsAt: toLocalDateTime(student.advisingStartsAt),
+                  duration: String(student.advisingDurationMinutes)
+                };
+              }
+            }
+            return next;
+          });
+        })
+        .catch((error) => {
+          if (active) {
+            setStudentWindowNotice(
+              error instanceof Error ? error.message : 'Could not load student advising windows.'
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setStudentWindowsLoading(false);
+        });
+    };
+    loadStudentWindows();
+    const refresh = window.setInterval(loadStudentWindows, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(refresh);
     };
   }, [session?.token]);
 
@@ -150,6 +211,51 @@ export default function AdminHealthPage() {
       setWindowNotice(error instanceof Error ? error.message : 'Could not update advising window.');
     } finally {
       setWindowSaving(false);
+    }
+  };
+
+  const saveStudentWindow = async (student: AdminStudentAdvisingWindow) => {
+    if (!session?.token) return;
+    const draft = studentWindowDrafts[student.email];
+    const duration = Number(draft?.duration);
+    if (!Number.isInteger(duration) || duration < 15 || duration > 180) {
+      setStudentWindowNotice('Student timer duration must be a whole number from 15 to 180 minutes.');
+      return;
+    }
+    const startsAt = draft.startsAt ? new Date(draft.startsAt) : null;
+    if (startsAt && Number.isNaN(startsAt.getTime())) {
+      setStudentWindowNotice('Enter a valid advising start date and time.');
+      return;
+    }
+    setStudentWindowSavingEmail(student.email);
+    setStudentWindowNotice(null);
+    try {
+      const updated = await api.updateAdminStudentAdvisingWindow(
+        session.token,
+        student.email,
+        {
+          advisingStartsAt: startsAt?.toISOString() ?? null,
+          advisingDurationMinutes: duration,
+          resetNow: true
+        }
+      );
+      setStudentWindows((previous) =>
+        previous.map((entry) => entry.email === student.email ? { ...entry, ...updated } : entry)
+      );
+      setStudentWindowDrafts((previous) => ({
+        ...previous,
+        [student.email]: {
+          startsAt: toLocalDateTime(updated.advisingStartsAt),
+          duration: String(updated.advisingDurationMinutes)
+        }
+      }));
+      setStudentWindowNotice(`Saved and reset the advising timer for ${student.email}.`);
+    } catch (error) {
+      setStudentWindowNotice(
+        error instanceof Error ? error.message : `Could not update ${student.email}.`
+      );
+    } finally {
+      setStudentWindowSavingEmail(null);
     }
   };
 
@@ -539,7 +645,7 @@ export default function AdminHealthPage() {
           <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
               <div>
-                <h2 className="font-bold text-sm text-slate-900">Advising Window Timer</h2>
+                <h2 className="font-bold text-sm text-slate-900">Global Default Advising Timer</h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Set how long the student advising window remains open. Default: 30 minutes.
                 </p>
@@ -566,6 +672,104 @@ export default function AdminHealthPage() {
                 </button>
               </div>
               {windowNotice && <p className="text-[11px] text-slate-600">{windowNotice}</p>}
+            </div>
+
+            <div className="xl:col-span-3 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100">
+                <h2 className="font-bold text-sm text-slate-900">Student Advising Windows &amp; Timers</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Schedule a student&apos;s opening time and duration. A blank start time opens immediately.
+                </p>
+              </div>
+              {studentWindowNotice && (
+                <div className="px-5 pt-3 text-[11px] text-slate-600" role="status">{studentWindowNotice}</div>
+              )}
+              {studentWindowsLoading && studentWindows.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">Loading student accounts…</div>
+              ) : studentWindows.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  {studentWindowNotice ?? 'No student accounts found.'}
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {studentWindows.map((student) => {
+                    const draft = studentWindowDrafts[student.email] ?? {
+                      startsAt: toLocalDateTime(student.advisingStartsAt),
+                      duration: String(student.advisingDurationMinutes)
+                    };
+                    const statusClass = student.status === 'Scheduled'
+                      ? 'bg-sky-50 text-sky-700 border-sky-200'
+                      : student.status === 'Expired'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                    return (
+                      <div
+                        key={student.email}
+                        className="grid grid-cols-1 xl:grid-cols-[minmax(230px,1fr)_minmax(230px,1fr)_120px_190px] items-end gap-3 px-5 py-4"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-800">{student.email}</div>
+                          <div className="mt-1 truncate text-[10px] text-slate-500">
+                            {student.name ?? 'Name not set'} · ID {student.studentId || 'not set'}
+                            {student.programCode ? ` · ${student.programCode}` : ''}
+                          </div>
+                        </div>
+                        <label className="min-w-0">
+                          <span className="mb-1 block text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                            Start Date &amp; Time
+                          </span>
+                          <input
+                            type="datetime-local"
+                            value={draft.startsAt}
+                            onChange={(event) =>
+                              setStudentWindowDrafts((previous) => ({
+                                ...previous,
+                                [student.email]: { ...draft, startsAt: event.target.value }
+                              }))
+                            }
+                            aria-label={`${student.email} advising start date and time`}
+                            className="w-full rounded-md border border-slate-200 px-2 py-2 text-[10px]"
+                          />
+                        </label>
+                        <label>
+                          <span className="mb-1 block text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                            Duration (minutes)
+                          </span>
+                          <input
+                            type="number"
+                            min={15}
+                            max={180}
+                            step={1}
+                            value={draft.duration}
+                            onChange={(event) =>
+                              setStudentWindowDrafts((previous) => ({
+                                ...previous,
+                                [student.email]: { ...draft, duration: event.target.value }
+                              }))
+                            }
+                            aria-label={`${student.email} advising duration in minutes`}
+                            className="w-full rounded-md border border-slate-200 px-2 py-2 text-[10px]"
+                          />
+                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`rounded-full border px-2 py-1 text-[9px] font-bold ${statusClass}`}>
+                            {student.status}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={studentWindowSavingEmail === student.email}
+                            onClick={() => void saveStudentWindow(student)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-2 text-[10px] font-bold text-white disabled:opacity-50"
+                          >
+                            <Save className="h-3 w-3" />
+                            {studentWindowSavingEmail === student.email ? 'Saving…' : 'Save & Reset Timer'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="xl:col-span-2 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">

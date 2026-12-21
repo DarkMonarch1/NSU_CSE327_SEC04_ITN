@@ -6,7 +6,7 @@ import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
-import { api, toCourseSection, resolveNsuCredits, ApiError, ApiSeatRequest } from '@/lib/api';
+import { api, auth, toCourseSection, resolveNsuCredits, ApiError, ApiSeatRequest } from '@/lib/api';
 import { CourseSection } from '@/types';
 import { formatNsuSchedule } from '@/lib/schedule-display';
 import { completedCourseColor, courseColorClass } from '@/lib/course-state';
@@ -87,7 +87,7 @@ const QUICK_SEAT_REASONS = [
 ] as const;
 
 export default function StudentDashboardPage() {
-  const { session, isReady: authReady } = useAuth();
+  const { session, isReady: authReady, updateProfile } = useAuth();
   const {
     student,
     sections: fallbackSections,
@@ -137,6 +137,10 @@ export default function StudentDashboardPage() {
   const [quoteDate, setQuoteDate] = useState(() => new Date().toDateString());
   const [savingGraduationTarget, setSavingGraduationTarget] = useState(false);
   const [graduationTargetNotice, setGraduationTargetNotice] = useState<string | null>(null);
+  const [editStudentIdOpen, setEditStudentIdOpen] = useState(false);
+  const [editStudentIdValue, setEditStudentIdValue] = useState('');
+  const [editStudentIdError, setEditStudentIdError] = useState<string | null>(null);
+  const [savingStudentId, setSavingStudentId] = useState(false);
   const [weightPrereq, setWeightPrereq] = useState<number>(40);
   const [weightGaps, setWeightGaps] = useState<number>(30);
   const [weightPreference, setWeightPreference] = useState<number>(30);
@@ -242,20 +246,30 @@ export default function StudentDashboardPage() {
     seconds: 0
   });
   const [advisingWindow, setAdvisingWindow] = useState<{
-    durationMinutes: number;
-    updatedAt: string;
+    advisingStartsAt: string | null;
+    advisingDurationMinutes: number;
+    advisingWindowResetAt: string | null;
+    advisingWindowUpdatedAt: string;
   } | null>(null);
+  const [advisingTimerStatus, setAdvisingTimerStatus] = useState<'Scheduled' | 'Active' | 'Expired'>('Active');
 
   useEffect(() => {
     if (!authReady || !session?.token) return;
     let active = true;
     const refresh = () => {
-      void api
-        .getAdvisingWindow(session.token)
-        .then((settings) => {
-          if (active) setAdvisingWindow(settings);
+      void auth
+        .getMe(session.token)
+        .then(({ session: currentSession }) => {
+          if (active) {
+            setAdvisingWindow({
+              advisingStartsAt: currentSession.advisingStartsAt ?? null,
+              advisingDurationMinutes: currentSession.advisingDurationMinutes ?? 30,
+              advisingWindowResetAt: currentSession.advisingWindowResetAt ?? null,
+              advisingWindowUpdatedAt: currentSession.advisingWindowUpdatedAt ?? 'default'
+            });
+          }
         })
-        .catch((error) => console.warn('Could not load advising window settings:', error));
+        .catch((error) => console.warn('Could not refresh the student advising window:', error));
     };
     refresh();
     const refreshTimer = window.setInterval(refresh, 30_000);
@@ -270,21 +284,40 @@ export default function StudentDashboardPage() {
     const emailKey = (session?.email ?? student.email ?? 'guest').trim().toLowerCase();
     const slotKey = `smartadvisor_slot_close_v1_${emailKey}`;
     const windowVersionKey = `smartadvisor_slot_window_version_v1_${emailKey}`;
-
-    let expiresAt = Number(localStorage.getItem(slotKey));
+    const now = Date.now();
+    const scheduledStart = advisingWindow.advisingStartsAt
+      ? Date.parse(advisingWindow.advisingStartsAt)
+      : null;
+    const resetAt = advisingWindow.advisingWindowResetAt
+      ? Date.parse(advisingWindow.advisingWindowResetAt)
+      : null;
+    const serverStart = Math.max(
+      Number.isFinite(scheduledStart) ? scheduledStart as number : Number.NEGATIVE_INFINITY,
+      Number.isFinite(resetAt) ? resetAt as number : Number.NEGATIVE_INFINITY
+    );
     const previousWindowVersion = localStorage.getItem(windowVersionKey);
+    let expiresAt = serverStart > Number.NEGATIVE_INFINITY
+      ? serverStart + advisingWindow.advisingDurationMinutes * 60_000
+      : Number(localStorage.getItem(slotKey));
     if (
-      !Number.isFinite(expiresAt) ||
-      expiresAt <= 0 ||
-      previousWindowVersion !== advisingWindow.updatedAt
+      serverStart === Number.NEGATIVE_INFINITY &&
+      (!Number.isFinite(expiresAt) || expiresAt <= 0 || previousWindowVersion !== advisingWindow.advisingWindowUpdatedAt)
     ) {
-      expiresAt = Date.now() + advisingWindow.durationMinutes * 60 * 1000;
-      localStorage.setItem(slotKey, String(expiresAt));
-      localStorage.setItem(windowVersionKey, advisingWindow.updatedAt);
+      expiresAt = now + advisingWindow.advisingDurationMinutes * 60_000;
     }
+    localStorage.setItem(slotKey, String(expiresAt));
+    localStorage.setItem(windowVersionKey, advisingWindow.advisingWindowUpdatedAt);
 
     const tick = () => {
-      const remainingMs = Math.max(0, expiresAt - Date.now());
+      const currentTime = Date.now();
+      const scheduled = scheduledStart !== null && Number.isFinite(scheduledStart) && scheduledStart > currentTime;
+      const status = scheduled
+        ? 'Scheduled'
+        : expiresAt > currentTime
+          ? 'Active'
+          : 'Expired';
+      setAdvisingTimerStatus(status);
+      const remainingMs = Math.max(0, (scheduled ? scheduledStart as number : expiresAt) - currentTime);
       const totalSeconds = Math.floor(remainingMs / 1000);
       setTimeLeft({
         hours: Math.floor(totalSeconds / 3600),
@@ -351,6 +384,29 @@ export default function StudentDashboardPage() {
       );
     } finally {
       setSavingGraduationTarget(false);
+    }
+  };
+
+  const saveStudentId = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!session?.token) return;
+    const studentId = editStudentIdValue.replace(/\D/g, '').slice(0, 10);
+    if (!/^\d{10}$/.test(studentId)) {
+      setEditStudentIdError('Enter a valid 10-digit NSU Student ID.');
+      return;
+    }
+    setSavingStudentId(true);
+    setEditStudentIdError(null);
+    try {
+      await updateProfile(studentId, student.name);
+      await refreshAcademicRecord();
+      setEditStudentIdOpen(false);
+    } catch (error) {
+      setEditStudentIdError(
+        error instanceof Error ? error.message : 'Could not update your Student ID.'
+      );
+    } finally {
+      setSavingStudentId(false);
     }
   };
 
@@ -641,6 +697,18 @@ export default function StudentDashboardPage() {
                     <GraduationCap className="w-3.5 h-3.5" />
                     {student.programCode} &bull; <span className="font-mono tabular-nums">{student.creditsTotal} Cr</span>
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditStudentIdValue(student.id);
+                      setEditStudentIdError(null);
+                      setEditStudentIdOpen(true);
+                    }}
+                    className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
+                    aria-label={`Edit NSU Student ID ${student.id}`}
+                  >
+                    NSU ID <span className="font-mono">{student.id}</span> · Edit ID
+                  </button>
                 </div>
                 <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                   <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -658,16 +726,69 @@ export default function StudentDashboardPage() {
               <div className="bg-slate-900 text-white px-5 py-3 rounded-xl flex items-center gap-4 shrink-0 shadow-sm border border-slate-800">
                 <div>
                   <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    YOUR SLOT CLOSES IN
+                    {advisingTimerStatus === 'Scheduled'
+                      ? 'YOUR SLOT OPENS IN'
+                      : advisingTimerStatus === 'Expired'
+                        ? 'YOUR ADVISING WINDOW EXPIRED'
+                        : 'YOUR SLOT CLOSES IN'}
                   </div>
-                  <div className="text-lg font-black font-mono tracking-wider tabular-nums text-emerald-400">
+                  <div className={`text-lg font-black font-mono tracking-wider tabular-nums ${
+                    advisingTimerStatus === 'Expired' ? 'text-rose-400' : 'text-emerald-400'
+                  }`}>
                     {String(timeLeft.hours).padStart(2, '0')}h : {String(timeLeft.minutes).padStart(2, '0')}m :{' '}
                     {String(timeLeft.seconds).padStart(2, '0')}s
                   </div>
                 </div>
-                <Clock className="w-5 h-5 text-emerald-400/80 animate-pulse" />
+                <Clock className={`w-5 h-5 ${
+                  advisingTimerStatus === 'Expired' ? 'text-rose-400/80' : 'text-emerald-400/80 animate-pulse'
+                }`} />
               </div>
             </div>
+
+            {editStudentIdOpen && (
+              <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4">
+                <form
+                  onSubmit={saveStudentId}
+                  className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+                  aria-label="Edit NSU Student ID"
+                >
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    Confirm / Edit NSU Student ID
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Use the 10-digit ID shown on your NSU record.
+                  </p>
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={editStudentIdValue}
+                    onChange={(event) => setEditStudentIdValue(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                    aria-label="10-digit NSU Student ID"
+                    className="mt-4 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  {editStudentIdError && (
+                    <p className="mt-2 text-xs text-rose-600" role="alert">{editStudentIdError}</p>
+                  )}
+                  <div className="mt-4 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditStudentIdOpen(false)}
+                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingStudentId}
+                      className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {savingStudentId ? 'Saving…' : 'Save Student ID'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
 
             {/* Rotating motivational academic quote card */}
             <div className="relative overflow-hidden rounded-2xl border border-indigo-200/70 dark:border-indigo-500/30 bg-gradient-to-r from-indigo-50 via-white to-teal-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-teal-950/40 px-5 py-4 shadow-sm">
