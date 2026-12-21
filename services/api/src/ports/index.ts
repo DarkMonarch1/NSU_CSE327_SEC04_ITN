@@ -1,4 +1,5 @@
 import { Course, Section, AcademicRecord } from '../domain/types';
+import type { AuthRole } from '../domain/nsu-departments';
 
 /**
  * Ports (hexagonal architecture).
@@ -193,7 +194,7 @@ export interface AuthSession {
   token: string;
   studentId: string;
   email: string;
-  role: 'student' | 'faculty' | 'admin';
+  role: AuthRole;
   issuedAt: string;
   expiresAt: string;
   /** True when issued with `rememberDevice` (30-day persistent session). */

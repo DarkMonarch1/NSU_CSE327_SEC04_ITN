@@ -13,6 +13,7 @@ import {
 } from '../../ports';
 import { AcademicRecord } from '../../domain/types';
 import { resolveProgram } from '../../domain/nsu-programs';
+import { isAuthRole, isChairRole } from '../../domain/nsu-departments';
 
 /** NSU institutional email rule. Only exact @northsouth.edu addresses pass. */
 const NSU_EMAIL = /^[a-z0-9._%+-]+@northsouth\.edu$/;
@@ -86,7 +87,7 @@ export function studentIdFromEmail(email: string): string | null {
 
 function inferRole(email: string): AuthSession['role'] {
   const normalized = normalizeEmail(email);
-  if (normalized === 'intisar.naheen@northsouth.edu') return 'faculty';
+  if (normalized === 'intisar.naheen@northsouth.edu') return 'chair_ece';
   if (normalized === 'faculty.ece@northsouth.edu' || normalized === 'nova.ahmed@northsouth.edu') return 'faculty';
   if (normalized === 'admin.registrar@northsouth.edu') return 'admin';
   if (normalized === 'jihanur.ratul.241@northsouth.edu') return 'student';
@@ -207,14 +208,16 @@ export class AuthService {
 
     await this.challenges.save({ ...challenge, consumedAt: this.clock().toISOString() });
 
-    // Prefer the 10-digit local part, then any NSU ID the student previously
-    // saved for this email. Otherwise the email itself is a placeholder until
-    // the student completes the profile setup step.
+    // Keep administrator-assigned account IDs and roles across new sessions,
+    // while still deriving a real 10-digit student ID from the email when present.
     const previous = await this.sessions.findByEmail(email);
-    const rememberedId =
-      previous && NSU_STUDENT_ID.test(previous.studentId) ? previous.studentId : null;
     const derivedId = studentIdFromEmail(email);
-    const resolvedStudentId = derivedId ?? rememberedId ?? email;
+    const resolvedStudentId = previous?.studentId || derivedId || email;
+    const inferredRole = inferRole(email);
+    const resolvedRole =
+      previous?.role === 'faculty' && isChairRole(inferredRole)
+        ? inferredRole
+        : previous?.role ?? inferredRole;
 
     const now = this.clock();
     const remembered = rememberDevice === true;
@@ -225,7 +228,7 @@ export class AuthService {
       token: generateToken(),
       studentId: resolvedStudentId,
       email,
-      role: inferRole(email),
+      role: resolvedRole,
       issuedAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
       rememberDevice: remembered
@@ -376,8 +379,8 @@ export class AuthService {
       (session) => session.email === normalizedEmail
     );
     if (sessions.length === 0) throw new ValidationError('The requested user was not found.');
-    if (changes.role && !['student', 'faculty', 'admin'].includes(changes.role)) {
-      throw new ValidationError('role must be student, faculty, or admin.');
+    if (changes.role && !isAuthRole(changes.role)) {
+      throw new ValidationError('role must be a supported NSU account role.');
     }
     const studentId = changes.studentId?.trim();
     if (studentId !== undefined && (studentId.length < 2 || studentId.length > 80)) {

@@ -120,10 +120,25 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   token TEXT PRIMARY KEY,
   student_id TEXT NOT NULL,
   email TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('student', 'faculty', 'admin')),
+  role TEXT NOT NULL CHECK (role IN (
+    'student', 'faculty', 'admin',
+    'chair_ece', 'chair_cee', 'chair_arch', 'chair_mps', 'chair_af',
+    'chair_econ', 'chair_mgt', 'chair_mkt', 'chair_eng', 'chair_pss',
+    'chair_law', 'chair_bbt', 'chair_esm', 'chair_pharm', 'chair_dph'
+  )),
   issued_at TIMESTAMPTZ NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL
 );
+
+ALTER TABLE auth_sessions DROP CONSTRAINT IF EXISTS auth_sessions_role_check;
+ALTER TABLE auth_sessions
+  ADD CONSTRAINT auth_sessions_role_check
+  CHECK (role IN (
+    'student', 'faculty', 'admin',
+    'chair_ece', 'chair_cee', 'chair_arch', 'chair_mps', 'chair_af',
+    'chair_econ', 'chair_mgt', 'chair_mkt', 'chair_eng', 'chair_pss',
+    'chair_law', 'chair_bbt', 'chair_esm', 'chair_pharm', 'chair_dph'
+  ));
 
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_email ON auth_sessions (email);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions (expires_at);

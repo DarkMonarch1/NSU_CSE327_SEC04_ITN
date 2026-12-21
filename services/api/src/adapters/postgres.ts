@@ -50,6 +50,17 @@ export function requireDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string
 type Queryable = Pool | PoolClient;
 
 export async function runAdvisingWindowMigrations(db: Queryable): Promise<void> {
+  await db.query('ALTER TABLE auth_sessions DROP CONSTRAINT IF EXISTS auth_sessions_role_check');
+  await db.query(`
+    ALTER TABLE auth_sessions
+      ADD CONSTRAINT auth_sessions_role_check
+      CHECK (role IN (
+        'student', 'faculty', 'admin',
+        'chair_ece', 'chair_cee', 'chair_arch', 'chair_mps', 'chair_af',
+        'chair_econ', 'chair_mgt', 'chair_mkt', 'chair_eng', 'chair_pss',
+        'chair_law', 'chair_bbt', 'chair_esm', 'chair_pharm', 'chair_dph'
+      ))
+  `);
   await db.query(`
     CREATE TABLE IF NOT EXISTS student_advising_windows (
       student_email TEXT PRIMARY KEY,

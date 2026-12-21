@@ -239,7 +239,7 @@ function seedAuthSessions(authRepo: any): void {
       token: 'itn-faculty-session',
       studentId: '',
       email: 'intisar.naheen@northsouth.edu',
-      role: 'faculty' as const,
+      role: 'chair_ece' as const,
       issuedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
     },
@@ -262,7 +262,18 @@ function seedAuthSessions(authRepo: any): void {
   ];
 
   for (const session of seedSessions) {
-    void authRepo.sessions.save(session);
+    void authRepo.sessions
+      .findByToken(session.token)
+      .then((existing: AuthSession | null) => {
+        if (!existing) return authRepo.sessions.save(session);
+        if (session.role === 'chair_ece' && existing.role === 'faculty') {
+          return authRepo.sessions.save({ ...existing, role: 'chair_ece' });
+        }
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        console.warn(`Could not seed the demo account (${session.email}):`, error);
+      });
   }
 }
 

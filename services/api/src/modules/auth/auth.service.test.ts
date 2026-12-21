@@ -60,6 +60,10 @@ describe('NSU email rule', () => {
     expect(inferRole('md.junayed.241@northsouth.edu')).toBe('student');
     expect(inferRole('jihanur.ratul.241@northsouth.edu')).toBe('student');
   });
+
+  it('maps Intisar to the ECE chairman role', () => {
+    expect(inferRole('intisar.naheen@northsouth.edu')).toBe('chair_ece');
+  });
 });
 
 describe('AuthService', () => {
@@ -101,6 +105,40 @@ describe('AuthService', () => {
     expect(result.session.role).toBe('student');
     expect(result.session.issuedAt).toBe(NOW.toISOString());
     expect(result.session.expiresAt).toBe(new Date(NOW.getTime() + 12 * 60 * 60 * 1000).toISOString());
+  });
+
+  it('retains administrator-assigned role and ID on the next sign-in', async () => {
+    const { service, sessions } = buildService();
+    const email = 'nova.ahmed@northsouth.edu';
+    await sessions.save({
+      token: 'updated-faculty-account',
+      studentId: 'FAC-204',
+      email,
+      role: 'chair_mps',
+      issuedAt: NOW.toISOString(),
+      expiresAt: new Date(NOW.getTime() + 60_000).toISOString()
+    });
+
+    const otp = await service.requestOtp(email);
+    const { session } = await service.verifyOtp(email, otp.requestId, otp.demoCode ?? '');
+    expect(session).toMatchObject({ studentId: 'FAC-204', role: 'chair_mps' });
+  });
+
+  it('does not replace an administrator-edited student ID with the email-derived ID', async () => {
+    const { service, sessions } = buildService();
+    const email = '2412159042@northsouth.edu';
+    await sessions.save({
+      token: 'updated-student-account',
+      studentId: '2412999999',
+      email,
+      role: 'student',
+      issuedAt: NOW.toISOString(),
+      expiresAt: new Date(NOW.getTime() + 60_000).toISOString()
+    });
+
+    const otp = await service.requestOtp(email);
+    const { session } = await service.verifyOtp(email, otp.requestId, otp.demoCode ?? '');
+    expect(session.studentId).toBe('2412999999');
   });
 
   it('issues a 12-hour session by default and a 30-day session when rememberDevice is true', async () => {

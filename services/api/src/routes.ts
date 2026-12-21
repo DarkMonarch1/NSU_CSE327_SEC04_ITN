@@ -7,6 +7,12 @@ import { isPassingGrade, isRetakeEligibleGrade, summarizeTranscript } from './do
 import { isItnEmail } from './domain/seat-request';
 import { toPublicSeatRequest } from './modules/registration/seat-request.service';
 import {
+  courseBelongsToDepartment,
+  departmentForChairRole,
+  isAuthRole,
+  isChairRole
+} from './domain/nsu-departments';
+import {
   renderSeatRequestDecisionPage,
   renderSeatRequestErrorPage
 } from './modules/registration/seat-request-notifier';
@@ -115,7 +121,11 @@ function requireRole(services: AppServices, role: 'student' | 'faculty' | 'admin
       res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
       return;
     }
-    if (session.role !== role) {
+    const roleMatches =
+      role === 'faculty'
+        ? session.role === 'faculty' || isChairRole(session.role)
+        : session.role === role;
+    if (!roleMatches) {
       res.status(403).json({ error: 'forbidden', message: `Role '${role}' required.` });
       return;
     }
@@ -903,12 +913,73 @@ export function buildRouter(services: AppServices): Router {
   router.post(
     '/api/faculty/sections/:id/expand-capacity',
     asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: AuthSession }).session;
+      const department = departmentForChairRole(session.role);
+      if (department) {
+        const selected = await services.store.sections.findSection(req.params.id);
+        if (selected && !courseBelongsToDepartment(selected.courseCode, department)) {
+          res.status(403).json({
+            error: 'forbidden',
+            message: `This chairman can only manage ${department.name} sections.`
+          });
+          return;
+        }
+      }
       const { newCapacity, seatsToAdd } = req.body ?? {};
       const section = await services.capacity.expandCapacity(req.params.id, {
         newCapacity,
         seatsToAdd
       });
       res.json({ section });
+    })
+  );
+
+  router.get(
+    '/api/faculty/department-sections',
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: AuthSession }).session;
+      const department = departmentForChairRole(session.role);
+      if (!department) {
+        res.status(403).json({
+          error: 'forbidden',
+          message: 'A department chairman role is required.'
+        });
+        return;
+      }
+
+      const [sections, courses] = await Promise.all([
+        services.catalog.listSections({ termCode: '271' }),
+        services.catalog.listAllCourses()
+      ]);
+      const courseByCode = new Map(courses.map((course) => [course.code, course]));
+      const departmentSections = sections
+        .filter(
+          (section) =>
+            !section.isArchived && courseBelongsToDepartment(section.courseCode, department)
+        )
+        .map((section) => {
+          const course = courseByCode.get(section.courseCode);
+          return {
+            ...section,
+            courseTitle: course?.title ?? section.courseCode,
+            credits: course?.credits ?? 3,
+            department: course?.department ?? department.name,
+            prerequisiteCodes: course?.prerequisiteCodes ?? [],
+            faculty: section.instructor,
+            room: section.meetings[0]?.room ?? '',
+            schedule: section.meetings
+          };
+        });
+      res.json({
+        department: {
+          code: department.code,
+          name: department.name,
+          school: department.school,
+          coursePrefixes: department.coursePrefixes
+        },
+        sections: departmentSections,
+        total: departmentSections.length
+      });
     })
   );
 
@@ -921,9 +992,6 @@ export function buildRouter(services: AppServices): Router {
         const inst = s.instructor.toLowerCase();
         if (email === 'intisar.naheen@northsouth.edu') {
           return inst.includes('intisar') || inst.includes('itn') || inst.includes('naheen') || s.isArchived;
-        }
-        if (email === 'faculty.ece@northsouth.edu' || email === 'nova.ahmed@northsouth.edu') {
-          return !s.isArchived && (s.courseCode.startsWith('CSE') || s.courseCode.startsWith('ECE') || s.courseCode.startsWith('EEE'));
         }
         const local = email.split('@')[0] ?? '';
         const tokens = local.split(/[._-]/).filter((t) => t.length >= 3);
@@ -1226,10 +1294,10 @@ export function buildRouter(services: AppServices): Router {
           changes.studentId = body.studentId;
         }
         if (body.role !== undefined) {
-          if (!['student', 'faculty', 'admin'].includes(String(body.role))) {
-            throw new ValidationError('role must be student, faculty, or admin.');
+          if (!isAuthRole(body.role)) {
+            throw new ValidationError('role must be a supported NSU account role.');
           }
-          changes.role = body.role as AuthSession['role'];
+          changes.role = body.role;
         }
         res.json({ row: await services.auth.updateAdminUser(id, changes) });
         return;
