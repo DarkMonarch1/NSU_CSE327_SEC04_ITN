@@ -7,7 +7,6 @@ import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import React, { useState, useEffect } from 'react';
 import {
   View,
-  Text,
   ScrollView,
   Alert,
   Platform,
@@ -15,6 +14,7 @@ import {
   KeyboardAvoidingView,
   TouchableOpacity,
 } from 'react-native';
+import { Text } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
 import { studentApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
@@ -72,6 +72,13 @@ export default function ScheduleScreen() {
   );
   const [savingTarget, setSavingTarget] = useState(false);
   const maxCredits = session?.maxCredits ?? 14;
+  const capDescription = session?.customMaxCredits != null
+    ? `At your ${maxCredits}-credit Admin-set cap...`
+    : maxCredits >= 18
+      ? `At your ${maxCredits}-credit senior cap (100+ credits)...`
+      : maxCredits >= 16
+        ? `At your ${maxCredits}-credit merit cap (CGPA ≥ 3.50)...`
+        : `At your ${maxCredits}-credit semester cap...`;
   const recommendedCreditsPerSemester = Math.min(
     maxCredits,
     Math.max(
@@ -80,13 +87,11 @@ export default function ScheduleScreen() {
         Math.max(1, session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4))
     )
   );
-  const realisticSemestersNeeded = Math.ceil((session?.remainingCredits ?? 0) / maxCredits);
-
   const [preferences, setPreferences] = useState<AutoAdvisorPreferences>({
     timeWindow: 'Any',
     preferredDays: 'Any',
     preferredFacultyInitials: [],
-    targetCredits: 15,
+    targetCredits: Math.min(maxCredits, 15),
     targetSemestersLeft: session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4,
     weightPrereq: 40,
     weightGaps: 30,
@@ -314,18 +319,16 @@ export default function ScheduleScreen() {
           contentContainerStyle={{
             paddingHorizontal: Spacing.md,
             paddingTop: Spacing.md,
-            paddingBottom: Spacing.lg,
+            paddingBottom: 110,
           }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {realisticSemestersNeeded > targetSemestersLeft && (
-            <AlertBanner
-              message={`At your ${maxCredits}-credit semester cap, about ${realisticSemestersNeeded} semesters are needed to complete the remaining ${session?.remainingCredits ?? 0} credits.`}
-              variant="warning"
-              style={{ marginBottom: Spacing.md }}
-            />
-          )}
+          <AlertBanner
+            message={`${capDescription} Auto-Advisor targets can be selected up to ${maxCredits} credits.`}
+            variant="info"
+            style={{ marginBottom: Spacing.md }}
+          />
           {session?.batchCode && session.academicSystem && (
             <Card style={{ marginBottom: Spacing.md }}>
               <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>

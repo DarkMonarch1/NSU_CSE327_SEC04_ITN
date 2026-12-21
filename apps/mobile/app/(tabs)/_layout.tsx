@@ -6,7 +6,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
   Alert,
   StyleSheet,
@@ -15,6 +14,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
+import { Text } from '@/components/Primitives';
 import { Tabs, Redirect, useRouter, usePathname } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
@@ -714,8 +714,8 @@ const styles = StyleSheet.create({
   },
   aiFloatingPill: {
     position: 'absolute',
-    right: Spacing.md,
-    bottom: 76,
+    right: 16,
+    bottom: 92,
     zIndex: 50,
     flexDirection: 'row',
     alignItems: 'center',

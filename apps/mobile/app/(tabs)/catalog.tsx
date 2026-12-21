@@ -7,8 +7,6 @@ import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
-  Text,
-  TextInput,
   FlatList,
   RefreshControl,
   Alert,
@@ -17,6 +15,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import {
   catalogApi,
@@ -221,17 +220,8 @@ export default function CatalogScreen() {
   const draftSectionIds = draftPlan?.sectionIds ?? [];
   const draftCredits = draftPlan?.sections?.reduce((sum, section) => sum + section.credits, 0) ?? 0;
   const maxCredits = session?.maxCredits ?? 14;
-  const remainingCredits = session?.remainingCredits ??
-    Math.max(0, (session?.requiredCredits ?? 0) - (academicRecordQuery.data?.creditsCompleted ?? 0));
-  const targetSemesters = session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4;
-  const recommendedCreditsPerSemester = Math.min(
-    maxCredits,
-    Math.max(9, Math.ceil(remainingCredits / Math.max(1, targetSemesters)))
-  );
-  const realisticSemestersNeeded = Math.ceil(remainingCredits / maxCredits);
   const quoteIndex = quoteDate.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % DAILY_QUOTES.length;
   const dailyQuote = DAILY_QUOTES[quoteIndex];
-  const dailyQuoteText = `Your ${(academicRecordQuery.data?.cgpa ?? 0).toFixed(2)} CGPA reflects your progress across ${(academicRecordQuery.data?.creditsCompleted ?? 0).toFixed(1)} earned credits. With ${targetSemesters} semesters remaining, aim for ${recommendedCreditsPerSemester} credits per semester${recommendedCreditsPerSemester === maxCredits ? ' (your current max cap)' : ''}; about ${realisticSemestersNeeded} semesters at ${maxCredits} Cr/sem are needed to complete the remaining ${remainingCredits} Cr. ${dailyQuote.quote}`;
 
   useEffect(() => {
     const now = new Date();
@@ -525,21 +515,6 @@ export default function CatalogScreen() {
         ))}
       </ScrollView>
 
-      {isStudent && (
-        <Card style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-            <Sparkles size={16} color={c.nsuTeal} />
-            <Text style={[Typography.captionBold, { color: c.nsuTeal }]}>Daily Academic Motivation</Text>
-          </View>
-          <Text style={[Typography.body, { color: c.textPrimary, marginTop: 6 }]}>
-            “{dailyQuoteText}”
-          </Text>
-          <Text style={[Typography.caption, { color: c.textMuted, marginTop: 4 }]}>
-            — {dailyQuote.author}
-          </Text>
-        </Card>
-      )}
-
       {/* Results Count */}
       <View style={styles.resultsInfo}>
         <Text style={[styles.resultsText, Typography.numeric]}>
@@ -657,6 +632,20 @@ export default function CatalogScreen() {
             );
           }}
           keyExtractor={(item) => item.id}
+          ListHeaderComponent={isStudent ? (
+            <Card style={{ marginBottom: Spacing.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                <Sparkles size={16} color={c.nsuTeal} />
+                <Text style={[Typography.captionBold, { color: c.nsuTeal }]}>Daily Academic Motivation</Text>
+              </View>
+              <Text style={[Typography.body, { color: c.textPrimary, marginTop: 6 }]}>
+                “{dailyQuote.quote}”
+              </Text>
+              <Text style={[Typography.caption, { color: c.textMuted, marginTop: 4 }]}>
+                — {dailyQuote.author}
+              </Text>
+            </Card>
+          ) : null}
           ListEmptyComponent={
             <EmptyState
               title="No Sections Found"
@@ -1103,7 +1092,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.lg,
+    paddingBottom: 110,
     gap: Spacing.md,
   },
   loadMoreContainer: {

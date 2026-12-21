@@ -8,7 +8,6 @@ import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
-  Text,
   ScrollView,
   Alert,
   Platform,
@@ -16,6 +15,7 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
 } from 'react-native';
+import { Text } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { useAuth } from '@/hooks/useAuth';
@@ -162,11 +162,19 @@ export default function TranscriptScreen() {
     };
   }, [completedCourses]);
 
-  const requiredCredits = academicRecord?.requiredCredits ?? 130;
+  const requiredCredits = academicRecord?.requiredCredits ?? session?.requiredCredits ?? 130;
   const programCode = academicRecord?.programCode ?? session?.programCode;
   const programName =
     academicRecord?.programName ?? (programCode ? getProgramName(programCode) : null);
   const remainingCredits = Math.max(0, requiredCredits - stats.earnedCredits);
+  const maxCredits = session?.maxCredits ?? 14;
+  const cappedPacingCredits = remainingCredits > 0
+    ? Math.min(
+        maxCredits,
+        Math.max(9, Math.ceil(remainingCredits / Math.max(1, targetSemestersLeft)))
+      )
+    : 0;
+  const semestersAtCap = Math.ceil(remainingCredits / maxCredits);
 
   useEffect(() => {
     const savedTarget = session?.targetSemestersLeft ?? session?.defaultSemestersLeft;
@@ -390,7 +398,7 @@ export default function TranscriptScreen() {
           contentContainerStyle={{
             paddingHorizontal: Spacing.md,
             paddingTop: Spacing.lg,
-            paddingBottom: Spacing.lg,
+            paddingBottom: 110,
           }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -419,6 +427,18 @@ export default function TranscriptScreen() {
               subtitle={programCode ?? 'NSU'}
             />
           </View>
+
+          <Card style={styles.pacingCard}>
+            <Text style={styles.pacingTitle}>Degree Pacing</Text>
+            <Text style={styles.pacingSummary}>
+              {stats.cgpa.toFixed(2)} CGPA • {stats.earnedCredits.toFixed(1)} earned /{' '}
+              {remainingCredits.toFixed(1)} credits remaining
+            </Text>
+            <Text style={styles.pacingSummary}>
+              Aim for {cappedPacingCredits} credits per semester (cap {maxCredits}); at the cap,
+              approximately {semestersAtCap} semester{semestersAtCap === 1 ? '' : 's'} remain.
+            </Text>
+          </Card>
 
           <Card style={styles.importCard}>
             <View style={styles.importRow}>
@@ -543,7 +563,7 @@ export default function TranscriptScreen() {
                   </ScrollView>
                 </View>
               </View>
-              <Button title="Add Custom Course" variant="secondary" size="sm" onPress={handleAddCustomCourse} leftIcon={<Plus size={14} color={c.nsuTeal} />} />
+              <Button title="Add Custom Course" variant="secondary" size="sm" onPress={handleAddCustomCourse} leftIcon={<Plus size={14} color="#FFFFFF" />} />
             </Card>
 
             {/* NSU Curriculum Category Tabs */}
@@ -973,6 +993,18 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   statSubtitle: {
     ...Typography.small,
     color: c.textMuted,
+  },
+  pacingCard: {
+    marginBottom: Spacing.md,
+    gap: Spacing.xs,
+  },
+  pacingTitle: {
+    ...Typography.captionBold,
+    color: c.textPrimary,
+  },
+  pacingSummary: {
+    ...Typography.small,
+    color: c.textSecondary,
   },
   programCard: {
     marginBottom: Spacing.md,

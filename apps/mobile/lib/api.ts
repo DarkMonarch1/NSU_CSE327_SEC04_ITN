@@ -163,9 +163,34 @@ export const authApi = {
   },
 
   async getMe(): Promise<AuthSession> {
-    const { session } = await request<AuthSessionResponse>(ENDPOINTS.auth.me);
-    await setStoredSession(session);
-    return session;
+    const response = await request<AuthSessionResponse>(ENDPOINTS.auth.me);
+    const cached = await getStoredSession();
+    const session = response.session as AuthSession & {
+      profile?: AuthSessionResponse['profile'];
+    };
+    const profile = response.profile ?? session.profile;
+    const studentId = session.studentId || profile?.studentId || cached?.studentId || '';
+    const isCseId = session.role === 'student' && /^\d{10}$/.test(studentId) && studentId.endsWith('42');
+    const hydratedSession: AuthSession = {
+      ...cached,
+      ...session,
+      studentId,
+      name: session.name ?? profile?.name ?? cached?.name,
+      programCode: isCseId
+        ? 'CSE'
+        : session.programCode ??
+          profile?.program?.programCode ??
+          profile?.programCode ??
+          cached?.programCode,
+      programName: isCseId
+        ? 'BS in Computer Science & Engineering (CSE)'
+        : session.programName ??
+          profile?.program?.programName ??
+          profile?.programName ??
+          cached?.programName,
+    };
+    await setStoredSession(hydratedSession);
+    return hydratedSession;
   },
 
   async updateProfile(
@@ -183,8 +208,10 @@ export const authApi = {
     });
     const session: AuthSession = {
       ...data.session,
+      studentId: data.profile?.studentId ?? data.session.studentId,
       name: data.profile?.name ?? data.session.name,
       programCode: data.profile?.program?.programCode ?? data.session.programCode,
+      programName: data.profile?.program?.programName ?? data.session.programName,
     };
     await setStoredToken(session.token);
     await setStoredSession(session);

@@ -8,14 +8,13 @@ import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import React, { useState, useEffect } from 'react';
 import {
   View,
-  Text,
   FlatList,
   RefreshControl,
   Alert,
   TouchableOpacity,
-  TextInput,
   StyleSheet,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import { facultyApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
 import {
@@ -784,7 +783,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.lg,
+    paddingBottom: 110,
     gap: Spacing.md,
   },
   seatRequestPanel: {

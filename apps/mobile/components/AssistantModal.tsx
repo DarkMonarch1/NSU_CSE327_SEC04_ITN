@@ -8,8 +8,6 @@
 import React, { useRef, useState } from 'react';
 import {
   View,
-  Text,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
@@ -18,26 +16,39 @@ import {
   Platform,
   Modal,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Primitives';
 import { Bot, Send, X } from 'lucide-react-native';
 import { useTheme, type ThemeColors } from '@/hooks/useTheme';
+import { useAuth } from '@/hooks/useAuth';
 import { assistantApi, ApiError } from '@/lib/api';
 import { Spacing, Typography, BorderRadius } from '@/components/UI';
 
-const STARTER_PROMPTS = [
-  'How does Auto-Advisor work?',
-  'How do I request a full seat?',
-  'What are NSU lab & 499 credits?',
-  'How do I upload my RDS3 PDF?',
-] as const;
+const ROLE_PROMPTS = {
+  student: [
+    'How does Auto-Advisor work?',
+    'How do I request a full seat?',
+    'What are NSU lab & 499 credits?',
+    'How do I upload my RDS3 PDF?',
+  ],
+  faculty: [
+    'How do I expand section seat capacity?',
+    'How do I approve a student seat request?',
+    'Which courses can a Department Chair manage?',
+    'How do I review advising exceptions?',
+  ],
+  admin: [
+    "How do I reset a student's advising timer?",
+    "How do I change a student's credit limit?",
+    'How do I assign a Department Chairman role?',
+    'How do I edit database records quickly?',
+  ],
+} as const;
 
 interface ChatEntry {
   id: string;
   role: 'user' | 'assistant';
   content: string;
 }
-
-const WELCOME_MESSAGE =
-  "Hi! I'm the SmartAdvisor NSU Assistant. Ask me about Term 271 courses, prerequisites, CGPA/credit rules, Auto-Advisor schedules, seat requests, or SmartAdvisor features.";
 
 export function AssistantModal({
   visible,
@@ -47,12 +58,23 @@ export function AssistantModal({
   onClose: () => void;
 }) {
   const { colors: c } = useTheme();
+  const { session } = useAuth();
   const styles = React.useMemo(() => createStyles(c), [c]);
+  const promptRole: keyof typeof ROLE_PROMPTS = session?.role === 'admin'
+    ? 'admin'
+    : session?.role === 'student'
+      ? 'student'
+      : 'faculty';
+  const roleGreeting = promptRole === 'student'
+    ? `Hi${session?.name ? ` ${session.name}` : ''}! I can help with your NSU degree progress, courses, prerequisites, CGPA, credit pacing, Auto-Advisor plans, and seat requests.`
+    : promptRole === 'faculty'
+      ? "Hello! I can help with your sections, enrollment, room limits, seat requests, and course schedules."
+      : "Hello, Admin. I can help with SmartAdvisor health, catalog availability, credit-cap policy, and platform workflows.";
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatEntry[]>([
-    { id: 'assistant-welcome', role: 'assistant', content: WELCOME_MESSAGE },
+    { id: 'assistant-welcome', role: 'assistant', content: roleGreeting },
   ]);
   const scrollRef = useRef<ScrollView | null>(null);
 
@@ -164,7 +186,7 @@ export function AssistantModal({
 
           <View style={styles.footer}>
             <View style={styles.chips}>
-              {STARTER_PROMPTS.map((prompt) => (
+              {ROLE_PROMPTS[promptRole].map((prompt) => (
                 <TouchableOpacity
                   key={prompt}
                   disabled={sending}

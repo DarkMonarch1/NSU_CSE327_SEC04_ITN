@@ -7,11 +7,11 @@ import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import React, { useEffect, useState } from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
   Alert,
   StyleSheet,
 } from 'react-native';
+import { Text } from '@/components/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import { adminApi } from '@/lib/api';
 import {

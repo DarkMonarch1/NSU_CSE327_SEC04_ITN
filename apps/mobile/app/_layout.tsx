@@ -22,16 +22,17 @@ import { AuthProvider } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 
 function useTypographyFonts() {
-  useInterFonts({
+  const [interLoaded, interError] = useInterFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
   });
-  usePlusJakartaSansFonts({
+  const [jakartaLoaded, jakartaError] = usePlusJakartaSansFonts({
     PlusJakartaSans_600SemiBold,
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
+  return (interLoaded && jakartaLoaded) || Boolean(interError || jakartaError);
 }
 
 function RootNavigator() {
@@ -50,7 +51,9 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  useTypographyFonts();
+  const fontsReady = useTypographyFonts();
+
+  if (!fontsReady) return null;
 
   return (
     <Providers>

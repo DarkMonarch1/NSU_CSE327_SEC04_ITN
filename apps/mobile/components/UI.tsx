@@ -5,8 +5,6 @@
 import React from 'react';
 import {
   View,
-  Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -14,6 +12,7 @@ import {
   Modal as RNModal,
   type TextStyle,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Primitives';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 
@@ -60,9 +59,9 @@ export const BorderRadius = {
 
 export const Typography: Record<string, TextStyle> = {
   h1: {
-    fontFamily: 'PlusJakartaSans_800ExtraBold',
+    fontFamily: 'PlusJakartaSans_700Bold',
     fontSize: 28,
-    fontWeight: '800',
+    fontWeight: '700',
     lineHeight: 36,
     letterSpacing: -0.56,
   },
@@ -74,9 +73,9 @@ export const Typography: Record<string, TextStyle> = {
     letterSpacing: -0.44,
   },
   h3: {
-    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontFamily: 'PlusJakartaSans_700Bold',
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
     lineHeight: 24,
     letterSpacing: -0.36,
   },
@@ -336,11 +335,11 @@ export function Button({
   rightIcon?: React.ReactNode;
   style?: any;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const isDisabled = disabled || loading;
   const backgroundColor = (() => {
     switch (variant) {
-      case 'secondary': return colors.nsuTeal;
+      case 'secondary': return isDark ? '#0F766E' : colors.nsuTeal;
       case 'outline': return 'transparent';
       case 'ghost': return 'transparent';
       case 'danger': return colors.error;

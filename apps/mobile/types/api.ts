@@ -110,6 +110,16 @@ export interface AuthSession {
 
 export interface AuthSessionResponse {
   session: AuthSession;
+  profile?: {
+    studentId?: string;
+    name?: string | null;
+    program?: {
+      programCode?: string;
+      programName?: string;
+    };
+    programCode?: string;
+    programName?: string;
+  } | null;
 }
 
 export interface OtpRequestResponse {

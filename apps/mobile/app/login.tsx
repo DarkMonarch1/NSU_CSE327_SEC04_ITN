@@ -8,8 +8,6 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
-  Text,
-  TextInput,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -17,6 +15,7 @@ import {
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
