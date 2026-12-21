@@ -117,7 +117,13 @@ function wireServices(
     gateway ?? new AcceptingGateway(),
     () => new Date(),
     eventBus,
-    store.registrations
+    store.registrations,
+    async (studentId) => {
+      const session = (await authRepo.sessions.listAll()).find(
+        (candidate) => candidate.studentId === studentId && candidate.role === 'student'
+      );
+      return session?.customMaxCredits ?? null;
+    }
   );
 
   const seatRequests = new SeatRequestService(

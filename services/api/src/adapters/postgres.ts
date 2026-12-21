@@ -21,6 +21,7 @@ import {
   SeatRequestStatus,
   SectionRepository,
   StudentProfile,
+  StudentDraftPlanRepository,
   StoredAcademicRecord,
   StudentRepository
 } from '../ports';
@@ -154,7 +155,10 @@ function mapSession(row: Record<string, unknown>): AuthSession {
     role: row.role as AuthSession['role'],
     issuedAt: new Date(row.issued_at as string).toISOString(),
     expiresAt: new Date(row.expires_at as string).toISOString(),
-    rememberDevice: Boolean(row.remember_device)
+    rememberDevice: Boolean(row.remember_device),
+    ...(row.custom_max_credits === null || row.custom_max_credits === undefined
+      ? {}
+      : { customMaxCredits: Number(row.custom_max_credits) })
   };
 }
 
@@ -167,6 +171,7 @@ export interface StoreRepositories {
   seatRequests: SeatRequestRepository;
   advisingWindow: AdvisingWindowRepository;
   studentAdvisingWindows: StudentAdvisingWindowRepository;
+  studentDraftPlans: StudentDraftPlanRepository;
 }
 
 export interface AuthRepositories {
@@ -188,6 +193,7 @@ export function createPostgresStore(db: Pool | PoolClient): AppStore {
     seatRequests: new PostgresSeatRequestRepository(db),
     advisingWindow: new PostgresAdvisingWindowRepository(db),
     studentAdvisingWindows: new PostgresStudentAdvisingWindowRepository(db),
+    studentDraftPlans: new PostgresStudentDraftPlanRepository(db),
     auth: {
       challenges: new PostgresAuthChallengeRepository(db),
       sessions: new PostgresAuthSessionRepository(db)
@@ -470,6 +476,29 @@ export class PostgresStudentRepository implements StudentRepository {
         profile.program?.requiredCredits ?? null,
         profile.targetSemestersLeft ?? profile.targetSemestersRemaining ?? null
       ]
+    );
+  }
+}
+
+export class PostgresStudentDraftPlanRepository implements StudentDraftPlanRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async getSectionIds(studentId: string): Promise<string[]> {
+    const result: QueryResult = await this.db.query(
+      'SELECT section_ids FROM student_draft_plans WHERE student_id = $1',
+      [studentId]
+    );
+    return result.rows[0] ? (result.rows[0].section_ids as string[]).map(String) : [];
+  }
+
+  async setSectionIds(studentId: string, sectionIds: readonly string[]): Promise<void> {
+    await this.db.query(
+      `INSERT INTO student_draft_plans (student_id, section_ids, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (student_id) DO UPDATE SET
+         section_ids = EXCLUDED.section_ids,
+         updated_at = NOW()`,
+      [studentId, [...sectionIds]]
     );
   }
 }
@@ -801,11 +830,20 @@ export class PostgresAuthSessionRepository implements AuthSessionRepository {
         Boolean(session.rememberDevice)
       ]
     );
+    await this.db.query(
+      `INSERT INTO users (email, custom_max_credits)
+       VALUES ($1, $2)
+       ON CONFLICT (email) DO UPDATE SET custom_max_credits = EXCLUDED.custom_max_credits`,
+      [session.email, session.customMaxCredits ?? null]
+    );
   }
 
   async findByToken(token: string): Promise<AuthSession | null> {
     const result: QueryResult = await this.db.query(
-      'SELECT * FROM auth_sessions WHERE token = $1',
+      `SELECT auth_sessions.*, users.custom_max_credits
+         FROM auth_sessions
+         LEFT JOIN users ON users.email = auth_sessions.email
+        WHERE auth_sessions.token = $1`,
       [token]
     );
     return result.rows[0] ? mapSession(result.rows[0]) : null;
@@ -813,14 +851,21 @@ export class PostgresAuthSessionRepository implements AuthSessionRepository {
 
   async listAll(): Promise<AuthSession[]> {
     const result: QueryResult = await this.db.query(
-      'SELECT * FROM auth_sessions ORDER BY issued_at DESC'
+      `SELECT auth_sessions.*, users.custom_max_credits
+         FROM auth_sessions
+         LEFT JOIN users ON users.email = auth_sessions.email
+        ORDER BY auth_sessions.issued_at DESC`
     );
     return result.rows.map((row) => mapSession(row));
   }
 
   async findByEmail(email: string): Promise<AuthSession | null> {
     const result: QueryResult = await this.db.query(
-      'SELECT * FROM auth_sessions WHERE email = $1 ORDER BY issued_at DESC LIMIT 1',
+      `SELECT auth_sessions.*, users.custom_max_credits
+         FROM auth_sessions
+         LEFT JOIN users ON users.email = auth_sessions.email
+        WHERE auth_sessions.email = $1
+        ORDER BY auth_sessions.issued_at DESC LIMIT 1`,
       [email.trim().toLowerCase()]
     );
     return result.rows[0] ? mapSession(result.rows[0]) : null;

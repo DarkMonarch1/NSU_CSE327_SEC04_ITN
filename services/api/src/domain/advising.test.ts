@@ -8,6 +8,7 @@ import {
   isPassingGrade,
   summarizeTranscript,
   DEFAULT_ADVISING_POLICY,
+  resolveMaxCredits,
   PlacedCourse
 } from './advising';
 import { AcademicRecord, Course, Section, Meeting } from './types';
@@ -79,6 +80,17 @@ describe('summarizeTranscript', () => {
     ]);
 
     expect(summary.creditsCompleted).toBe(4);
+  });
+
+  describe('NSU semester credit caps', () => {
+    it('resolves 14, 16, and 18 credit caps and honors an Admin override', () => {
+      expect(resolveMaxCredits(0, 3.9)).toBe(14);
+      expect(resolveMaxCredits(50, 3.49)).toBe(14);
+      expect(resolveMaxCredits(50, 3.5)).toBe(16);
+      expect(resolveMaxCredits(100, 2.0)).toBe(18);
+      expect(resolveMaxCredits(20, 2.0, 20)).toBe(20);
+      expect(resolveMaxCredits(20, 2.0, 0)).toBe(14);
+    });
   });
 
   it('computes the NSU 4.0 CGPA from graded credits only', () => {
@@ -299,8 +311,7 @@ describe('evaluateSelection', () => {
 
     expect(isAddable(findings)).toBe(false);
     const overload = findings.find((f) => f.code === 'CREDIT_OVERLOAD');
-    expect(overload?.message).toContain('18');
-    expect(overload?.message).toContain('18');
+    expect(overload?.message).toContain('16');
   });
 
   it('allows retakes below B+ but locks A, A-, and B+', () => {

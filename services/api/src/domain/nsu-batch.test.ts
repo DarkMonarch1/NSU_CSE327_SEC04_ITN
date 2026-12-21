@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeNsuBatch, recommendedCreditsPerSemester } from './nsu-batch';
+import { decodeNsuBatch, recommendedCreditsPerSemester, realisticSemestersNeeded } from './nsu-batch';
 import { targetCreditsForPace } from './auto-advisor';
 import { programByCode } from './nsu-programs';
 
@@ -73,6 +73,9 @@ describe('NSU batch timeline decoding', () => {
     expect(needed).toBe(15);
     expect(targetCreditsForPace(needed)).toBe(15);
     expect(targetCreditsForPace(recommendedCreditsPerSemester(48, 2))).toBe(18);
+    expect(recommendedCreditsPerSemester(130, 3, 14)).toBe(14);
+    expect(realisticSemestersNeeded(130, 14)).toBe(10);
+    expect(recommendedCreditsPerSemester(5, 2, 14)).toBe(9);
   });
 
   it('returns null for invalid student IDs or intake terms', () => {

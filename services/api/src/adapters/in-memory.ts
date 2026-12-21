@@ -9,6 +9,7 @@ import {
   StudentProfile,
   StoredAcademicRecord,
   StudentRepository,
+  StudentDraftPlanRepository,
   SeatEventRepository,
   SeatEvent,
   RegistrationRecord,
@@ -305,6 +306,18 @@ export class InMemoryStudentAdvisingWindowRepository implements StudentAdvisingW
   }
 }
 
+export class InMemoryStudentDraftPlanRepository implements StudentDraftPlanRepository {
+  private readonly plans = new Map<string, string[]>();
+
+  async getSectionIds(studentId: string): Promise<string[]> {
+    return [...(this.plans.get(studentId) ?? [])];
+  }
+
+  async setSectionIds(studentId: string, sectionIds: readonly string[]): Promise<void> {
+    this.plans.set(studentId, [...sectionIds]);
+  }
+}
+
 /** Convenience bundle so tests and the dev server can wire everything at once. */
 export interface InMemoryStore {
   courses: InMemoryCourseRepository;
@@ -315,6 +328,7 @@ export interface InMemoryStore {
   seatRequests: InMemorySeatRequestRepository;
   advisingWindow: InMemoryAdvisingWindowRepository;
   studentAdvisingWindows: InMemoryStudentAdvisingWindowRepository;
+  studentDraftPlans: InMemoryStudentDraftPlanRepository;
 }
 
 export function createInMemoryStore(seed?: {
@@ -330,7 +344,8 @@ export function createInMemoryStore(seed?: {
     registrations: new InMemoryRegistrationRepository(),
     seatRequests: new InMemorySeatRequestRepository(),
     advisingWindow: new InMemoryAdvisingWindowRepository(),
-    studentAdvisingWindows: new InMemoryStudentAdvisingWindowRepository()
+    studentAdvisingWindows: new InMemoryStudentAdvisingWindowRepository(),
+    studentDraftPlans: new InMemoryStudentDraftPlanRepository()
   };
 }
 

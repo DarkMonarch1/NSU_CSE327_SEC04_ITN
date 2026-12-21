@@ -65,6 +65,11 @@ export interface StudentRepository {
   upsertStudentProfile(profile: StudentProfile): Promise<void>;
 }
 
+export interface StudentDraftPlanRepository {
+  getSectionIds(studentId: string): Promise<string[]>;
+  setSectionIds(studentId: string, sectionIds: readonly string[]): Promise<void>;
+}
+
 export interface AdvisingWindowSettings {
   durationMinutes: number;
   updatedAt: string;
@@ -214,6 +219,7 @@ export interface AuthSession {
   expiresAt: string;
   /** True when issued with `rememberDevice` (30-day persistent session). */
   rememberDevice?: boolean;
+  customMaxCredits?: number | null;
 }
 
 export interface AuthChallengeRepository {

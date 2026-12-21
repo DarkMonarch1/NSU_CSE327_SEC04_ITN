@@ -172,7 +172,8 @@ export class AdvisingService {
   async evaluate(
     studentId: string,
     sectionId: string,
-    currentPlanSectionIds: readonly string[] = []
+    currentPlanSectionIds: readonly string[] = [],
+    customMaxCredits?: number | null
   ): Promise<AdvisingEvaluation> {
     const record = await this.requireRecord(studentId);
     const section = await this.sections.findSection(sectionId);
@@ -184,13 +185,23 @@ export class AdvisingService {
     const existing = await this.placePlan(currentPlanSectionIds);
     const candidate: PlacedCourse = { section, credits: course.credits };
 
-    const findings = evaluateSelection(record, existing, candidate, course);
+    const findings = evaluateSelection(
+      record,
+      existing,
+      candidate,
+      course,
+      { maxCreditsPerTerm: customMaxCredits ?? undefined }
+    );
 
     return { section: toSectionView(section), findings, addable: isAddable(findings) };
   }
 
   /** Evaluates a whole draft plan, useful for the "0 clashes" summary badge. */
-  async evaluatePlan(studentId: string, sectionIds: readonly string[]): Promise<RuleResult[]> {
+  async evaluatePlan(
+    studentId: string,
+    sectionIds: readonly string[],
+    customMaxCredits?: number | null
+  ): Promise<RuleResult[]> {
     const record = await this.requireRecord(studentId);
     const findings: RuleResult[] = [];
 
@@ -201,7 +212,13 @@ export class AdvisingService {
       if (!course) continue;
 
       const prior = await this.placePlan(sectionIds.slice(0, i));
-      findings.push(...evaluateSelection(record, prior, { section, credits: course.credits }, course));
+      findings.push(...evaluateSelection(
+        record,
+        prior,
+        { section, credits: course.credits },
+        course,
+        { maxCreditsPerTerm: customMaxCredits ?? undefined }
+      ));
     }
 
     return findings;

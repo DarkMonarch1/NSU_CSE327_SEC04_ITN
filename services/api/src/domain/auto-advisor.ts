@@ -6,8 +6,7 @@ import {
   isFull
 } from './types';
 import { findClashes, ScheduledSection, TimePolicy } from './schedule';
-import { isPassingGrade, isRetakeEligibleGrade } from './advising';
-import { totalCredits } from './advising';
+import { isPassingGrade, isRetakeEligibleGrade, resolveMaxCredits, totalCredits } from './advising';
 import {
   applyPrerequisiteChains,
   isCourseInProgramCurriculum,
@@ -32,6 +31,8 @@ export interface AutoAdvisorPreferences {
   targetSemestersLeft?: number;
   /** Compatibility alias for existing advisor clients. */
   targetSemestersRemaining?: number;
+  /** Resolved by the API from the student's record and optional Admin override. */
+  maxCredits?: number;
   /** Weight for prerequisite/milestone unlock (0–100) */
   weightPrereq: number;
   /** Weight for minimize gaps (0–100) */
@@ -68,7 +69,7 @@ export function targetCreditsForPace(recommendedCredits: number): 9 | 12 | 15 | 
   return 18;
 }
 
-/** Highest credit load an auto-generated plan may target (NSU hard ceiling is 18). */
+/** Default generated-plan ceiling; an Admin-approved student cap can raise it. */
 const MAX_TARGET_CREDITS = 18;
 
 /**
@@ -449,7 +450,7 @@ function milestoneFirst(
   const placed: { section: Section; course: Course }[] = [];
   const placedIds = new Set<string>();
   const selectedCourseCodes = new Set<string>();
-  const targetCredits = Math.min(prefs.targetCredits, MAX_TARGET_CREDITS);
+  const targetCredits = Math.min(prefs.targetCredits, prefs.maxCredits ?? MAX_TARGET_CREDITS);
 
   // Greedy: core courses dominate, then the weighted candidate score decides.
   while (true) {
@@ -570,7 +571,7 @@ function minimizeGaps(
   const placed: { section: Section; course: Course }[] = [];
   const placedIds = new Set<string>();
   const selectedCourseCodes = new Set<string>();
-  const targetCredits = Math.min(prefs.targetCredits, MAX_TARGET_CREDITS);
+  const targetCredits = Math.min(prefs.targetCredits, prefs.maxCredits ?? MAX_TARGET_CREDITS);
 
   // Greedy: repeatedly pick the highest weighted-score bundle that fits.
   while (true) {
@@ -666,20 +667,25 @@ export function generateSchedules(
   program?: NsuProgram | null
 ): GeneratedPlan[] {
   const resolvedProgram = program ?? resolveProgram(record.studentId);
+  const maxCredits = prefs.maxCredits ?? resolveMaxCredits(record.creditsCompleted, record.cgpa);
   const semestersLeft = prefs.targetSemestersLeft ?? prefs.targetSemestersRemaining;
   const recommendedCredits =
     semestersLeft !== undefined && Number.isInteger(semestersLeft) && semestersLeft > 0
       ? recommendedCreditsPerSemester(
           Math.max(0, resolvedProgram.requiredCredits - record.creditsCompleted),
-          semestersLeft
+          semestersLeft,
+          maxCredits
         )
       : null;
-  const pacedPreferences = recommendedCredits === null
-    ? prefs
-    : {
-        ...prefs,
-        targetCredits: targetCreditsForPace(recommendedCredits)
-      };
+  const pacedPreferences = {
+    ...prefs,
+    targetCredits: recommendedCredits === null
+      ? Math.min(maxCredits, prefs.targetCredits)
+      : Math.min(
+          maxCredits,
+          Math.max(recommendedCredits, targetCreditsForPace(recommendedCredits))
+        )
+  };
 
   const lockedCourseCodes = new Set(
     record.completedCourses

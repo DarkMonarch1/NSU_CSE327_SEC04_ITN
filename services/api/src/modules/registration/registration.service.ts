@@ -1,5 +1,5 @@
 import { Section, Course } from '../../domain/types';
-import { evaluateSelection, isAddable, PlacedCourse } from '../../domain/advising';
+import { evaluateSelection, isAddable, PlacedCourse, resolveMaxCredits } from '../../domain/advising';
 import { applyPrerequisiteChains, withResolvedNsuCredits } from '../../domain/nsu-programs';
 import {
   CourseRepository,
@@ -87,14 +87,22 @@ export class RegistrationService {
     private readonly gateway: EnrollmentGateway,
     private readonly now: () => Date = () => new Date(),
     private readonly eventBus?: any,
-    private readonly registrations?: RegistrationRepository
+    private readonly registrations?: RegistrationRepository,
+    private readonly customMaxCreditsForStudent?: (studentId: string) => Promise<number | null>
   ) {}
 
   /**
    * Validates the whole plan first, and only then commits seats. All-or-nothing:
    * if any section fails validation, nothing is written.
    */
-  async register(request: RegistrationRequest, actor = 'system'): Promise<RegistrationReceipt> {
+  async register(
+    request: RegistrationRequest,
+    actor = 'system',
+    customMaxCredits?: number | null
+  ): Promise<RegistrationReceipt> {
+    const resolvedCustomMaxCredits = customMaxCredits === undefined
+      ? await this.customMaxCreditsForStudent?.(request.studentId)
+      : customMaxCredits;
     if (request.sectionIds.length === 0) {
       throw new ValidationError('At least one section is required.');
     }
@@ -142,7 +150,7 @@ export class RegistrationService {
         prior,
         { section, credits: course.credits },
         course,
-        undefined,
+        { maxCreditsPerTerm: resolvedCustomMaxCredits ?? undefined },
         placed
       );
 
@@ -154,11 +162,11 @@ export class RegistrationService {
 
     const totalCredits = placed.reduce((sum, p) => sum + p.credits, 0);
     const currentCredits = currentEnrollments.totalCredits;
-    const creditLimit = record.cgpa < 2
-      ? 12
-      : record.cgpa >= 3.5 || record.creditsCompleted >= 100
-        ? 18
-        : 15;
+    const creditLimit = resolveMaxCredits(
+      record.creditsCompleted,
+      record.cgpa,
+      resolvedCustomMaxCredits
+    );
     if (currentCredits + totalCredits > creditLimit) {
       throw new ValidationError(
         `Projected ${currentCredits + totalCredits} credits exceeds the ${creditLimit}-credit limit.`

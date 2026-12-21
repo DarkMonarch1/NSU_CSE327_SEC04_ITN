@@ -20,18 +20,25 @@ export class InMemoryAuthChallengeRepository implements AuthChallengeRepository 
 
 export class InMemoryAuthSessionRepository implements AuthSessionRepository {
   private readonly sessions = new Map<string, AuthSession>();
+  private readonly customMaxCreditsByEmail = new Map<string, number | null>();
 
   async save(session: AuthSession): Promise<void> {
-    this.sessions.set(session.token, { ...session });
+    if (session.customMaxCredits !== undefined) {
+      this.customMaxCreditsByEmail.set(session.email, session.customMaxCredits);
+    }
+    this.sessions.set(session.token, { ...session, ...this.creditOverride(session.email) });
   }
 
   async findByToken(token: string): Promise<AuthSession | null> {
     const found = this.sessions.get(token);
-    return found ? { ...found } : null;
+    return found ? { ...found, ...this.creditOverride(found.email) } : null;
   }
 
   async listAll(): Promise<AuthSession[]> {
-    return [...this.sessions.values()].map((session) => ({ ...session }));
+    return [...this.sessions.values()].map((session) => ({
+      ...session,
+      ...this.creditOverride(session.email)
+    }));
   }
 
   async findByEmail(email: string): Promise<AuthSession | null> {
@@ -43,6 +50,12 @@ export class InMemoryAuthSessionRepository implements AuthSessionRepository {
       if (!latest || session.issuedAt > latest.issuedAt) latest = session;
     }
 
-    return latest ? { ...latest } : null;
+    return latest ? { ...latest, ...this.creditOverride(latest.email) } : null;
+  }
+
+  private creditOverride(email: string): { customMaxCredits?: number | null } {
+    return this.customMaxCreditsByEmail.has(email)
+      ? { customMaxCredits: this.customMaxCreditsByEmail.get(email)! }
+      : {};
   }
 }

@@ -47,12 +47,24 @@ export interface PlacedCourse {
 export interface AdvisingPolicy {
   timePolicy?: TimePolicy;
   /** Hard cap on credits per term. */
-  maxCreditsPerTerm: number;
+  maxCreditsPerTerm?: number;
 }
 
-export const DEFAULT_ADVISING_POLICY: AdvisingPolicy = {
-  maxCreditsPerTerm: 15
-};
+export const DEFAULT_ADVISING_POLICY: AdvisingPolicy = {};
+
+/** Resolves the student's NSU semester credit cap, including an Admin override. */
+export function resolveMaxCredits(
+  earnedCredits: number,
+  cgpa: number,
+  customMaxCredits?: number | null
+): number {
+  if (customMaxCredits !== null && customMaxCredits !== undefined && customMaxCredits > 0) {
+    return customMaxCredits;
+  }
+  if (earnedCredits >= 100) return 18;
+  if (cgpa >= 3.5 && earnedCredits > 0) return 16;
+  return 14;
+}
 
 export function completedCourseCodes(record: StoredAcademicRecord): Set<string> {
   return new Set(
@@ -289,11 +301,11 @@ export function evaluateSelection(
   }
 
   const projectedCredits = totalCredits(existing) + candidate.credits;
-  const creditLimit = record.cgpa < 2
-    ? 12
-    : record.cgpa >= 3.5 || record.creditsCompleted >= 100
-      ? 18
-      : policy.maxCreditsPerTerm;
+  const creditLimit = resolveMaxCredits(
+    record.creditsCompleted,
+    record.cgpa,
+    policy.maxCreditsPerTerm
+  );
   if (projectedCredits > creditLimit) {
     findings.push({
       code: 'CREDIT_OVERLOAD',

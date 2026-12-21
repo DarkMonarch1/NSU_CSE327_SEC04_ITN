@@ -14,6 +14,7 @@ import {
   isPassingGrade,
   isRetakeEligibleGrade,
   NSU_GRADE_POINTS,
+  resolveMaxCredits,
   summarizeTranscript
 } from './domain/advising';
 import { isItnEmail } from './domain/seat-request';
@@ -35,18 +36,27 @@ import {
   resolveNsuCredits,
   resolveProgram
 } from './domain/nsu-programs';
-import { decodeNsuBatch } from './domain/nsu-batch';
+import { decodeNsuBatch, realisticSemestersNeeded, recommendedCreditsPerSemester } from './domain/nsu-batch';
 import { extractRds3CourseGrades } from './modules/student/rds3-parser';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
 /** Program fields attached to every authenticated session payload. */
-async function programInfoFor(services: AppServices, studentId: string) {
+async function programInfoFor(
+  services: AppServices,
+  studentId: string,
+  customMaxCredits?: number | null
+) {
   const [program, profile, record] = await Promise.all([
     Promise.resolve(resolveProgram(studentId)),
     services.advising.getStudentProfile(studentId),
     services.store.students.findAcademicRecord(studentId)
   ]);
   const batch = decodeNsuBatch(studentId, program, record?.creditsCompleted ?? 0);
+  const maxCredits = resolveMaxCredits(
+    record?.creditsCompleted ?? 0,
+    record?.cgpa ?? 0,
+    customMaxCredits
+  );
   const targetSemestersLeft =
     profile?.targetSemestersLeft ??
     profile?.targetSemestersRemaining ??
@@ -56,6 +66,8 @@ async function programInfoFor(services: AppServices, studentId: string) {
     programName: program.name,
     department: program.department,
     requiredCredits: program.requiredCredits,
+    customMaxCredits: customMaxCredits ?? null,
+    maxCredits,
     ...(batch ?? {}),
     ...(targetSemestersLeft !== undefined
       ? {
@@ -79,8 +91,12 @@ function statusForAdvisingWindow(
 }
 
 async function studentSessionInfoFor(services: AppServices, session: AuthSession) {
+  const account = session.customMaxCredits === undefined
+    ? (await services.auth.listAdminUsers()).find((user) => user.email === session.email)
+    : undefined;
+  const customMaxCredits = session.customMaxCredits ?? account?.customMaxCredits;
   const [programInfo, personalWindow, globalWindow] = await Promise.all([
-    programInfoFor(services, session.studentId),
+    programInfoFor(services, session.studentId, customMaxCredits),
     services.store.studentAdvisingWindows.findByEmail(session.email),
     services.store.advisingWindow.get()
   ]);
@@ -94,6 +110,28 @@ async function studentSessionInfoFor(services: AppServices, session: AuthSession
       personalWindow?.targetGraduationSemesters ?? programInfo.targetSemestersLeft ?? null,
     advisingWindowUpdatedAt: personalWindow?.updatedAt ?? globalWindow.updatedAt
   };
+}
+
+async function draftPlanSections(services: AppServices, sectionIds: readonly string[]) {
+  const sections = await Promise.all(sectionIds.map(async (id) => {
+    const section = await services.store.sections.findSection(id);
+    const course = section ? await services.store.courses.findCourse(section.courseCode) : null;
+    return section && course
+      ? {
+          id,
+          courseCode: section.courseCode,
+          sectionNo: section.sectionNo,
+          credits: resolveNsuCredits(course.code, course.credits),
+          section: {
+            ...section,
+            availableSeats: availableSeats(section),
+            isFull: !availableSeats(section)
+          },
+          course
+        }
+      : null;
+  }));
+  return sections.filter((section) => section !== null);
 }
 
 /**
@@ -376,6 +414,7 @@ export function buildRouter(services: AppServices): Router {
     '/api/advising/evaluate',
     requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: AuthSession }).session;
       const { studentId, sectionId, planSectionIds } = req.body ?? {};
 
       if (typeof studentId !== 'string' || studentId.length === 0) {
@@ -386,7 +425,12 @@ export function buildRouter(services: AppServices): Router {
       }
 
       const plan = Array.isArray(planSectionIds) ? planSectionIds.filter((id): id is string => typeof id === 'string') : [];
-      const evaluation = await services.advising.evaluate(studentId, sectionId, plan);
+      const evaluation = await services.advising.evaluate(
+        studentId,
+        sectionId,
+        plan,
+        session.customMaxCredits
+      );
       res.json(evaluation);
     })
   );
@@ -396,7 +440,7 @@ export function buildRouter(services: AppServices): Router {
     '/api/student/completed-courses',
     requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const session = (req as Request & { session: { studentId: string } }).session;
+      const session = (req as Request & { session: AuthSession }).session;
       const [record, allCourses, profile, program] = await Promise.all([
         services.advising.getStudentRecord(session.studentId),
         services.catalog.listAllCourses(),
@@ -438,7 +482,7 @@ export function buildRouter(services: AppServices): Router {
     '/api/student/completed-courses',
     requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const session = (req as Request & { session: { studentId: string } }).session;
+      const session = (req as Request & { session: AuthSession }).session;
       const { completedCourses } = req.body ?? {};
       if (!Array.isArray(completedCourses)) {
         throw new ValidationError('completedCourses must be an array.');
@@ -615,7 +659,7 @@ export function buildRouter(services: AppServices): Router {
     '/api/student/auto-advise',
     requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const session = (req as Request & { session: { studentId: string } }).session;
+      const session = (req as Request & { session: AuthSession }).session;
 
       const {
         timeWindow,
@@ -644,7 +688,7 @@ export function buildRouter(services: AppServices): Router {
         timeWindow: timeWindow ?? 'Any',
         preferredDays: preferredDays ?? 'Any',
         preferredFacultyInitials: Array.isArray(preferredFacultyInitials) ? preferredFacultyInitials : [],
-        targetCredits: typeof targetCredits === 'number' ? Math.max(1, Math.min(18, targetCredits)) : 15,
+        targetCredits: typeof targetCredits === 'number' ? Math.max(1, targetCredits) : 15,
         weightPrereq: typeof weightPrereq === 'number' ? weightPrereq : 40,
         weightGaps: typeof weightGaps === 'number' ? weightGaps : 30,
         weightPreference: typeof weightPreference === 'number' ? weightPreference : 30,
@@ -665,6 +709,12 @@ export function buildRouter(services: AppServices): Router {
       const program =
         programByCode(studentProgram.programCode) ?? resolveProgram(session.studentId);
       const batch = decodeNsuBatch(session.studentId, program, record.creditsCompleted);
+      const maxCredits = resolveMaxCredits(
+        record.creditsCompleted,
+        record.cgpa,
+        session.customMaxCredits
+      );
+      prefs.targetCredits = Math.min(maxCredits, prefs.targetCredits);
       const effectiveSemestersLeft =
         requestedSemestersLeft ??
         profile?.targetSemestersLeft ??
@@ -718,9 +768,68 @@ export function buildRouter(services: AppServices): Router {
 
       // Import auto-advisor dynamically
       const { generateSchedules } = await import('./domain/auto-advisor');
-      const plans = generateSchedules(eligible, record, allCourses, prefs, program);
+      const plans = generateSchedules(
+        eligible,
+        record,
+        allCourses,
+        { ...prefs, maxCredits },
+        program
+      );
 
-      res.json({ plans });
+      const remainingCredits = Math.max(0, program.requiredCredits - record.creditsCompleted);
+      res.json({
+        plans,
+        maxCredits,
+        recommendedCreditsPerSemester:
+          effectiveSemestersLeft === undefined
+            ? recommendedCreditsPerSemester(remainingCredits, 1, maxCredits)
+            : recommendedCreditsPerSemester(
+                remainingCredits,
+                effectiveSemestersLeft,
+                maxCredits
+              ),
+        realisticSemestersNeeded: realisticSemestersNeeded(remainingCredits, maxCredits)
+      });
+    })
+  );
+
+  router.get(
+    '/api/student/draft-plan',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: AuthSession }).session;
+      const sectionIds = await services.store.studentDraftPlans.getSectionIds(session.studentId);
+      res.json({ sectionIds, sections: await draftPlanSections(services, sectionIds) });
+    })
+  );
+
+  router.put(
+    '/api/student/draft-plan',
+    requireRole(services, 'student'),
+    asyncHandler(async (req, res) => {
+      const session = (req as Request & { session: AuthSession }).session;
+      const sectionIds = req.body?.sectionIds;
+      if (
+        !Array.isArray(sectionIds) ||
+        sectionIds.length > 100 ||
+        sectionIds.some((sectionId: unknown) =>
+          typeof sectionId !== 'string' || sectionId.trim().length === 0
+        )
+      ) {
+        throw new ValidationError('sectionIds must be an array of up to 100 non-empty strings.');
+      }
+      const uniqueSectionIds = [...new Set((sectionIds as string[]).map((id) => id.trim()))];
+      await services.store.studentDraftPlans.setSectionIds(session.studentId, uniqueSectionIds);
+      const sections = await draftPlanSections(services, uniqueSectionIds);
+      await services.eventBus.publish({
+        type: 'draft_plan_updated',
+        payload: { studentId: session.studentId, sectionIds: uniqueSectionIds, sections },
+        timestamp: new Date().toISOString()
+      });
+      res.json({
+        sectionIds: uniqueSectionIds,
+        sections: sections.filter((section) => section !== null)
+      });
     })
   );
 
@@ -744,7 +853,7 @@ export function buildRouter(services: AppServices): Router {
     '/api/registration',
     requireRole(services, 'student'),
     asyncHandler(async (req, res) => {
-      const session = (req as Request & { session: { studentId: string } }).session;
+      const session = (req as Request & { session: AuthSession }).session;
       const { studentId: claimedStudentId, termCode, sectionIds } = req.body ?? {};
 
       if (
@@ -769,7 +878,7 @@ export function buildRouter(services: AppServices): Router {
         studentId: session.studentId,
         termCode,
         sectionIds: sectionIds.filter((id): id is string => typeof id === 'string')
-      });
+      }, `student:${session.studentId}`, session.customMaxCredits);
 
       res.status(201).json(receipt);
     })
@@ -853,12 +962,14 @@ export function buildRouter(services: AppServices): Router {
       const unsubscribeCreated = services.eventBus.subscribe('seat_request_created', forward);
       const unsubscribeResolved = services.eventBus.subscribe('seat_request_resolved', forward);
       const unsubscribeCapacity = services.eventBus.subscribe('capacity-update', forward);
+      const unsubscribeDraftPlan = services.eventBus.subscribe('draft_plan_updated', forward);
 
       req.on('close', () => {
         unsubscribeSeat();
         unsubscribeCreated();
         unsubscribeResolved();
         unsubscribeCapacity();
+        unsubscribeDraftPlan();
       });
     })
   );
@@ -1242,10 +1353,49 @@ export function buildRouter(services: AppServices): Router {
         return;
       }
       if (table === 'users') {
-        res.json({ rows: await services.auth.listAdminUsers() });
+        const users = await services.auth.listAdminUsers();
+        const rows = await Promise.all(users.map(async (user) => {
+          if (user.role !== 'student') return { ...user, maxCredits: null };
+          const record = await services.store.students.findAcademicRecord(user.studentId);
+          return {
+            ...user,
+            customMaxCredits: user.customMaxCredits ?? null,
+            maxCredits: resolveMaxCredits(
+              record?.creditsCompleted ?? 0,
+              record?.cgpa ?? 0,
+              user.customMaxCredits
+            )
+          };
+        }));
+        res.json({ rows });
         return;
       }
       throw new ValidationError('table must be courses, sections, seat_requests, or users.');
+    })
+  );
+  router.get(
+    '/api/admin/db/users/:id',
+    asyncHandler(async (req, res) => {
+      const user = (await services.auth.listAdminUsers()).find(
+        (candidate) => candidate.id === String(req.params.id)
+      );
+      if (!user) throw new NotFoundError(`User ${req.params.id} was not found.`);
+      const record = user.role === 'student'
+        ? await services.store.students.findAcademicRecord(user.studentId)
+        : null;
+      res.json({
+        row: {
+          ...user,
+          customMaxCredits: user.customMaxCredits ?? null,
+          maxCredits: user.role === 'student'
+            ? resolveMaxCredits(
+                record?.creditsCompleted ?? 0,
+                record?.cgpa ?? 0,
+                user.customMaxCredits
+              )
+            : null
+        }
+      });
     })
   );
   router.patch(
@@ -1368,7 +1518,11 @@ export function buildRouter(services: AppServices): Router {
       }
 
       if (table === 'users') {
-        const changes: { studentId?: string; role?: AuthSession['role'] } = {};
+        const changes: {
+          studentId?: string;
+          role?: AuthSession['role'];
+          customMaxCredits?: number | null;
+        } = {};
         if (body.studentId !== undefined) {
           if (typeof body.studentId !== 'string') {
             throw new ValidationError('studentId must be a string.');
@@ -1381,7 +1535,34 @@ export function buildRouter(services: AppServices): Router {
           }
           changes.role = body.role;
         }
-        res.json({ row: await services.auth.updateAdminUser(id, changes) });
+        if (Object.prototype.hasOwnProperty.call(body, 'customMaxCredits')) {
+          if (
+            body.customMaxCredits !== null &&
+            (typeof body.customMaxCredits !== 'number' ||
+              !Number.isInteger(body.customMaxCredits) ||
+              body.customMaxCredits <= 0)
+          ) {
+            throw new ValidationError('customMaxCredits must be a positive whole number or null.');
+          }
+          changes.customMaxCredits = body.customMaxCredits as number | null;
+        }
+        const updated = await services.auth.updateAdminUser(id, changes);
+        const record = updated.role === 'student'
+          ? await services.store.students.findAcademicRecord(updated.studentId)
+          : null;
+        res.json({
+          row: {
+            ...updated,
+            customMaxCredits: updated.customMaxCredits ?? null,
+            maxCredits: updated.role === 'student'
+              ? resolveMaxCredits(
+                  record?.creditsCompleted ?? 0,
+                  record?.cgpa ?? 0,
+                  updated.customMaxCredits
+                )
+              : null
+          }
+        });
         return;
       }
 

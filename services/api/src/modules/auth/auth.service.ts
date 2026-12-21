@@ -59,6 +59,7 @@ export interface AdminUserRecord {
   studentId: string;
   role: AuthSession['role'];
   expiresAt: string;
+  customMaxCredits?: number | null;
 }
 
 /** NSU student IDs are exactly 10 digits (e.g. 2412159042). */
@@ -380,13 +381,20 @@ export class AuthService {
       email: session.email,
       studentId: session.studentId,
       role: session.role,
-      expiresAt: session.expiresAt
+      expiresAt: session.expiresAt,
+      ...(session.customMaxCredits !== undefined
+        ? { customMaxCredits: session.customMaxCredits }
+        : {})
     }));
   }
 
   async updateAdminUser(
     email: string,
-    changes: { studentId?: string; role?: AuthSession['role'] }
+    changes: {
+      studentId?: string;
+      role?: AuthSession['role'];
+      customMaxCredits?: number | null;
+    }
   ): Promise<AdminUserRecord> {
     const normalizedEmail = normalizeEmail(email);
     const sessions = (await this.sessions.listAll()).filter(
@@ -404,7 +412,10 @@ export class AuthService {
       await this.sessions.save({
         ...session,
         ...(studentId ? { studentId } : {}),
-        ...(changes.role ? { role: changes.role } : {})
+        ...(changes.role ? { role: changes.role } : {}),
+        ...(changes.customMaxCredits !== undefined
+          ? { customMaxCredits: changes.customMaxCredits }
+          : {})
       });
     }
     const latest = sessions.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
@@ -413,7 +424,12 @@ export class AuthService {
       email: latest.email,
       studentId: studentId ?? latest.studentId,
       role: changes.role ?? latest.role,
-      expiresAt: latest.expiresAt
+      expiresAt: latest.expiresAt,
+      ...(changes.customMaxCredits !== undefined
+        ? { customMaxCredits: changes.customMaxCredits }
+        : latest.customMaxCredits !== undefined
+          ? { customMaxCredits: latest.customMaxCredits }
+          : {})
     };
   }
 }

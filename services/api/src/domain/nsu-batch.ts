@@ -96,10 +96,21 @@ export function decodeNsuBatch(
 
 export function recommendedCreditsPerSemester(
   remainingCredits: number,
-  semestersLeft: number
+  semestersLeft: number,
+  maxCredits = 18
 ): number {
   const validSemesters = Number.isInteger(semestersLeft) && semestersLeft > 0
     ? semestersLeft
     : 1;
-  return Math.ceil(Math.max(0, remainingCredits) / validSemesters);
+  return Math.min(
+    maxCredits,
+    Math.max(9, Math.ceil(Math.max(0, remainingCredits) / validSemesters))
+  );
+}
+
+export function realisticSemestersNeeded(
+  remainingCredits: number,
+  maxCredits = 18
+): number {
+  return Math.ceil(Math.max(0, remainingCredits) / maxCredits);
 }

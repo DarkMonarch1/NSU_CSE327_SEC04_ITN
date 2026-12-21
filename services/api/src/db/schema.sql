@@ -143,8 +143,20 @@ ALTER TABLE auth_sessions
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_email ON auth_sessions (email);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions (expires_at);
 
+CREATE TABLE IF NOT EXISTS users (
+  email TEXT PRIMARY KEY,
+  custom_max_credits INTEGER
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_max_credits INTEGER;
+
 -- Idempotent upgrade for databases created before remembered-device sessions.
 ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS remember_device BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS student_draft_plans (
+  student_id TEXT PRIMARY KEY,
+  section_ids TEXT[] NOT NULL DEFAULT '{}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS advising_window_settings (
   id SMALLINT PRIMARY KEY CHECK (id = 1),
