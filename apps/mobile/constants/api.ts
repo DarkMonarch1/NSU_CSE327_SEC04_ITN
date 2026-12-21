@@ -54,7 +54,7 @@ export const DEPARTMENT_FILTERS = [
 ] as const;
 
 export const GRADE_OPTIONS = [
-  'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F', 'P',
+  'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'I', 'W', 'Waiver',
 ] as const;
 
 export const PREFERRED_DAYS_OPTIONS = [

@@ -432,14 +432,14 @@ export function calculateStanding(credits: number): string {
 export function calculateCgpa(courses: CompletedCourse[]): number {
   const gradePoints: Record<string, number> = {
     'A': 4.0, 'A-': 3.7, 'B+': 3.3, 'B': 3.0, 'B-': 2.7,
-    'C+': 2.3, 'C': 2.0, 'D': 1.0, 'F': 0.0,
+    'C+': 2.3, 'C': 2.0, 'C-': 1.7, 'D+': 1.3, 'D': 1.0, 'F': 0.0,
   };
 
   let totalPoints = 0;
   let totalGradedCredits = 0;
 
   for (const course of courses) {
-    if (course.grade === 'P') continue;
+    if (course.grade === 'I' || course.grade === 'W' || course.grade === 'Waiver') continue;
     const points = gradePoints[course.grade];
     if (points !== undefined) {
       totalPoints += points * course.credits;
@@ -452,7 +452,7 @@ export function calculateCgpa(courses: CompletedCourse[]): number {
 
 export function calculateEarnedCredits(courses: CompletedCourse[]): number {
   return courses
-    .filter(c => c.grade !== 'F')
+    .filter(c => !['F', 'I', 'W'].includes(c.grade.toUpperCase()))
     .reduce((sum, c) => sum + c.credits, 0);
 }
 

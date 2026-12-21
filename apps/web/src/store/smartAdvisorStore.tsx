@@ -53,8 +53,7 @@ export function deriveAcademicStats(
     const grade = String(course.grade ?? '').trim().toUpperCase();
     const credits = Number(course.credits ?? 3);
 
-    // Every grade except F earns credit; P is earned but not graded.
-    if (grade !== 'F') earnedCredits += credits;
+    if (!['F', 'I', 'W'].includes(grade)) earnedCredits += credits;
 
     const gradePoint = NSU_GRADE_POINTS[grade];
     if (gradePoint !== undefined) {
@@ -611,6 +610,14 @@ interface SmartAdvisorContextType {
 const SmartAdvisorContext = createContext<SmartAdvisorContextType | null>(null);
 
 const SYNC_CHANNEL = 'smartadvisor-sync';
+const THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
+  'CSE 115': 'CSE 115L', 'CSE 215': 'CSE 215L', 'CSE 225': 'CSE 225L',
+  'CSE 231': 'CSE 231L', 'CSE 311': 'CSE 311L', 'CSE 331': 'CSE 331L',
+  'PHY 107': 'PHY 107L', 'PHY 108': 'PHY 108L', 'CHE 101': 'CHE 101L',
+  'BIO 103': 'BIO 103L', 'EEE 141': 'EEE 141L', 'EEE 211': 'EEE 211L',
+  'EEE 241': 'EEE 241L', 'EEE 311': 'EEE 311L', 'EEE 342': 'EEE 342L',
+  'EEE 362': 'EEE 362L'
+};
 
 function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
   const daysA = nsuDayCodes(a.days);
@@ -771,7 +778,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const completedCourses = courses.map(({ code, grade }) => ({ code, grade }));
       const clearedCourses = completedCourses.filter((course) => {
         const grade = course.grade.trim().toUpperCase();
-        return grade !== 'F' && NSU_GRADE_POINTS[grade] !== undefined;
+        return grade === 'WAIVER' || NSU_GRADE_POINTS[grade] !== undefined;
       });
 
       return {
@@ -1177,6 +1184,46 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         return false;
       }
 
+      const targetCode = targetSection.courseCode.trim().toUpperCase();
+      const theoryCode = targetCode.endsWith('L') ? targetCode.slice(0, -1) : targetCode;
+      const labCode = THEORY_LAB_PAIRS[theoryCode];
+      let pairedSection: CourseSection | undefined;
+      if (labCode) {
+        const counterpartCode = targetCode === theoryCode ? labCode : theoryCode;
+        const counterpartPassed = clearedCodes.has(counterpartCode);
+        const hasRetakeAttempt = student.completedCourses.some((course) => {
+          const code = course.code.trim().toUpperCase();
+          if (code !== targetCode && code !== counterpartCode) return false;
+          const grade = course.grade.trim().toUpperCase();
+          const points = NSU_GRADE_POINTS[grade];
+          return grade === 'I' || grade === 'W' || (points !== undefined && points < 3.3);
+        });
+        if (!counterpartPassed && !hasRetakeAttempt) {
+          pairedSection = [...sections, ...Object.values(stagedCache)].find(
+            (section) =>
+              section.courseCode.trim().toUpperCase() === counterpartCode &&
+              section.sectionNumber.trim() === targetSection.sectionNumber.trim()
+          );
+          if (!pairedSection) {
+            reportAdvisory(
+              'error',
+              `First-time enrollment in ${theoryCode} requires a matching ${labCode} section ${targetSection.sectionNumber}.`
+            );
+            return false;
+          }
+          const pairMissingPrereqs = (pairedSection.prerequisites ?? []).filter(
+            (code) => !clearedCodes.has(code.toUpperCase())
+          );
+          if (pairMissingPrereqs.length > 0) {
+            reportAdvisory(
+              'error',
+              `Prerequisite check failed for ${pairedSection.courseCode}: Missing ${pairMissingPrereqs.join(', ')}.`
+            );
+            return false;
+          }
+        }
+      }
+
       // 4. Check seat availability
       if (targetSection.capacity - targetSection.enrolled <= 0) {
         const alternativeSections = sections.filter(
@@ -1191,35 +1238,53 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         });
         return false;
       }
+      if (pairedSection && pairedSection.capacity - pairedSection.enrolled <= 0) {
+        reportAdvisory('error', `${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} is full.`);
+        return false;
+      }
 
       // 5. Replace same course if another section was already staged, then check credit cap (15.0 Cr max)
-      const withoutSameCourse = stagedSections.filter((s) => s.courseCode !== targetSection.courseCode);
-      const nextCredits = withoutSameCourse.reduce((sum, s) => sum + s.credits, 0) + targetSection.credits;
-      if (nextCredits > 15.0) {
+      const pairCodes = new Set([targetCode, ...(pairedSection ? [pairedSection.courseCode.toUpperCase()] : [])]);
+      const withoutSameCourse = stagedSections.filter((s) => !pairCodes.has(s.courseCode.trim().toUpperCase()));
+      const nextCredits = withoutSameCourse.reduce((sum, s) => sum + s.credits, 0) +
+        targetSection.credits + (pairedSection?.credits ?? 0);
+      const creditLimit = student.cgpa < 2
+        ? 12
+        : student.cgpa >= 3.5 || student.creditsCompleted >= 100
+          ? 18
+          : 15;
+      if (nextCredits > creditLimit) {
         reportAdvisory(
           'error',
-          `Credit cap exceeded: Adding ${targetSection.courseCode} (${targetSection.credits.toFixed(1)} Cr) totals ${nextCredits.toFixed(1)} / 15.0 Cr maximum.`
+          `Credit cap exceeded: Adding ${targetSection.courseCode} (${targetSection.credits.toFixed(1)} Cr) totals ${nextCredits.toFixed(1)} / ${creditLimit}.0 Cr maximum.`
         );
         return false;
       }
 
       // 6. Check Sun-Sat timetable clashes
       const clashingSection = withoutSameCourse.find((s) => sectionsOverlapOnDay(s, targetSection));
-      if (clashingSection) {
+      const pairClash = pairedSection && (
+        sectionsOverlapOnDay(targetSection, pairedSection) ||
+        withoutSameCourse.find((s) => sectionsOverlapOnDay(s, pairedSection!))
+      );
+      if (clashingSection || pairClash) {
         reportAdvisory(
           'error',
-          `Timetable clash detected: ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}) overlaps with ${clashingSection.courseCode} Sec ${clashingSection.sectionNumber}.`
+          `Timetable clash detected while staging ${targetSection.courseCode} Sec ${targetSection.sectionNumber}${pairedSection ? ` with ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber}` : ''}.`
         );
         return false;
       }
 
-      const nextStagedIds = [...withoutSameCourse.map((s) => s.id), targetSection.id];
-      const nextCache = { ...stagedCache, [targetSection.id]: targetSection };
+      const addedSections = pairedSection ? [targetSection, pairedSection] : [targetSection];
+      const nextStagedIds = [...withoutSameCourse.map((s) => s.id), ...addedSections.map((s) => s.id)];
+      const nextCache = { ...stagedCache, ...Object.fromEntries(addedSections.map((s) => [s.id, s])) };
       setStagedSectionIds(nextStagedIds);
       setStagedCache(nextCache);
       reportAdvisory(
         'success',
-        `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
+        pairedSection
+          ? `Auto-paired ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} with ${targetSection.courseCode} Sec ${targetSection.sectionNumber}.`
+          : `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
       );
 
       const logItem: AuditLogItem = {
@@ -1227,7 +1292,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         timestamp: new Date().toLocaleTimeString(),
         actor: student.name,
         action: 'Section Staged',
-        details: `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.timeSlot})`,
+        details: pairedSection
+          ? `Auto-paired ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} with ${targetSection.courseCode} Sec ${targetSection.sectionNumber}`
+          : `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.timeSlot})`,
         badgeType: 'teal'
       };
 

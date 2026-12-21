@@ -79,6 +79,10 @@ export default function TranscriptScreen() {
   const [visibleCount, setVisibleCount] = useState(LOGGER_PAGE_SIZE);
   const [courseGrades, setCourseGrades] = useState<Record<string, string>>({});
   const [gradePickerCourseCode, setGradePickerCourseCode] = useState<string | null>(null);
+  const [customCode, setCustomCode] = useState('');
+  const [customTitle, setCustomTitle] = useState('');
+  const [customCredits, setCustomCredits] = useState('3');
+  const [customGrade, setCustomGrade] = useState<string>('A');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -137,7 +141,7 @@ export default function TranscriptScreen() {
     () =>
       new Set(
         completedCourses
-          .filter((course) => !['F', 'P'].includes(course.grade.trim().toUpperCase()))
+          .filter((course) => !['F', 'I', 'W'].includes(course.grade.trim().toUpperCase()))
           .map((course) => course.code.trim().toUpperCase())
       ),
     [completedCourses]
@@ -227,7 +231,35 @@ export default function TranscriptScreen() {
       grade: courseGrades[course.code] ?? 'A',
       credits: resolveNsuCredits(course.code, course.credits),
     };
+
     setCompletedCourses((prev) => [...prev, newCourse]);
+  };
+
+  const handleAddCustomCourse = () => {
+    const code = customCode.trim().toUpperCase().replace(/[-\s]+/g, ' ');
+    const credits = Number(customCredits);
+    if (!code || !customTitle.trim() || !Number.isFinite(credits) || credits <= 0) {
+      Alert.alert('Missing course details', 'Enter a course code, title, and valid credits.');
+      return;
+    }
+    if (completedCourses.some((course) => course.code.trim().toUpperCase() === code)) {
+      Alert.alert('Course already recorded', `${code} is already in your transcript.`);
+      return;
+    }
+    setCompletedCourses((previous) => [
+      ...previous,
+      {
+        code,
+        title: customTitle.trim(),
+        credits,
+        grade: customGrade,
+        isWaiver: customGrade === 'Waiver',
+        isCustom: true,
+      },
+    ]);
+    setCustomCode('');
+    setCustomTitle('');
+    setCustomCredits('3');
   };
 
   const handleRemoveCourse = (code: string) => {
@@ -236,7 +268,7 @@ export default function TranscriptScreen() {
 
   const handleGradeChange = (code: string, grade: string) => {
     setCompletedCourses((prev) =>
-      prev.map((item) => (item.code === code ? { ...item, grade } : item))
+      prev.map((item) => (item.code === code ? { ...item, grade, isWaiver: grade === 'Waiver' } : item))
     );
     setCourseGrades((prev) => ({ ...prev, [code]: grade }));
     setGradePickerCourseCode(null);
@@ -327,7 +359,7 @@ export default function TranscriptScreen() {
         <ScrollView
           contentContainerStyle={{
             paddingHorizontal: Spacing.md,
-            paddingTop: Spacing.md,
+            paddingTop: Spacing.lg,
             paddingBottom: Spacing.lg,
           }}
           showsVerticalScrollIndicator={false}
@@ -428,6 +460,30 @@ export default function TranscriptScreen() {
               autoCapitalize="characters"
             />
 
+            <Card style={{ marginTop: Spacing.sm, marginBottom: Spacing.sm }}>
+              <Text style={{ ...Typography.smallBold, color: c.textPrimary, marginBottom: Spacing.sm }}>
+                + Add Custom / Waived Course
+              </Text>
+              <Input label="Course code" value={customCode} onChangeText={setCustomCode} placeholder="CSE 495" autoCapitalize="characters" />
+              <Input label="Course title" value={customTitle} onChangeText={setCustomTitle} placeholder="Special Topics in AI" />
+              <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Input label="Credits" value={customCredits} onChangeText={setCustomCredits} keyboardType="numeric" placeholder="3" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ ...Typography.caption, color: c.textSecondary, marginBottom: Spacing.xs }}>Grade: {customGrade}</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    {GRADE_OPTIONS.map((grade) => (
+                      <TouchableOpacity key={grade} onPress={() => setCustomGrade(grade)} style={{ paddingHorizontal: 7, paddingVertical: 6, marginRight: 4, borderRadius: BorderRadius.sm, backgroundColor: customGrade === grade ? c.nsuNavy : c.background }}>
+                        <Text style={{ ...Typography.caption, color: customGrade === grade ? '#fff' : c.textPrimary }}>{grade}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              </View>
+              <Button title="Add Custom Course" variant="secondary" size="sm" onPress={handleAddCustomCourse} leftIcon={<Plus size={14} color={c.nsuTeal} />} />
+            </Card>
+
             {/* NSU Curriculum Category Tabs */}
             <ScrollView
               horizontal
@@ -463,7 +519,7 @@ export default function TranscriptScreen() {
                         { color: isActive ? '#FFFFFF' : c.textSecondary },
                       ]}
                     >
-                      {definition.label}
+                      {definition.id === 'department-trail' ? `${resolvedProgram.code} Trail` : definition.label}
                     </Text>
                     <Text
                       style={[
@@ -693,10 +749,9 @@ function CompletedCourseCard({
   const gradeColors: Record<string, string> = {
     'A': c.success, 'A-': c.success,
     'B+': c.info, 'B': c.info, 'B-': c.info,
-    'C+': c.warning, 'C': c.warning,
-    'D': c.error,
+    'C+': c.warning, 'C': c.warning, 'C-': c.warning,
+    'D+': c.error, 'D': c.error,
     'F': c.error,
-    'P': c.nsuTeal,
   };
   const gradeColor = gradeColors[course.grade] ?? c.textSecondary;
 
@@ -713,6 +768,7 @@ function CompletedCourseCard({
           <Trash2 size={20} color={c.textMuted} />
         </TouchableOpacity>
       </View>
+      {course.title ? <Text style={[Typography.caption, { color: c.textSecondary, marginBottom: Spacing.sm }]}>{course.title}</Text> : null}
 
       <View style={styles.courseGradeRow}>
         <TouchableOpacity
@@ -917,12 +973,13 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs,
     paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: Spacing.xs + 2,
+    paddingVertical: 8,
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
   },
   categoryPillText: {
     ...Typography.smallBold,
+    lineHeight: 18,
   },
   categoryPillCount: {
     ...Typography.small,

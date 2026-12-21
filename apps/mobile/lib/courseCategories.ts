@@ -11,7 +11,8 @@ export type CourseCategoryId =
   | 'school-core'
   | 'major'
   | 'ged'
-  | 'trail-electives';
+  | 'open-electives'
+  | 'department-trail';
 
 export interface CourseCategoryDefinition {
   id: CourseCategoryId;
@@ -51,9 +52,14 @@ export const COURSE_CATEGORY_DEFINITIONS: readonly CourseCategoryDefinition[] = 
     description: 'University General Education (GED) pool accepted by every program',
   },
   {
-    id: 'trail-electives',
-    label: 'Trail / Electives',
-    description: '400-level specialization trails and open elective courses',
+    id: 'open-electives',
+    label: 'Open Electives',
+    description: "Elective courses outside the student's core curriculum",
+  },
+  {
+    id: 'department-trail',
+    label: 'Department Trail Courses',
+    description: '400-level trail courses from the student’s own department',
   },
 ] as const;
 
@@ -190,9 +196,12 @@ export function matchesCourseCategory(
     );
   }
 
-  // Trail / Electives: 400-level specialization trails plus open electives
-  // that do not belong to GED, school core, or the student's major core.
   const level = courseNumberLevel(code);
+  if (category === 'department-trail') {
+    return level !== null && level >= 400 && getMajorPrefixes(program).some((prefix) =>
+      code.startsWith(`${prefix} `)
+    );
+  }
   if (level !== null && level >= 400) return true;
   const isSchoolCore = getSchoolCoreCodes(program).has(code);
   const isMajor = getMajorPrefixes(program).some((prefix) =>

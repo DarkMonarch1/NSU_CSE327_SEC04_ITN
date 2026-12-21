@@ -33,9 +33,9 @@ import {
   FileText,
 } from 'lucide-react';
 
-const GRADE_OPTIONS = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'P'] as const;
+const GRADE_OPTIONS = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'I', 'W', 'Waiver'] as const;
 
-const PASSING_GRADES = new Set(['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D+', 'D', 'P']);
+const PASSING_GRADES = new Set(['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'WAIVER']);
 
 const GRADE_POINTS: Record<string, number> = {
   A: 4.0,
@@ -77,8 +77,12 @@ export default function CompletedCoursesPage() {
 
   // Completed courses state
   const [completedCourses, setCompletedCourses] = useState<
-    Array<{ code: string; grade: string; credits: number }>
+    Array<{ code: string; grade: string; credits: number; title?: string; isWaiver?: boolean; isCustom?: boolean }>
   >([]);
+  const [customCode, setCustomCode] = useState('');
+  const [customTitle, setCustomTitle] = useState('');
+  const [customCredits, setCustomCredits] = useState('3');
+  const [customGrade, setCustomGrade] = useState<string>('A');
   const [isLoadingTranscript, setIsLoadingTranscript] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
@@ -227,7 +231,7 @@ export default function CompletedCoursesPage() {
     () =>
       completedCourses.reduce((sum, course) => {
         const grade = String(course.grade ?? '').toUpperCase();
-        return grade === 'F' ? sum : sum + Number(course.credits ?? 3);
+        return ['F', 'I', 'W'].includes(grade) ? sum : sum + Number(course.credits ?? 3);
       }, 0),
     [completedCourses]
   );
@@ -262,7 +266,7 @@ export default function CompletedCoursesPage() {
 
     return courses.filter((course) => {
       if (!matchesCourseCategory(selectedCategory, course.code, program)) return false;
-      if (selectedCategory === 'trail-electives' && !showAllElectives) {
+      if (selectedCategory === 'department-trail' && !showAllElectives) {
         const meetsPrereqs = course.prerequisiteCodes.every((prereq) =>
           passedCourseCodes.has(prereq)
         );
@@ -331,8 +335,29 @@ export default function CompletedCoursesPage() {
   // Update grade for a completed course
   const handleGradeChange = (code: string, grade: string) => {
     setCompletedCourses((prev) =>
-      prev.map((c) => (c.code === code ? { ...c, grade } : c))
+      prev.map((c) => (c.code === code ? { ...c, grade, isWaiver: grade === 'Waiver' } : c))
     );
+  };
+
+  const handleAddCustomCourse = () => {
+    const code = customCode.trim().toUpperCase().replace(/[-\s]+/g, ' ');
+    const credits = Number(customCredits);
+    if (!code || !customTitle.trim() || !Number.isFinite(credits) || credits <= 0) return;
+    if (completedCourses.some((course) => course.code.toUpperCase() === code)) return;
+    setCompletedCourses((previous) => [
+      ...previous,
+      {
+        code,
+        title: customTitle.trim(),
+        credits,
+        grade: customGrade,
+        isWaiver: customGrade === 'Waiver',
+        isCustom: true,
+      },
+    ]);
+    setCustomCode('');
+    setCustomTitle('');
+    setCustomCredits('3');
   };
 
   // Save transcript to backend (PUT /api/student/completed-courses persists in Supabase)
@@ -599,7 +624,7 @@ export default function CompletedCoursesPage() {
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
                           }`}
                         >
-                          <span>{definition.label}</span>
+                          <span>{definition.id === 'department-trail' ? `${program.code} Trail Courses` : definition.label}</span>
                           <span
                             className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
                               isActive
@@ -615,11 +640,11 @@ export default function CompletedCoursesPage() {
                   </div>
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {selectedCategory === 'trail-electives' && !showAllElectives
+                      {selectedCategory === 'department-trail' && !showAllElectives
                         ? `${activeCategory.description} — showing only courses whose prerequisites you have completed`
                         : activeCategory.description}
                     </p>
-                    {selectedCategory === 'trail-electives' && (
+                    {selectedCategory === 'department-trail' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -665,13 +690,30 @@ export default function CompletedCoursesPage() {
                   </div>
                 </div>
 
+                <details className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/60 dark:bg-sky-950/20 p-3">
+                    <summary className="cursor-pointer text-xs font-bold text-sky-800 dark:text-sky-300">
+                      + Add Custom / Waived Course
+                    </summary>
+                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-5 gap-2">
+                      <input aria-label="Custom course code" value={customCode} onChange={(event) => setCustomCode(event.target.value)} placeholder="Course code" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs" />
+                      <input aria-label="Custom course title" value={customTitle} onChange={(event) => setCustomTitle(event.target.value)} placeholder="Course title" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs sm:col-span-2" />
+                      <input aria-label="Course credits" type="number" min="0.5" max="30" step="0.5" value={customCredits} onChange={(event) => setCustomCredits(event.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs" />
+                      <div className="flex gap-2">
+                        <select aria-label="Course grade" value={customGrade} onChange={(event) => setCustomGrade(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-2 text-xs">
+                          {GRADE_OPTIONS.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+                        </select>
+                        <button type="button" onClick={handleAddCustomCourse} className="rounded-lg bg-nsu-navy px-3 py-2 text-xs font-bold text-white">Add</button>
+                      </div>
+                    </div>
+                </details>
+
                 {/* Unique Course Catalog Table */}
                 <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
                   <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                       <h2 className="font-bold text-sm text-slate-900 dark:text-slate-100 tracking-tight">
-                        {activeCategory.label} &bull; Term 271
+                        {selectedCategory === 'department-trail' ? `${program.code} Trail Courses` : activeCategory.label} &bull; Term 271
                       </h2>
                     </div>
                     <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
@@ -741,6 +783,9 @@ export default function CompletedCoursesPage() {
                                     <span className="font-bold text-slate-900 dark:text-slate-100 text-xs font-mono tabular-nums">
                                       {course.code}
                                     </span>
+                                    {course.title && (
+                                      <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{course.title}</span>
+                                    )}
                                     {alreadyLogged && (
                                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-semibold">
                                         In Transcript
@@ -868,6 +913,7 @@ export default function CompletedCoursesPage() {
                               <span className="font-bold text-xs text-slate-900 dark:text-slate-100 font-mono tabular-nums truncate">
                                 {course.code}
                               </span>
+                              {course.title && <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{course.title}</span>}
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 font-mono tabular-nums text-slate-600 dark:text-slate-300">
                                 {Number(course.credits ?? 3).toFixed(1)} Cr
                               </span>

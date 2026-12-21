@@ -224,6 +224,15 @@ export interface SectionListParams {
   includeArchived?: boolean;
 }
 
+export interface ApiCompletedCourse {
+  code: string;
+  grade: string;
+  credits: number;
+  title?: string;
+  isWaiver?: boolean;
+  isCustom?: boolean;
+}
+
 export interface ApiAcademicRecord {
   studentId: string;
   name?: string | null;
@@ -232,7 +241,7 @@ export interface ApiAcademicRecord {
   department?: string;
   requiredCredits?: number;
   targetSemestersRemaining?: number;
-  completedCourses: Array<{ code: string; grade: string; credits: number }>;
+  completedCourses: ApiCompletedCourse[];
   creditsCompleted: number;
   cgpa: number;
 }
@@ -478,7 +487,7 @@ export const api = {
 
   saveStudentTranscript(
     token: string,
-    completedCourses: Array<{ code: string; grade: string; credits: number }>
+    completedCourses: ApiCompletedCourse[]
   ): Promise<{ record: ApiAcademicRecord }> {
     return request('/api/student/completed-courses', {
       method: 'PUT',

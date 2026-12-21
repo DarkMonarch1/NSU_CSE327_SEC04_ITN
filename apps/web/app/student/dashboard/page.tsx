@@ -86,6 +86,17 @@ const QUICK_SEAT_REASONS = [
   'Must retake this course this term for my degree audit'
 ] as const;
 
+function getStudentTrailPrefixes(programCode: string): string[] {
+  const code = programCode.trim().toUpperCase();
+  const prefixes: Record<string, string[]> = {
+    CSE: ['CSE'],
+    EEE: ['EEE', 'ECE', 'ETE'],
+    BBA: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS', 'INB', 'HRM', 'SCM'],
+    ARCH: ['ARC', 'ARCH'],
+  };
+  return prefixes[code] ?? [code];
+}
+
 export default function StudentDashboardPage() {
   const { session, isReady: authReady, updateProfile } = useAuth();
   const {
@@ -119,6 +130,7 @@ export default function StudentDashboardPage() {
   const [totalCount, setTotalCount] = useState<number>(0);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
+  const programTrailTab = student.programCode ? `${student.programCode} Trail Courses` : null;
 
   // Full-section seat requests routed exclusively to ITN
   const [seatRequests, setSeatRequests] = useState<ApiSeatRequest[]>([]);
@@ -175,19 +187,30 @@ export default function StudentDashboardPage() {
     const loadPage = async () => {
       setLoadingCatalog(true);
       try {
+        const isTrailTab = Boolean(programTrailTab && selectedDept === programTrailTab);
         const res = await api.listSectionsPaginated({
           term: '271',
-          department: selectedDept,
+          department: isTrailTab ? undefined : selectedDept,
           search: debouncedSearch,
-          page,
-          limit: PAGE_LIMIT,
+          page: isTrailTab ? 1 : page,
+          limit: isTrailTab ? 1000 : PAGE_LIMIT,
           includeArchived: true
         });
         if (cancelled) return;
         const mapped = (res.items ?? []).map((sec) => toCourseSection(sec));
-        setPageItems(mapped);
-        setTotalCount(res.total ?? mapped.length);
-        setTotalPages(Math.max(1, res.totalPages ?? 1));
+        if (isTrailTab) {
+          const prefixes = getStudentTrailPrefixes(String(student.programCode));
+          const trails = mapped.filter((section) => prefixes.some((prefix) =>
+            new RegExp(`^${prefix} 4\\d{2}[A-Z]?$`).test(section.courseCode.toUpperCase())
+          ));
+          setTotalCount(trails.length);
+          setTotalPages(Math.max(1, Math.ceil(trails.length / PAGE_LIMIT)));
+          setPageItems(trails.slice((page - 1) * PAGE_LIMIT, page * PAGE_LIMIT));
+        } else {
+          setPageItems(mapped);
+          setTotalCount(res.total ?? mapped.length);
+          setTotalPages(Math.max(1, res.totalPages ?? 1));
+        }
       } catch {
         if (cancelled) return;
         // Graceful fallback to local seeded sections if backend is unreachable
@@ -200,6 +223,11 @@ export default function StudentDashboardPage() {
             sec.faculty.toLowerCase().includes(q) ||
             sec.room.toLowerCase().includes(q);
           if (!matchesSearch) return false;
+          if (selectedDept === programTrailTab) {
+            return getStudentTrailPrefixes(String(student.programCode)).some((prefix) =>
+              new RegExp(`^${prefix} 4\\d{2}[A-Z]?$`).test(sec.courseCode.toUpperCase())
+            );
+          }
           if (selectedDept === 'Archived ITN') return Boolean(sec.isArchived);
           if (selectedDept === 'All') return true;
           if (selectedDept === 'CSE') return sec.courseCode.startsWith('CSE') && !sec.courseCode.startsWith('ACT') && !sec.courseCode.startsWith('BBA') && !sec.courseCode.startsWith('ENG') && !sec.courseCode.startsWith('MAT') && !sec.courseCode.startsWith('EEE') && !sec.courseCode.startsWith('ECE');
@@ -221,7 +249,7 @@ export default function StudentDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedDept, debouncedSearch, page, catalogRevision, fallbackSections]);
+  }, [selectedDept, debouncedSearch, page, catalogRevision, fallbackSections, programTrailTab, student.programCode]);
 
   useEffect(() => {
     if (session?.role !== 'student' || !session?.token) return;
@@ -816,7 +844,7 @@ export default function StudentDashboardPage() {
                 {/* Department Filter Pills + Search */}
                 <div className="space-y-3">
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                    {DEPARTMENT_TABS.map((dept) => (
+                    {[...DEPARTMENT_TABS, ...(programTrailTab ? [programTrailTab] : [])].map((dept) => (
                       <button
                         key={dept}
                         type="button"

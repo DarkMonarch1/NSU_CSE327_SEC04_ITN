@@ -17,7 +17,9 @@ const GRADE_POINTS: Readonly<Record<string, number>> = {
 export type CourseColorState = 'new' | 'locked' | 'retake' | 'prerequisite-locked';
 
 export function completedCourseColor(grade: string): CourseColorState {
-  const points = GRADE_POINTS[grade.trim().toUpperCase()];
+  const normalized = grade.trim().toUpperCase();
+  if (normalized === 'I' || normalized === 'W') return 'new';
+  const points = GRADE_POINTS[normalized];
   return points !== undefined && points < 3.3 ? 'retake' : 'locked';
 }
 

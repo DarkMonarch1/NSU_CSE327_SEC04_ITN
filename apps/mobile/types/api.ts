@@ -121,6 +121,9 @@ export interface CompletedCourse {
   code: string;
   grade: string;
   credits: number;
+  title?: string;
+  isWaiver?: boolean;
+  isCustom?: boolean;
 }
 
 export interface AcademicRecord {

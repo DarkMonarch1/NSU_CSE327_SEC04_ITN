@@ -59,6 +59,33 @@ import { formatNsuSchedule } from '@/lib/schedule';
 import { addMobileNotification } from '@/lib/notifications';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
+const THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
+  'CSE 115': 'CSE 115L', 'CSE 215': 'CSE 215L', 'CSE 225': 'CSE 225L',
+  'CSE 231': 'CSE 231L', 'CSE 311': 'CSE 311L', 'CSE 331': 'CSE 331L',
+  'PHY 107': 'PHY 107L', 'PHY 108': 'PHY 108L', 'CHE 101': 'CHE 101L',
+  'BIO 103': 'BIO 103L', 'EEE 141': 'EEE 141L', 'EEE 211': 'EEE 211L',
+  'EEE 241': 'EEE 241L', 'EEE 311': 'EEE 311L', 'EEE 342': 'EEE 342L',
+  'EEE 362': 'EEE 362L',
+};
+
+function theoryLabPair(courseCode: string): [string, string] | null {
+  const code = courseCode.trim().toUpperCase();
+  const theory = code.endsWith('L') ? code.slice(0, -1) : code;
+  const lab = THEORY_LAB_PAIRS[theory];
+  return lab ? [theory, lab] : null;
+}
+
+function studentTrailPrefixes(programCode: string): string[] {
+  const code = programCode.trim().toUpperCase();
+  const prefixes: Record<string, string[]> = {
+    CSE: ['CSE'],
+    EEE: ['EEE', 'ECE', 'ETE'],
+    BBA: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS', 'INB', 'HRM', 'SCM'],
+    ARCH: ['ARC', 'ARCH'],
+  };
+  return prefixes[code] ?? [code];
+}
+
 const QUICK_SEAT_REASONS = [
   'Graduating senior - final core requirement',
   'Only section that fits my program track this term',
@@ -77,6 +104,8 @@ export default function CatalogScreen() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [stagingSections, setStagingSections] = useState<Set<string>>(new Set());
+  const programTrailTab = session?.programCode ? `${session.programCode} Trail Courses` : null;
+  const departmentTabs = [...DEPARTMENT_FILTERS, ...(programTrailTab ? [programTrailTab] : [])];
 
   // Full-section seat requests (routed exclusively to ITN)
   const [requestTarget, setRequestTarget] = useState<EnrichedSection | null>(null);
@@ -107,10 +136,12 @@ export default function CatalogScreen() {
     queryFn: ({ pageParam }) =>
       catalogApi.getSections({
         term: CURRENT_TERM,
-        department: selectedDepartment !== 'All' ? selectedDepartment : undefined,
+        department: selectedDepartment === programTrailTab
+          ? undefined
+          : selectedDepartment !== 'All' ? selectedDepartment : undefined,
         search: debouncedSearch || undefined,
         page: pageParam,
-        limit: 25,
+        limit: selectedDepartment === programTrailTab ? 1000 : 25,
         includeArchived: selectedDepartment === 'Archived ITN',
       }),
     getNextPageParam: (lastPage) =>
@@ -119,10 +150,19 @@ export default function CatalogScreen() {
   });
 
   const sections = useMemo(
-    () => sectionsData?.pages.flatMap((page) => page.items) ?? [],
-    [sectionsData]
+    () => {
+      const allSections = sectionsData?.pages.flatMap((page) => page.items) ?? [];
+      if (selectedDepartment !== programTrailTab || !session?.programCode) return allSections;
+      const prefixes = studentTrailPrefixes(session.programCode);
+      return allSections.filter((section) => prefixes.some((prefix) =>
+        new RegExp(`^${prefix} 4\\d{2}[A-Z]?$`).test(section.courseCode.toUpperCase())
+      ));
+    },
+    [sectionsData, selectedDepartment, programTrailTab, session?.programCode]
   );
-  const totalSections = sectionsData?.pages[0]?.total ?? 0;
+  const totalSections = selectedDepartment === programTrailTab
+    ? sections.length
+    : sectionsData?.pages[0]?.total ?? 0;
   const isStudent = session?.role === 'student';
 
   const seatRequestsQuery = useQuery({
@@ -149,7 +189,7 @@ export default function CatalogScreen() {
   const transcript = academicRecordQuery.data?.completedCourses ?? [];
   const passedCourseCodes = new Set(
     transcript
-      .filter((course) => course.grade !== 'F' && course.grade !== 'P')
+      .filter((course) => !['F', 'I', 'W'].includes(course.grade.trim().toUpperCase()))
       .map((course) => course.code.trim().toUpperCase())
   );
 
@@ -250,9 +290,69 @@ export default function CatalogScreen() {
       return;
     }
 
+    const alreadyEnrolled = enrolledSections.find(
+      (enrollment) => enrollment.courseCode.trim().toUpperCase() === section.courseCode.trim().toUpperCase()
+    );
+    if (alreadyEnrolled) {
+      Alert.alert(
+        'Course Already Enrolled',
+        `Already enrolled in ${section.courseCode} (Sec ${alreadyEnrolled.sectionNo}). Drop your current section before switching.`
+      );
+      return;
+    }
+
+    let registrationSections: EnrichedSection[] = [section];
+    let pairedNotice = '';
+    const pair = theoryLabPair(section.courseCode);
+    if (pair) {
+      const [theory, lab] = pair;
+      const counterpart = section.courseCode.trim().toUpperCase() === theory ? lab : theory;
+      const completedCounterpart = passedCourseCodes.has(counterpart);
+      const hasRetakeAttempt = transcript.some((course) => {
+        const code = course.code.trim().toUpperCase();
+        if (code !== section.courseCode.trim().toUpperCase() && code !== counterpart) return false;
+        const grade = course.grade.trim().toUpperCase();
+        const points: Record<string, number> = {
+          A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2,
+          'C-': 1.7, 'D+': 1.3, D: 1, F: 0,
+        };
+        return grade === 'I' || grade === 'W' || (points[grade] !== undefined && points[grade] < 3.3);
+      });
+
+      if (!completedCounterpart && !hasRetakeAttempt) {
+        let partner = sections.find(
+          (candidate) =>
+            candidate.courseCode.trim().toUpperCase() === counterpart &&
+            candidate.sectionNo.trim() === section.sectionNo.trim()
+        );
+        if (!partner) {
+          const result = await catalogApi.getSections({
+            term: CURRENT_TERM,
+            search: counterpart,
+            page: 1,
+            limit: 500,
+          });
+          partner = result.items.find(
+            (candidate) =>
+              candidate.courseCode.trim().toUpperCase() === counterpart &&
+              candidate.sectionNo.trim() === section.sectionNo.trim()
+          );
+        }
+        if (!partner) {
+          Alert.alert(
+            'Matching Lab Section Unavailable',
+            `First-time enrollment in ${theory} requires ${lab} in the same section (${section.sectionNo}).`
+          );
+          return;
+        }
+        registrationSections = [section, partner];
+        pairedNotice = `Auto-paired ${counterpart} Sec ${partner.sectionNo} with ${section.courseCode} Sec ${section.sectionNo}.\n`;
+      }
+    }
+
     setStagingSections((prev) => {
       const next = new Set(prev);
-      next.add(section.id);
+      registrationSections.forEach((entry) => next.add(entry.id));
       return next;
     });
 
@@ -260,18 +360,18 @@ export default function CatalogScreen() {
       const receipt = await studentApi.register({
         studentId: session.studentId,
         termCode: CURRENT_TERM,
-        sectionIds: [section.id],
+        sectionIds: registrationSections.map((entry) => entry.id),
       });
       if (session.email) {
         void addMobileNotification(session.email, {
           title: `${section.courseCode} enrolled`,
-          message: `${section.courseCode} Sec ${section.sectionNo} was added to your schedule.`,
+          message: `${registrationSections.map((entry) => `${entry.courseCode} Sec ${entry.sectionNo}`).join(' + ')} was added to your schedule.`,
           type: 'success',
         }).catch((error) => console.error('Could not save enrollment notification:', error));
       }
       Alert.alert(
         'Enrolled Successfully',
-        `${section.courseCode} (Sec ${section.sectionNo})\nReceipt: ${receipt.transactionId}`
+        `${pairedNotice}${registrationSections.map((entry) => `${entry.courseCode} Sec ${entry.sectionNo}`).join(' + ')}\nReceipt: ${receipt.transactionId}`
       );
       queryClient.invalidateQueries({ queryKey: ['sections'] });
       queryClient.invalidateQueries({ queryKey: ['enrollments'] });
@@ -280,7 +380,7 @@ export default function CatalogScreen() {
     } finally {
       setStagingSections((prev) => {
         const next = new Set(prev);
-        next.delete(section.id);
+        registrationSections.forEach((entry) => next.delete(entry.id));
         return next;
       });
     }
@@ -323,7 +423,7 @@ export default function CatalogScreen() {
         contentContainerStyle={styles.filterPillsContainer}
         style={styles.filterPillsScroll}
       >
-        {DEPARTMENT_FILTERS.map((dept) => (
+        {departmentTabs.map((dept) => (
           <TouchableOpacity
             key={dept}
             style={[
@@ -410,6 +510,9 @@ export default function CatalogScreen() {
               : missingPrerequisites || belowCreditFloor
               ? 'prerequisite-locked'
               : 'new';
+            const enrolledSectionNo = enrolledSections.find(
+              (enrollment) => enrollment.courseCode.trim().toUpperCase() === item.courseCode.trim().toUpperCase()
+            )?.sectionNo;
 
             return (
               <SectionCard
@@ -420,6 +523,7 @@ export default function CatalogScreen() {
                 seatRequest={seatRequestFor(item.id)}
                 onRequestSeat={() => openSeatRequestModal(item)}
                 courseState={courseState}
+                enrolledSectionNo={enrolledSectionNo}
               />
             );
           }}
@@ -549,7 +653,7 @@ export default function CatalogScreen() {
         title="Department Filter"
       >
         <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
-          {DEPARTMENT_FILTERS.map((dept) => (
+          {departmentTabs.map((dept) => (
             <TouchableOpacity
               key={dept}
               style={[
@@ -589,6 +693,7 @@ function SectionCard({
   seatRequest,
   onRequestSeat,
   courseState,
+  enrolledSectionNo,
 }: {
   section: EnrichedSection;
   canEnroll: boolean;
@@ -597,6 +702,7 @@ function SectionCard({
   seatRequest?: SeatRequest;
   onRequestSeat: () => void;
   courseState: CourseColorState;
+  enrolledSectionNo?: string;
 }) {
   const { colors: c, isDark } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
@@ -675,6 +781,13 @@ function SectionCard({
               disabled
               loading
               size="sm"
+            />
+          ) : enrolledSectionNo ? (
+            <Button
+              title={`Enrolled in Sec ${enrolledSectionNo}`}
+              variant="outline"
+              size="sm"
+              disabled
             />
           ) : isFull ? (
             <View style={styles.fullActionContainer}>
@@ -773,7 +886,7 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   filterPill: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
+    paddingVertical: 8,
     borderRadius: BorderRadius.full,
     backgroundColor: c.cardBackground,
     borderWidth: 1,
@@ -785,9 +898,11 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   filterPillText: {
     color: c.textSecondary,
+    lineHeight: 18,
   },
   filterPillTextActive: {
     color: c.white,
+    lineHeight: 18,
   },
   resultsInfo: {
     paddingHorizontal: Spacing.md,
