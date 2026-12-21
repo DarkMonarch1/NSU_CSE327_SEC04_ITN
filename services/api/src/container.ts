@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInMemoryStore, InMemoryStore } from './adapters/in-memory';
 import { createPostgresStore, AppStore, requireDatabaseUrl, createPool } from './adapters/postgres';
+import { runMigrations } from './db/migrate';
 import { CatalogService, AdvisingService } from './modules/catalog/catalog.service';
 import {
   RegistrationService,
@@ -284,6 +285,7 @@ export async function createContainer(options: AppContainerOptions = {}): Promis
     
     if (databaseUrl) {
       const pool = createPool(databaseUrl);
+      await runMigrations(pool);
       store = createPostgresStore(pool);
       source = 'postgres';
     } else {

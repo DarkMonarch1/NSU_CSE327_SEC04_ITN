@@ -59,6 +59,21 @@ export interface AdvisingWindowRepository {
   setDuration(durationMinutes: number): Promise<AdvisingWindowSettings>;
 }
 
+export interface StudentAdvisingWindow {
+  email: string;
+  studentId: string;
+  advisingStartsAt: string | null;
+  advisingDurationMinutes: number;
+  advisingWindowResetAt: string | null;
+  targetGraduationSemesters: number | null;
+  updatedAt: string;
+}
+
+export interface StudentAdvisingWindowRepository {
+  findByEmail(email: string): Promise<StudentAdvisingWindow | null>;
+  upsert(window: StudentAdvisingWindow): Promise<StudentAdvisingWindow>;
+}
+
 /** Append-only record of seat changes; the audit trail for contention. */
 export interface SeatEvent {
   sectionId: string;

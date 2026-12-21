@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS academic_records (
   program_name TEXT,
   department TEXT,
   required_credits NUMERIC(6, 2),
-  target_semesters_remaining INTEGER
+  target_semesters_remaining INTEGER,
+  target_graduation_semesters INTEGER
 );
 
 -- Idempotent upgrade for databases created before profile support.
@@ -55,6 +56,7 @@ ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS program_name TEXT;
 ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS department TEXT;
 ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS required_credits NUMERIC(6, 2);
 ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS target_semesters_remaining INTEGER;
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS target_graduation_semesters INTEGER;
 
 CREATE TABLE IF NOT EXISTS registrations (
   transaction_id TEXT PRIMARY KEY,
@@ -138,3 +140,20 @@ CREATE TABLE IF NOT EXISTS advising_window_settings (
 INSERT INTO advising_window_settings (id, duration_minutes)
 VALUES (1, 30)
 ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS student_advising_windows (
+  student_email TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL DEFAULT '',
+  advising_starts_at TIMESTAMPTZ,
+  advising_duration_minutes INTEGER NOT NULL DEFAULT 30,
+  advising_window_reset_at TIMESTAMPTZ,
+  target_graduation_semesters INTEGER,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS student_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS advising_starts_at TIMESTAMPTZ;
+ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS advising_duration_minutes INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS advising_window_reset_at TIMESTAMPTZ;
+ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS target_graduation_semesters INTEGER;
+ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();

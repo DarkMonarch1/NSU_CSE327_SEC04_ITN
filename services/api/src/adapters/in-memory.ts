@@ -3,6 +3,8 @@ import {
   CourseRepository,
   AdvisingWindowRepository,
   AdvisingWindowSettings,
+  StudentAdvisingWindow,
+  StudentAdvisingWindowRepository,
   SectionRepository,
   StudentProfile,
   StudentRepository,
@@ -270,6 +272,25 @@ export class InMemoryAdvisingWindowRepository implements AdvisingWindowRepositor
   }
 }
 
+export class InMemoryStudentAdvisingWindowRepository implements StudentAdvisingWindowRepository {
+  private readonly windows = new Map<string, StudentAdvisingWindow>();
+
+  async findByEmail(email: string): Promise<StudentAdvisingWindow | null> {
+    const window = this.windows.get(email.trim().toLowerCase());
+    return window ? { ...window } : null;
+  }
+
+  async upsert(window: StudentAdvisingWindow): Promise<StudentAdvisingWindow> {
+    const normalized = {
+      ...window,
+      email: window.email.trim().toLowerCase(),
+      updatedAt: new Date().toISOString()
+    };
+    this.windows.set(normalized.email, normalized);
+    return { ...normalized };
+  }
+}
+
 /** Convenience bundle so tests and the dev server can wire everything at once. */
 export interface InMemoryStore {
   courses: InMemoryCourseRepository;
@@ -279,6 +300,7 @@ export interface InMemoryStore {
   registrations: InMemoryRegistrationRepository;
   seatRequests: InMemorySeatRequestRepository;
   advisingWindow: InMemoryAdvisingWindowRepository;
+  studentAdvisingWindows: InMemoryStudentAdvisingWindowRepository;
 }
 
 export function createInMemoryStore(seed?: {
@@ -293,7 +315,8 @@ export function createInMemoryStore(seed?: {
     seatEvents: new InMemorySeatEventRepository(),
     registrations: new InMemoryRegistrationRepository(),
     seatRequests: new InMemorySeatRequestRepository(),
-    advisingWindow: new InMemoryAdvisingWindowRepository()
+    advisingWindow: new InMemoryAdvisingWindowRepository(),
+    studentAdvisingWindows: new InMemoryStudentAdvisingWindowRepository()
   };
 }
 

@@ -73,6 +73,65 @@ describe('admin advising window and database quick edit', () => {
   });
 });
 
+describe('per-student advising windows', () => {
+  it('lists student timer settings, schedules future windows, and resets expired windows', async () => {
+    const app = freshApp();
+    const adminToken = 'admin-registrar-session';
+    const studentToken = 'student-ratul-session';
+    const email = 'jihanur.ratul.241@northsouth.edu';
+    const opensAt = new Date(Date.now() + 60 * 60_000).toISOString();
+
+    const initial = await request(app)
+      .get('/api/admin/students/advising-windows')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(initial.status).toBe(200);
+    expect(initial.body.students).toContainEqual(
+      expect.objectContaining({ email, status: 'Active', advisingDurationMinutes: 30 })
+    );
+
+    const scheduled = await request(app)
+      .put(`/api/admin/students/${encodeURIComponent(email)}/advising-window`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ advisingStartsAt: opensAt, advisingDurationMinutes: 45, resetNow: true });
+    expect(scheduled.status).toBe(200);
+    expect(scheduled.body.status).toBe('Scheduled');
+    expect(scheduled.body.advisingStartsAt).toBe(opensAt);
+
+    const studentSession = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentSession.status).toBe(200);
+    expect(studentSession.body.session).toEqual(
+      expect.objectContaining({
+        advisingStartsAt: opensAt,
+        advisingDurationMinutes: 45,
+        advisingWindowResetAt: scheduled.body.advisingWindowResetAt
+      })
+    );
+
+    const reset = await request(app)
+      .put(`/api/admin/students/${encodeURIComponent(email)}/advising-window`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ advisingStartsAt: null, advisingDurationMinutes: 60, resetNow: true });
+    expect(reset.status).toBe(200);
+    expect(reset.body.status).toBe('Active');
+    expect(reset.body.advisingStartsAt).toBeNull();
+
+    const invalidDuration = await request(app)
+      .put(`/api/admin/students/${encodeURIComponent(email)}/advising-window`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ advisingStartsAt: null, advisingDurationMinutes: 200, resetNow: false });
+    expect(invalidDuration.status).toBe(422);
+  });
+
+  it('restricts student window controls to administrators', async () => {
+    const denied = await request(freshApp())
+      .get('/api/admin/students/advising-windows')
+      .set('Authorization', 'Bearer student-ratul-session');
+    expect(denied.status).toBe(403);
+  });
+});
+
 describe('graduation target profile preference', () => {
   it('persists and returns the preferred remaining semesters', async () => {
     const app = freshApp();

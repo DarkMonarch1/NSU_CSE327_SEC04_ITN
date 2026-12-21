@@ -7,6 +7,8 @@ import {
   CapacityError,
   AdvisingWindowRepository,
   AdvisingWindowSettings,
+  StudentAdvisingWindow,
+  StudentAdvisingWindowRepository,
   CourseRepository,
   OtpChallenge,
   RegistrationRecord,
@@ -46,6 +48,56 @@ export function requireDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string
 }
 
 type Queryable = Pool | PoolClient;
+
+export async function runAdvisingWindowMigrations(db: Queryable): Promise<void> {
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS student_advising_windows (
+      student_email TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL DEFAULT '',
+      advising_starts_at TIMESTAMPTZ,
+      advising_duration_minutes INTEGER NOT NULL DEFAULT 30,
+      advising_window_reset_at TIMESTAMPTZ,
+      target_graduation_semesters INTEGER,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.query('ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS student_id TEXT NOT NULL DEFAULT \'\'');
+  await db.query('ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS advising_starts_at TIMESTAMPTZ');
+  await db.query('ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS advising_duration_minutes INTEGER NOT NULL DEFAULT 30');
+  await db.query('ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS advising_window_reset_at TIMESTAMPTZ');
+  await db.query('ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS target_graduation_semesters INTEGER');
+  await db.query('ALTER TABLE student_advising_windows ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS advising_window_settings (
+      id SMALLINT PRIMARY KEY CHECK (id = 1),
+      duration_minutes INTEGER NOT NULL DEFAULT 30 CHECK (duration_minutes BETWEEN 1 AND 1440),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.query(`
+    ALTER TABLE academic_records
+      ADD COLUMN IF NOT EXISTS target_graduation_semesters INTEGER
+  `);
+}
+
+function mapStudentAdvisingWindow(row: Record<string, unknown>): StudentAdvisingWindow {
+  return {
+    email: String(row.student_email),
+    studentId: String(row.student_id ?? ''),
+    advisingStartsAt: row.advising_starts_at
+      ? new Date(row.advising_starts_at as string).toISOString()
+      : null,
+    advisingDurationMinutes: Number(row.advising_duration_minutes),
+    advisingWindowResetAt: row.advising_window_reset_at
+      ? new Date(row.advising_window_reset_at as string).toISOString()
+      : null,
+    targetGraduationSemesters:
+      row.target_graduation_semesters === null || row.target_graduation_semesters === undefined
+        ? null
+        : Number(row.target_graduation_semesters),
+    updatedAt: new Date(row.updated_at as string).toISOString()
+  };
+}
 
 function mapCourse(row: Record<string, unknown>): Course {
   return {
@@ -102,6 +154,7 @@ export interface StoreRepositories {
   registrations: RegistrationRepository;
   seatRequests: SeatRequestRepository;
   advisingWindow: AdvisingWindowRepository;
+  studentAdvisingWindows: StudentAdvisingWindowRepository;
 }
 
 export interface AuthRepositories {
@@ -122,6 +175,7 @@ export function createPostgresStore(db: Pool | PoolClient): AppStore {
     registrations: new PostgresRegistrationRepository(db),
     seatRequests: new PostgresSeatRequestRepository(db),
     advisingWindow: new PostgresAdvisingWindowRepository(db),
+    studentAdvisingWindows: new PostgresStudentAdvisingWindowRepository(db),
     auth: {
       challenges: new PostgresAuthChallengeRepository(db),
       sessions: new PostgresAuthSessionRepository(db)
@@ -432,6 +486,45 @@ export class PostgresAdvisingWindowRepository implements AdvisingWindowRepositor
       durationMinutes: Number(row.duration_minutes),
       updatedAt: new Date(row.updated_at).toISOString()
     };
+  }
+}
+
+export class PostgresStudentAdvisingWindowRepository implements StudentAdvisingWindowRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async findByEmail(email: string): Promise<StudentAdvisingWindow | null> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM student_advising_windows WHERE student_email = $1',
+      [email.trim().toLowerCase()]
+    );
+    return result.rows[0] ? mapStudentAdvisingWindow(result.rows[0]) : null;
+  }
+
+  async upsert(window: StudentAdvisingWindow): Promise<StudentAdvisingWindow> {
+    const result: QueryResult = await this.db.query(
+      `INSERT INTO student_advising_windows
+         (student_email, student_id, advising_starts_at, advising_duration_minutes,
+          advising_window_reset_at, target_graduation_semesters, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+       ON CONFLICT (student_email) DO UPDATE SET
+         student_id = EXCLUDED.student_id,
+         advising_starts_at = EXCLUDED.advising_starts_at,
+         advising_duration_minutes = EXCLUDED.advising_duration_minutes,
+         advising_window_reset_at = EXCLUDED.advising_window_reset_at,
+         target_graduation_semesters = EXCLUDED.target_graduation_semesters,
+         updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [
+        window.email.trim().toLowerCase(),
+        window.studentId,
+        window.advisingStartsAt,
+        window.advisingDurationMinutes,
+        window.advisingWindowResetAt,
+        window.targetGraduationSemesters
+      ]
+    );
+    if (!result.rows[0]) throw new Error('The student advising window could not be saved.');
+    return mapStudentAdvisingWindow(result.rows[0]);
   }
 }
 

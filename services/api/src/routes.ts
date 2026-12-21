@@ -37,6 +37,36 @@ async function programInfoFor(services: AppServices, studentId: string) {
   };
 }
 
+function statusForAdvisingWindow(
+  startsAt: string | null,
+  resetAt: string | null,
+  durationMinutes: number,
+  now = Date.now()
+): 'Scheduled' | 'Active' | 'Expired' {
+  const scheduledStart = startsAt ? Date.parse(startsAt) : null;
+  if (scheduledStart !== null && scheduledStart > now) return 'Scheduled';
+  const timerStartedAt = resetAt ? Date.parse(resetAt) : scheduledStart ?? now;
+  return now < timerStartedAt + durationMinutes * 60_000 ? 'Active' : 'Expired';
+}
+
+async function studentSessionInfoFor(services: AppServices, session: AuthSession) {
+  const [programInfo, personalWindow, globalWindow] = await Promise.all([
+    programInfoFor(services, session.studentId),
+    services.store.studentAdvisingWindows.findByEmail(session.email),
+    services.store.advisingWindow.get()
+  ]);
+  return {
+    ...programInfo,
+    advisingStartsAt: personalWindow?.advisingStartsAt ?? null,
+    advisingDurationMinutes:
+      personalWindow?.advisingDurationMinutes ?? globalWindow.durationMinutes,
+    advisingWindowResetAt: personalWindow?.advisingWindowResetAt ?? null,
+    targetGraduationSemesters:
+      personalWindow?.targetGraduationSemesters ?? programInfo.targetSemestersRemaining ?? null,
+    advisingWindowUpdatedAt: personalWindow?.updatedAt ?? globalWindow.updatedAt
+  };
+}
+
 /**
  * HTTP delivery layer.
  *
@@ -146,7 +176,7 @@ export function buildRouter(services: AppServices): Router {
       const result = await services.auth.verifyOtp(email, requestId, code, rememberDevice);
       const programInfo =
         result.session.role === 'student'
-          ? await programInfoFor(services, result.session.studentId)
+          ? await studentSessionInfoFor(services, result.session)
           : {};
       res.json({ session: { ...result.session, ...programInfo } });
     })
@@ -162,7 +192,7 @@ export function buildRouter(services: AppServices): Router {
         return;
       }
       const programInfo =
-        session.role === 'student' ? await programInfoFor(services, session.studentId) : {};
+        session.role === 'student' ? await studentSessionInfoFor(services, session) : {};
       res.json({ session: { ...session, ...programInfo } });
     })
   );
@@ -200,7 +230,7 @@ export function buildRouter(services: AppServices): Router {
         typeof name === 'string' ? name : '',
         targetSemestersRemaining
       );
-      const programInfo = await programInfoFor(services, result.session.studentId);
+      const programInfo = await studentSessionInfoFor(services, result.session);
       res.json({
         ...result,
         session: { ...result.session, ...programInfo },
@@ -935,6 +965,113 @@ export function buildRouter(services: AppServices): Router {
         throw new ValidationError('durationMinutes must be a whole number from 1 to 1440.');
       }
       res.json(await services.store.advisingWindow.setDuration(durationMinutes));
+    })
+  );
+  router.get(
+    '/api/admin/students/advising-windows',
+    asyncHandler(async (_req, res) => {
+      const [accounts, globalWindow] = await Promise.all([
+        services.auth.listAdminUsers(),
+        services.store.advisingWindow.get()
+      ]);
+      const now = Date.now();
+      const students = await Promise.all(
+        accounts
+          .filter((account) => account.role === 'student')
+          .map(async (account) => {
+            const [profile, personalWindow] = await Promise.all([
+              services.store.students.findStudentProfile(account.studentId),
+              services.store.studentAdvisingWindows.findByEmail(account.email)
+            ]);
+            const advisingStartsAt = personalWindow?.advisingStartsAt ?? null;
+            const advisingDurationMinutes =
+              personalWindow?.advisingDurationMinutes ?? globalWindow.durationMinutes;
+            const advisingWindowResetAt = personalWindow?.advisingWindowResetAt ?? null;
+            return {
+              email: account.email,
+              name: profile?.name ?? null,
+              studentId: account.studentId,
+              programCode: profile?.program?.programCode ?? null,
+              advisingStartsAt,
+              advisingDurationMinutes,
+              advisingWindowResetAt,
+              targetGraduationSemesters:
+                personalWindow?.targetGraduationSemesters ?? profile?.targetSemestersRemaining ?? null,
+              updatedAt: personalWindow?.updatedAt ?? null,
+              status: statusForAdvisingWindow(
+                advisingStartsAt,
+                advisingWindowResetAt,
+                advisingDurationMinutes,
+                now
+              )
+            };
+          })
+      );
+      res.json({ students, globalDurationMinutes: globalWindow.durationMinutes });
+    })
+  );
+  router.put(
+    '/api/admin/students/:email/advising-window',
+    asyncHandler(async (req, res) => {
+      const email = String(req.params.email).trim().toLowerCase();
+      const account = (await services.auth.listAdminUsers()).find(
+        (candidate) => candidate.email === email && candidate.role === 'student'
+      );
+      if (!account) throw new NotFoundError(`Student account ${email} was not found.`);
+
+      const body = req.body ?? {};
+      const existing = await services.store.studentAdvisingWindows.findByEmail(email);
+      const hasStartTime = Object.prototype.hasOwnProperty.call(body, 'advisingStartsAt');
+      let advisingStartsAt = existing?.advisingStartsAt ?? null;
+      if (hasStartTime) {
+        if (body.advisingStartsAt === null) {
+          advisingStartsAt = null;
+        } else if (
+          typeof body.advisingStartsAt === 'string' &&
+          /^\d{4}-\d{2}-\d{2}T/.test(body.advisingStartsAt) &&
+          Number.isFinite(Date.parse(body.advisingStartsAt))
+        ) {
+          advisingStartsAt = new Date(body.advisingStartsAt).toISOString();
+        } else {
+          throw new ValidationError('advisingStartsAt must be an ISO timestamp or null.');
+        }
+      }
+
+      const globalWindow = await services.store.advisingWindow.get();
+      const profile = await services.store.students.findStudentProfile(account.studentId);
+      const advisingDurationMinutes =
+        body.advisingDurationMinutes ?? existing?.advisingDurationMinutes ?? globalWindow.durationMinutes;
+      if (
+        !Number.isInteger(advisingDurationMinutes) ||
+        advisingDurationMinutes < 15 ||
+        advisingDurationMinutes > 180
+      ) {
+        throw new ValidationError('advisingDurationMinutes must be a whole number from 15 to 180.');
+      }
+      if (body.resetNow !== undefined && typeof body.resetNow !== 'boolean') {
+        throw new ValidationError('resetNow must be a boolean.');
+      }
+
+      const updated = await services.store.studentAdvisingWindows.upsert({
+        email,
+        studentId: account.studentId,
+        advisingStartsAt,
+        advisingDurationMinutes,
+        advisingWindowResetAt: body.resetNow
+          ? new Date().toISOString()
+          : existing?.advisingWindowResetAt ?? null,
+        targetGraduationSemesters:
+          existing?.targetGraduationSemesters ?? profile?.targetSemestersRemaining ?? null,
+        updatedAt: new Date().toISOString()
+      });
+      res.json({
+        ...updated,
+        status: statusForAdvisingWindow(
+          updated.advisingStartsAt,
+          updated.advisingWindowResetAt,
+          updated.advisingDurationMinutes
+        )
+      });
     })
   );
   router.get(
