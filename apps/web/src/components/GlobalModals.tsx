@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { CourseSection, ScheduleReceipt } from '@/types';
+import { formatNsuSchedule } from '@/lib/schedule-display';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -188,7 +189,7 @@ export function GlobalModals() {
                         <div className="text-xs text-slate-500 flex items-center gap-3">
                           <span className="flex items-center gap-1">
                             <Clock className="w-3.5 h-3.5 text-slate-400" />
-                            <span className="font-mono tabular-nums">{alt.days} {alt.timeSlot}</span>
+                            <span className="font-mono tabular-nums">{formatNsuSchedule(alt.days, alt.timeSlot)}</span>
                           </span>
                           <span className="flex items-center gap-1">
                             <MapPin className="w-3.5 h-3.5 text-slate-400" />
@@ -380,7 +381,7 @@ export function GlobalModals() {
                       <span className="font-mono font-bold text-slate-900 tabular-nums">{sec.courseCode}</span>{' '}
                       <span className="font-mono text-slate-600 tabular-nums">Sec {sec.sectionNumber}</span>
                       <div className="font-mono text-[11px] text-slate-500 tabular-nums">
-                        {sec.days} {sec.timeSlot} &bull; {sec.room}
+                        {formatNsuSchedule(sec.days, sec.timeSlot)} &bull; {sec.room}
                       </div>
                     </div>
                     <span className="font-mono font-semibold text-indigo-700 tabular-nums">{sec.credits.toFixed(1)} Cr</span>

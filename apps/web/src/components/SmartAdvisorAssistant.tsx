@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
-import { Bot, Loader2, MessageCircle, Send, Sparkles, X } from 'lucide-react';
+import { Bot, Loader2, MessageCircle, Minus, Send, Sparkles, X } from 'lucide-react';
 
 const STARTER_PROMPTS = [
   'How does Auto-Advisor work?',
@@ -26,6 +26,7 @@ export function SmartAdvisorAssistant() {
   const { session, isLoggedIn } = useAuth();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [compact, setCompact] = useState(true);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +54,15 @@ export function SmartAdvisorAssistant() {
       behavior: 'smooth'
     });
   }, [messages, open, sending]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      setOpen(false);
+      setCompact(true);
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [open, input, messages, sending]);
 
   if (hidden) return null;
 
@@ -97,23 +107,28 @@ export function SmartAdvisorAssistant() {
       {!open && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setCompact(false);
+            setOpen(true);
+          }}
           aria-label="Ask SmartAdvisor AI"
           aria-expanded={open}
-          className="fixed bottom-5 left-5 z-40 inline-flex items-center gap-2 rounded-full bg-nsu-navy hover:bg-nsu-navyLight text-white pl-3.5 pr-4 py-3 text-xs sm:text-sm font-bold shadow-xl border border-white/10 transition-all cursor-pointer dark:bg-teal-600 dark:hover:bg-teal-500"
+          className={`fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-nsu-navy hover:bg-nsu-navyLight text-white ${
+            compact ? 'px-3 py-2.5 text-xs' : 'pl-3.5 pr-4 py-3 text-xs sm:text-sm'
+          } font-bold shadow-xl border border-white/10 transition-all cursor-pointer dark:bg-teal-600 dark:hover:bg-teal-500`}
         >
           <span className="relative flex items-center justify-center">
             <MessageCircle className="w-4 h-4" />
             <Sparkles className="w-2.5 h-2.5 text-teal-300 absolute -top-1 -right-1.5" />
           </span>
-          <span>Ask SmartAdvisor AI</span>
+          <span>{compact ? 'AI Guide' : 'Ask SmartAdvisor AI'}</span>
         </button>
       )}
 
       {open && (
         <section
           aria-label="SmartAdvisor AI Assistant"
-          className="fixed bottom-5 left-5 z-40 w-[min(24rem,calc(100vw-2.5rem))] max-h-[min(36rem,calc(100vh-6rem))] flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+          className="fixed bottom-5 right-5 z-40 w-[min(24rem,calc(100vw-2.5rem))] max-h-[min(36rem,calc(100vh-6rem))] flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
         >
           <div className="flex items-center gap-2.5 bg-nsu-navy text-white px-4 py-3 dark:bg-slate-950">
             <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
@@ -127,7 +142,21 @@ export function SmartAdvisorAssistant() {
             </div>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+                setCompact(true);
+              }}
+              aria-label="Minimize SmartAdvisor AI Assistant"
+              className="p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setCompact(true);
+              }}
               aria-label="Close SmartAdvisor AI Assistant"
               className="p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
             >

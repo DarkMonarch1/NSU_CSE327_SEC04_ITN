@@ -52,6 +52,7 @@ export function AppNavbar() {
     notifications,
     unreadNotificationCount,
     markNotificationsRead,
+    dismissNotification,
     clearNotifications,
     removedCourses,
     restoreSection
@@ -324,9 +325,20 @@ export function AppNavbar() {
                             <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100">
                               {item.title}
                             </span>
-                            {!item.read && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-                            )}
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {!item.read && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => dismissNotification(item.id)}
+                                aria-label={`Dismiss notification: ${item.title}`}
+                                title="Dismiss notification"
+                                className="p-0.5 rounded hover:bg-white/70 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </span>
                           </div>
                           <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
                             {item.message}

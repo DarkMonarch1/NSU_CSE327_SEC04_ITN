@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
@@ -8,6 +8,8 @@ import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
 import { api, toCourseSection, resolveNsuCredits, ApiError, ApiSeatRequest } from '@/lib/api';
 import { CourseSection } from '@/types';
+import { formatNsuSchedule } from '@/lib/schedule-display';
+import { completedCourseColor, courseColorClass } from '@/lib/course-state';
 import {
   Search,
   CheckCircle2,
@@ -101,7 +103,8 @@ export default function StudentDashboardPage() {
     catalogRevision,
     academicSynced,
     dataSource,
-    seatRequestRevision
+    seatRequestRevision,
+    refreshAcademicRecord
   } = useSmartAdvisor();
 
   // Server-side Filter & Pagination state
@@ -130,6 +133,10 @@ export default function StudentDashboardPage() {
   const [preferredDays, setPreferredDays] = useState<'Any' | 'ST' | 'MW' | 'RA'>('Any');
   const [preferredFacultyInitials, setPreferredFacultyInitials] = useState<string>('');
   const [targetCredits, setTargetCredits] = useState<number>(15);
+  const [targetSemestersRemaining, setTargetSemestersRemaining] = useState(4);
+  const [quoteDate, setQuoteDate] = useState(() => new Date().toDateString());
+  const [savingGraduationTarget, setSavingGraduationTarget] = useState(false);
+  const [graduationTargetNotice, setGraduationTargetNotice] = useState<string | null>(null);
   const [weightPrereq, setWeightPrereq] = useState<number>(40);
   const [weightGaps, setWeightGaps] = useState<number>(30);
   const [weightPreference, setWeightPreference] = useState<number>(30);
@@ -234,16 +241,46 @@ export default function StudentDashboardPage() {
     minutes: 30,
     seconds: 0
   });
+  const [advisingWindow, setAdvisingWindow] = useState<{
+    durationMinutes: number;
+    updatedAt: string;
+  } | null>(null);
 
   useEffect(() => {
-    if (!authReady || typeof window === 'undefined') return;
+    if (!authReady || !session?.token) return;
+    let active = true;
+    const refresh = () => {
+      void api
+        .getAdvisingWindow(session.token)
+        .then((settings) => {
+          if (active) setAdvisingWindow(settings);
+        })
+        .catch((error) => console.warn('Could not load advising window settings:', error));
+    };
+    refresh();
+    const refreshTimer = window.setInterval(refresh, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(refreshTimer);
+    };
+  }, [authReady, session?.token]);
+
+  useEffect(() => {
+    if (!authReady || !advisingWindow || typeof window === 'undefined') return;
     const emailKey = (session?.email ?? student.email ?? 'guest').trim().toLowerCase();
     const slotKey = `smartadvisor_slot_close_v1_${emailKey}`;
+    const windowVersionKey = `smartadvisor_slot_window_version_v1_${emailKey}`;
 
     let expiresAt = Number(localStorage.getItem(slotKey));
-    if (!Number.isFinite(expiresAt) || expiresAt <= 0) {
-      expiresAt = Date.now() + 30 * 60 * 1000;
+    const previousWindowVersion = localStorage.getItem(windowVersionKey);
+    if (
+      !Number.isFinite(expiresAt) ||
+      expiresAt <= 0 ||
+      previousWindowVersion !== advisingWindow.updatedAt
+    ) {
+      expiresAt = Date.now() + advisingWindow.durationMinutes * 60 * 1000;
       localStorage.setItem(slotKey, String(expiresAt));
+      localStorage.setItem(windowVersionKey, advisingWindow.updatedAt);
     }
 
     const tick = () => {
@@ -259,16 +296,63 @@ export default function StudentDashboardPage() {
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [authReady, session?.email, student.email]);
+  }, [authReady, advisingWindow, session?.email, session?.token, student.email]);
 
-  // Rotating academic motivation quote card
-  const [quoteIndex, setQuoteIndex] = useState(0);
   useEffect(() => {
-    const rotation = window.setInterval(() => {
-      setQuoteIndex((prev) => (prev + 1) % MOTIVATIONAL_QUOTES.length);
-    }, 8000);
-    return () => window.clearInterval(rotation);
-  }, []);
+    if (student.targetSemestersRemaining !== undefined) {
+      setTargetSemestersRemaining(student.targetSemestersRemaining);
+    }
+  }, [student.targetSemestersRemaining]);
+
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timer = window.setTimeout(
+      () => setQuoteDate(new Date().toDateString()),
+      nextMidnight.getTime() - now.getTime()
+    );
+    return () => window.clearTimeout(timer);
+  }, [quoteDate]);
+
+  const dailyMotivation = useMemo(() => {
+    const remainingCredits = Math.max(0, student.creditsTotal - student.creditsCompleted);
+    const creditsPerSemester =
+      targetSemestersRemaining > 0
+        ? Math.ceil(remainingCredits / targetSemestersRemaining)
+        : remainingCredits;
+    const daySeed = quoteDate;
+    const profileSeed = `${student.cgpa.toFixed(2)}:${student.creditsCompleted}:${targetSemestersRemaining}`;
+    const seed = `${daySeed}:${profileSeed}`;
+    const index = seed.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % MOTIVATIONAL_QUOTES.length;
+    const baseQuote = MOTIVATIONAL_QUOTES[index];
+    return {
+      quote: `Your ${student.cgpa.toFixed(2)} CGPA reflects your progress across ${student.creditsCompleted.toFixed(
+        1
+      )} earned credits. With ${targetSemestersRemaining} semesters remaining, aim for about ${creditsPerSemester} credits per semester. ${baseQuote.quote}`,
+      author: baseQuote.author
+    };
+  }, [quoteDate, student.cgpa, student.creditsCompleted, student.creditsTotal, targetSemestersRemaining]);
+
+  const saveGraduationTarget = async () => {
+    if (!session?.token || !session.studentId) return;
+    setSavingGraduationTarget(true);
+    setGraduationTargetNotice(null);
+    try {
+      await api.updateProfile(session.token, {
+        studentId: session.studentId,
+        name: student.name,
+        targetSemestersRemaining
+      });
+      await refreshAcademicRecord();
+      setGraduationTargetNotice('Graduation target saved.');
+    } catch (error) {
+      setGraduationTargetNotice(
+        error instanceof Error ? error.message : 'Could not save your graduation target.'
+      );
+    } finally {
+      setSavingGraduationTarget(false);
+    }
+  };
 
   const firstName = student.name.split(' ')[0] || 'Student';
   const startRow = totalCount === 0 ? 0 : (page - 1) * PAGE_LIMIT + 1;
@@ -596,26 +680,11 @@ export default function StudentDashboardPage() {
                     Daily Academic Motivation
                   </div>
                   <blockquote className="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug transition-all duration-500">
-                    &ldquo;{MOTIVATIONAL_QUOTES[quoteIndex].quote}&rdquo;
+                    &ldquo;{dailyMotivation.quote}&rdquo;
                   </blockquote>
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    &mdash; {MOTIVATIONAL_QUOTES[quoteIndex].author}
+                    &mdash; {dailyMotivation.author}
                   </div>
-                </div>
-                <div className="hidden sm:flex items-center gap-1 shrink-0 self-center">
-                  {MOTIVATIONAL_QUOTES.map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setQuoteIndex(idx)}
-                      aria-label={`Show quote ${idx + 1}`}
-                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                        idx === quoteIndex
-                          ? 'w-4 bg-indigo-600 dark:bg-indigo-400'
-                          : 'w-1.5 bg-slate-300 dark:bg-slate-700'
-                      }`}
-                    />
-                  ))}
                 </div>
               </div>
             </div>
@@ -712,12 +781,28 @@ export default function StudentDashboardPage() {
                             const isFull = available <= 0;
                             const isFew = available > 0 && available <= 5;
                             const percentage = sec.capacity > 0 ? Math.min(100, Math.round((sec.enrolled / sec.capacity) * 100)) : 100;
+                            const completed = student.completedCourses.find(
+                              (course) => course.code.trim().toUpperCase() === sec.courseCode.trim().toUpperCase()
+                            );
+                            const passedCodes = new Set(
+                              student.clearedCourses.map((course) => course.code.trim().toUpperCase())
+                            );
+                            const hasMissingPrerequisites = (sec.prerequisites ?? []).some(
+                              (code) => !passedCodes.has(code.trim().toUpperCase())
+                            );
+                            const courseState = completed
+                              ? completedCourseColor(completed.grade)
+                              : hasMissingPrerequisites ||
+                                (sec.minCreditsRequired !== undefined &&
+                                  student.creditsCompleted < sec.minCreditsRequired)
+                              ? 'prerequisite-locked'
+                              : 'new';
 
                             return (
                               <tr
                                 key={sec.id}
-                                className={`hover:bg-slate-50/70 transition-colors ${
-                                  isStaged ? 'bg-teal-50/30' : ''
+                                className={`border transition-colors ${
+                                  isStaged ? 'bg-teal-50/30 border-teal-200' : courseColorClass(courseState)
                                 }`}
                               >
                                 <td className="py-3.5 px-4">
@@ -751,8 +836,9 @@ export default function StudentDashboardPage() {
                                 </td>
 
                                 <td className="py-3.5 px-3">
-                                  <div className="font-semibold text-slate-700">{sec.days || 'TBA'}</div>
-                                  <div className="text-[11px] text-slate-500 font-mono">{sec.timeSlot || 'TBA'}</div>
+                                  <div className="font-semibold text-slate-700">
+                                    {formatNsuSchedule(sec.days, sec.timeSlot)}
+                                  </div>
                                 </td>
 
                                 <td className="py-3.5 px-3 min-w-[160px]">
@@ -948,7 +1034,7 @@ export default function StudentDashboardPage() {
                               <div className="text-[11px] text-slate-500">{sec.faculty}</div>
                               <div className="text-[10px] text-slate-400 flex items-center gap-2 font-mono">
                                 <span>
-                                  {sec.days} {sec.timeSlot}
+                                  {formatNsuSchedule(sec.days, sec.timeSlot)}
                                 </span>
                                 <span>&bull;</span>
                                 <span className="tabular-nums">{sec.room}</span>
@@ -1145,6 +1231,32 @@ export default function StudentDashboardPage() {
                     <div className="text-[10px] text-slate-400">
                       {student.program} &bull; <span className="font-mono tabular-nums">{student.creditsTotal} Cr required</span>
                     </div>
+                    <div className="flex items-center gap-2 pt-2">
+                      <label htmlFor="graduation-semesters" className="text-[10px] text-slate-500">
+                        Semesters to graduation
+                      </label>
+                      <select
+                        id="graduation-semesters"
+                        value={targetSemestersRemaining}
+                        onChange={(event) => setTargetSemestersRemaining(Number(event.target.value))}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                      >
+                        {Array.from({ length: 16 }, (_, index) => index + 1).map((count) => (
+                          <option key={count} value={count}>{count}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={savingGraduationTarget}
+                        onClick={() => void saveGraduationTarget()}
+                        className="rounded-lg bg-nsu-teal px-2.5 py-1 text-[10px] font-bold text-white disabled:opacity-50"
+                      >
+                        {savingGraduationTarget ? 'Saving…' : 'Save target'}
+                      </button>
+                    </div>
+                    {graduationTargetNotice && (
+                      <div className="text-[10px] text-slate-500">{graduationTargetNotice}</div>
+                    )}
                   </div>
                 </div>
               </div>

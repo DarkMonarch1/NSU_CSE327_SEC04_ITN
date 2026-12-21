@@ -16,6 +16,7 @@ import {
   type CourseCategoryId,
   type CourseCategoryProgram,
 } from '@/lib/course-categories';
+import { completedCourseColor, courseColorClass } from '@/lib/course-state';
 import {
   Search,
   Plus,
@@ -703,9 +704,29 @@ export default function CompletedCoursesPage() {
                           </tr>
                         ) : (
                           pageItems.map((course) => {
-                            const alreadyLogged = completedCourses.some(
-                              (c) => c.code === course.code
+                            const loggedCourse = completedCourses.find(
+                              (c) => c.code.trim().toUpperCase() === course.code.trim().toUpperCase()
                             );
+                            const passedCodes = new Set(
+                              completedCourses
+                                .filter((entry) => {
+                                  const grade = entry.grade.trim().toUpperCase();
+                                  return GRADE_POINTS[grade] !== undefined && grade !== 'F';
+                                })
+                                .map((entry) => entry.code.trim().toUpperCase())
+                            );
+                            const missingPrerequisites = course.prerequisiteCodes.some(
+                              (code) => !passedCodes.has(code.trim().toUpperCase())
+                            );
+                            const belowCreditFloor =
+                              course.minCreditsRequired !== undefined &&
+                              totalCompletedCredits < course.minCreditsRequired;
+                            const courseState = loggedCourse
+                              ? completedCourseColor(loggedCourse.grade)
+                              : missingPrerequisites || belowCreditFloor
+                              ? 'prerequisite-locked'
+                              : 'new';
+                            const alreadyLogged = Boolean(loggedCourse);
                             const selectedGrade = courseGrades[course.code] ?? 'A';
                             const hasDistinctTitle =
                               course.title.trim().toUpperCase() !== course.code.trim().toUpperCase();
@@ -713,11 +734,7 @@ export default function CompletedCoursesPage() {
                             return (
                               <tr
                                 key={course.code}
-                                className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${
-                                  alreadyLogged
-                                    ? 'bg-emerald-50/40 dark:bg-emerald-500/5'
-                                    : ''
-                                }`}
+                                className={`border transition-colors ${courseColorClass(courseState)}`}
                               >
                                 <td className="py-3.5 px-4">
                                   <div className="flex items-center gap-2 flex-wrap">
@@ -842,7 +859,9 @@ export default function CompletedCoursesPage() {
                       {completedCourses.map((course) => (
                         <div
                           key={course.code}
-                          className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2"
+                          className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${courseColorClass(
+                            completedCourseColor(course.grade)
+                          )}`}
                         >
                           <div className="space-y-0.5 flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">

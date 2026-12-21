@@ -10,8 +10,10 @@ export interface StudentProfile {
   standing: string; // Senior Standing
   creditsCompleted: number; // 96
   creditsTotal: number; // 130
+  targetSemestersRemaining?: number;
   cgpa: number; // 3.64
   cartToken: string; // #NSU-241215-9042
+  completedCourses: { code: string; grade: string }[];
   clearedCourses: { code: string; grade: string }[];
   advisingClearedBy: string; // Dr. Nova Ahmed
   slotClosesAt: string; // ISO date string

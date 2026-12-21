@@ -6,7 +6,7 @@ import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { AdminSidebar } from '@/components/AdminSidebar';
-import { api, AdminHealthResponse } from '@/lib/api';
+import { api, AdminDatabaseTable, AdminHealthResponse } from '@/lib/api';
 import {
   Activity,
   Zap,
@@ -22,8 +22,23 @@ import {
   Cpu,
   Layers,
   ShieldCheck,
-  RefreshCw
+  RefreshCw,
+  Save
 } from 'lucide-react';
+
+const ADMIN_TABLE_FIELDS: Record<AdminDatabaseTable, string[]> = {
+  courses: ['title', 'credits', 'department', 'minCreditsRequired', 'prerequisiteCodes'],
+  sections: ['instructor', 'capacity', 'waitlisted', 'isArchived', 'archivedNote'],
+  seat_requests: ['reason', 'status'],
+  users: ['studentId', 'role']
+};
+
+const ADMIN_TABLE_ID: Record<AdminDatabaseTable, string> = {
+  courses: 'code',
+  sections: 'id',
+  seat_requests: 'id',
+  users: 'id'
+};
 
 export default function AdminHealthPage() {
   const {
@@ -37,6 +52,16 @@ export default function AdminHealthPage() {
 
   const [hoveredPoint, setHoveredPoint] = useState<number | null>(null);
   const [adminHealth, setAdminHealth] = useState<AdminHealthResponse | null>(null);
+  const [windowDuration, setWindowDuration] = useState('30');
+  const [windowSaving, setWindowSaving] = useState(false);
+  const [windowNotice, setWindowNotice] = useState<string | null>(null);
+  const [selectedTable, setSelectedTable] = useState<AdminDatabaseTable>('courses');
+  const [tableRows, setTableRows] = useState<Record<string, unknown>[]>([]);
+  const [tableDrafts, setTableDrafts] = useState<Record<string, Record<string, string>>>({});
+  const [tableVisibleCount, setTableVisibleCount] = useState(50);
+  const [tableLoading, setTableLoading] = useState(false);
+  const [tableSavingId, setTableSavingId] = useState<string | null>(null);
+  const [tableNotice, setTableNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,6 +78,120 @@ export default function AdminHealthPage() {
       cancelled = true;
     };
   }, [session?.token]);
+
+  useEffect(() => {
+    if (!session?.token) return;
+    let active = true;
+    api
+      .getAdminAdvisingWindow(session.token)
+      .then((settings) => {
+        if (active) setWindowDuration(String(settings.durationMinutes));
+      })
+      .catch((error) => {
+        if (active) setWindowNotice(error instanceof Error ? error.message : 'Could not load advising window.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [session?.token]);
+
+  useEffect(() => {
+    if (!session?.token) return;
+    let active = true;
+    setTableVisibleCount(50);
+    setTableLoading(true);
+    setTableNotice(null);
+    api
+      .getAdminTable(session.token, selectedTable)
+      .then(({ rows }) => {
+        if (!active) return;
+        setTableRows(rows);
+        setTableDrafts(
+          Object.fromEntries(
+            rows.map((row) => [
+              String(row[ADMIN_TABLE_ID[selectedTable]]),
+              Object.fromEntries(
+                ADMIN_TABLE_FIELDS[selectedTable].map((field) => [
+                  field,
+                  Array.isArray(row[field])
+                    ? row[field].join(', ')
+                    : String(row[field] ?? '')
+                ])
+              )
+            ])
+          )
+        );
+      })
+      .catch((error) => {
+        if (active) setTableNotice(error instanceof Error ? error.message : 'Could not load database table.');
+      })
+      .finally(() => {
+        if (active) setTableLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session?.token, selectedTable]);
+
+  const saveWindowDuration = async () => {
+    if (!session?.token) return;
+    const duration = Number(windowDuration);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 1440) {
+      setWindowNotice('Enter a whole number from 1 to 1440 minutes.');
+      return;
+    }
+    setWindowSaving(true);
+    setWindowNotice(null);
+    try {
+      const saved = await api.updateAdminAdvisingWindow(session.token, duration);
+      setWindowDuration(String(saved.durationMinutes));
+      setWindowNotice(`Advising window updated to ${saved.durationMinutes} minutes.`);
+    } catch (error) {
+      setWindowNotice(error instanceof Error ? error.message : 'Could not update advising window.');
+    } finally {
+      setWindowSaving(false);
+    }
+  };
+
+  const saveTableRow = async (row: Record<string, unknown>) => {
+    if (!session?.token) return;
+    const id = String(row[ADMIN_TABLE_ID[selectedTable]]);
+    const draft = tableDrafts[id] ?? {};
+    const changes: Record<string, unknown> = {};
+    for (const field of ADMIN_TABLE_FIELDS[selectedTable]) {
+      const value = draft[field] ?? '';
+      if (field === 'credits' || field === 'capacity' || field === 'waitlisted') {
+        changes[field] = Number(value);
+      } else if (field === 'minCreditsRequired') {
+        changes[field] = value.trim() ? Number(value) : null;
+      } else if (field === 'prerequisiteCodes') {
+        changes[field] = value.split(',').map((code) => code.trim()).filter(Boolean);
+      } else if (field === 'isArchived') {
+        changes[field] = value === 'true';
+      } else {
+        changes[field] = value;
+      }
+    }
+
+    setTableSavingId(id);
+    setTableNotice(null);
+    try {
+      const { row: updated } = await api.patchAdminTableRecord(
+        session.token,
+        selectedTable,
+        id,
+        changes
+      );
+      setTableRows((previous) =>
+        previous.map((entry) => String(entry[ADMIN_TABLE_ID[selectedTable]]) === id ? updated : entry)
+      );
+      setTableNotice(`Saved ${id}.`);
+    } catch (error) {
+      setTableNotice(error instanceof Error ? error.message : `Could not save ${id}.`);
+    } finally {
+      setTableSavingId(null);
+    }
+  };
 
   const effectiveCatalog = adminHealth?.catalogInfo ?? catalogInfo;
 
@@ -396,6 +535,142 @@ export default function AdminHealthPage() {
               <div className="text-[10px] text-emerald-600 font-mono mt-1">HTTP/2 Multiplexed</div>
             </div>
           </div>
+
+          <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
+              <div>
+                <h2 className="font-bold text-sm text-slate-900">Advising Window Timer</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Set how long the student advising window remains open. Default: 30 minutes.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={windowDuration}
+                  onChange={(event) => setWindowDuration(event.target.value)}
+                  aria-label="Advising window duration in minutes"
+                  className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono"
+                />
+                <span className="text-xs text-slate-500">minutes</span>
+                <button
+                  type="button"
+                  disabled={windowSaving}
+                  onClick={() => void saveWindowDuration()}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-nsu-teal px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {windowSaving ? 'Saving…' : 'Save / Reset'}
+                </button>
+              </div>
+              {windowNotice && <p className="text-[11px] text-slate-600">{windowNotice}</p>}
+            </div>
+
+            <div className="xl:col-span-2 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100">
+                <div>
+                  <h2 className="font-bold text-sm text-slate-900">Database Tables Quick-Edit</h2>
+                  <p className="text-xs text-slate-500 mt-1">Edit courses, sections, seat requests, and user records.</p>
+                </div>
+                <select
+                  value={selectedTable}
+                  onChange={(event) => setSelectedTable(event.target.value as AdminDatabaseTable)}
+                  aria-label="Database table"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  <option value="courses">courses</option>
+                  <option value="sections">sections</option>
+                  <option value="seat_requests">seat_requests</option>
+                  <option value="users">users</option>
+                </select>
+              </div>
+              {tableNotice && (
+                <div className="px-5 pt-3 text-[11px] text-slate-600" role="status">{tableNotice}</div>
+              )}
+              <div className="max-h-[34rem] overflow-auto">
+                {tableLoading ? (
+                  <div className="p-8 text-center text-xs text-slate-500">Loading table…</div>
+                ) : tableRows.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    {tableNotice ?? 'No records in this table.'}
+                  </div>
+                ) : (
+                  <div className="min-w-[760px] divide-y divide-slate-100">
+                    {tableRows.slice(0, tableVisibleCount).map((row) => {
+                      const id = String(row[ADMIN_TABLE_ID[selectedTable]]);
+                      const draft = tableDrafts[id] ?? {};
+                      return (
+                        <div key={id} className="grid grid-cols-[150px_repeat(5,minmax(110px,1fr))_72px] items-center gap-2 px-4 py-3">
+                          <div className="min-w-0">
+                            <div className="truncate text-[10px] font-mono font-bold text-slate-700" title={id}>{id}</div>
+                          </div>
+                          {ADMIN_TABLE_FIELDS[selectedTable].map((field) => (
+                            <label key={field} className="min-w-0">
+                              <span className="mb-1 block truncate text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                                {field}
+                              </span>
+                              {field === 'isArchived' ? (
+                                <select
+                                  value={draft[field] ?? 'false'}
+                                  onChange={(event) =>
+                                    setTableDrafts((previous) => ({
+                                      ...previous,
+                                      [id]: { ...previous[id], [field]: event.target.value }
+                                    }))
+                                  }
+                                  className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-[10px]"
+                                >
+                                  <option value="false">false</option>
+                                  <option value="true">true</option>
+                                </select>
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={draft[field] ?? ''}
+                                  onChange={(event) =>
+                                    setTableDrafts((previous) => ({
+                                      ...previous,
+                                      [id]: { ...previous[id], [field]: event.target.value }
+                                    }))
+                                  }
+                                  aria-label={`${id} ${field}`}
+                                  className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-[10px]"
+                                />
+                              )}
+                            </label>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={tableSavingId === id}
+                            onClick={() => void saveTableRow(row)}
+                            className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-2 py-2 text-[10px] font-bold text-white disabled:opacity-50"
+                          >
+                            {tableSavingId === id ? 'Saving' : 'Save'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              {tableRows.length > tableVisibleCount && (
+                <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2">
+                  <span className="text-[10px] text-slate-400">
+                    Showing {tableVisibleCount} of {tableRows.length} records.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTableVisibleCount((count) => count + 50)}
+                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700"
+                  >
+                    Load 50 more
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       </main>
     </div>

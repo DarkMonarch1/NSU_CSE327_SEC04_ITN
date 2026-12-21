@@ -7,6 +7,7 @@ import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
 import { api, toCourseSection, resolveNsuCredits, formatTimeRange, EnrichedApiSection } from '@/lib/api';
 import { CourseSection } from '@/types';
+import { formatNsuSchedule, nsuDayCodes } from '@/lib/schedule-display';
 import {
   CalendarDays,
   Clock,
@@ -82,13 +83,11 @@ function slotTimeRanges(slot: SlotDef): { start: number; end: number }[] {
 function matchesSlotCell(section: EnrichedApiSection, day: string, slot: SlotDef): boolean {
   const apiDay = DAY_TO_API_DAY[day];
   if (!apiDay) return false;
+  const dayCode = nsuDayCodes(apiDay).values().next().value as string | undefined;
   const ranges = slotTimeRanges(slot);
 
   return (section.meetings ?? []).some((meeting) => {
-    const meetsOnDay = (meeting.days ?? []).some((d) => {
-      const value = String(d).trim().toLowerCase();
-      return value === apiDay.toLowerCase() || value.startsWith(apiDay.toLowerCase());
-    });
+    const meetsOnDay = dayCode ? nsuDayCodes(meeting.days).has(dayCode) : false;
     if (!meetsOnDay) return false;
     return ranges.some(
       (range) => meeting.startMinutes === range.start && meeting.endMinutes === range.end
@@ -194,31 +193,10 @@ export default function StudentSchedulePage() {
 
   // Helper to match section with day and time slot
   const getSectionForSlot = (day: string, slotAliases: string[]): CourseSection | undefined => {
-    const dayCharMap: Record<string, string> = {
-      Sunday: 'S',
-      Monday: 'M',
-      Tuesday: 'T',
-      Wednesday: 'W',
-      Thursday: 'R',
-      Friday: 'F',
-      Saturday: 'A'
-    };
-    const char = dayCharMap[day] ?? '';
+    const dayCode = nsuDayCodes(DAY_TO_API_DAY[day]).values().next().value as string | undefined;
 
     return stagedSections.find((sec) => {
-      if (sec.days === 'Thu' || (sec.isLab && String(sec.days).toUpperCase().includes('THU'))) {
-        if (
-          day === 'Thursday' &&
-          (slotAliases.includes('09:40 AM - 11:10 AM') || slotAliases.includes('11:20 AM - 12:50 PM'))
-        ) {
-          return true;
-        }
-      }
-      const d = String(sec.days).toUpperCase();
-      if (char && d.includes(char)) {
-        return slotAliases.includes(sec.timeSlot);
-      }
-      return false;
+      return Boolean(dayCode && nsuDayCodes(sec.days).has(dayCode)) && slotAliases.includes(sec.timeSlot);
     });
   };
 
@@ -381,6 +359,9 @@ export default function StudentSchedulePage() {
                                   <div className="text-[11px] font-medium truncate mt-0.5 opacity-90">
                                     {sec.faculty}
                                   </div>
+                                  <div className="text-[10px] font-mono mt-1 opacity-80">
+                                    {formatNsuSchedule(sec.days, sec.timeSlot)}
+                                  </div>
                                   <div className="text-[10px] font-mono mt-1 flex items-center justify-between opacity-80">
                                     <span className="flex items-center gap-1">
                                       <MapPin className="w-3 h-3" />
@@ -470,7 +451,10 @@ export default function StudentSchedulePage() {
                   const isStaged = stagedSections.some((s) => s.id === sec.id);
                   const meeting = sec.meetings?.[0];
                   const scheduleLabel = meeting
-                    ? `${meeting.days.join('/')} ${formatTimeRange(meeting.startMinutes, meeting.endMinutes)}`
+                    ? formatNsuSchedule(
+                        meeting.days,
+                        formatTimeRange(meeting.startMinutes, meeting.endMinutes)
+                      )
                     : 'TBA';
 
                   return (

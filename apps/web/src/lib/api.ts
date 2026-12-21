@@ -189,6 +189,8 @@ export interface AdminHealthResponse {
   services: string[];
 }
 
+export type AdminDatabaseTable = 'courses' | 'sections' | 'seat_requests' | 'users';
+
 export interface SectionListParams {
   term?: string;
   department?: string;
@@ -205,6 +207,7 @@ export interface ApiAcademicRecord {
   programName?: string;
   department?: string;
   requiredCredits?: number;
+  targetSemestersRemaining?: number;
   completedCourses: Array<{ code: string; grade: string; credits: number }>;
   creditsCompleted: number;
   cgpa: number;
@@ -456,12 +459,63 @@ export const api = {
 
   updateProfile(
     token: string,
-    profile: { studentId: string; name: string }
-  ): Promise<{ session: AuthSession; record: ApiAcademicRecord; profile: { studentId: string; name: string } }> {
+    profile: { studentId: string; name: string; targetSemestersRemaining?: number }
+  ): Promise<{
+    session: AuthSession;
+    record: ApiAcademicRecord;
+    profile: { studentId: string; name: string; targetSemestersRemaining?: number };
+  }> {
     return request('/api/auth/profile', {
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(profile)
+    });
+  },
+
+  getAdvisingWindow(token: string): Promise<{ durationMinutes: number; updatedAt: string }> {
+    return request('/api/advising-window', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  getAdminAdvisingWindow(
+    token: string
+  ): Promise<{ durationMinutes: number; updatedAt: string }> {
+    return request('/api/admin/advising-window', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  updateAdminAdvisingWindow(
+    token: string,
+    durationMinutes: number
+  ): Promise<{ durationMinutes: number; updatedAt: string }> {
+    return request('/api/admin/advising-window', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ durationMinutes })
+    });
+  },
+
+  getAdminTable(
+    token: string,
+    table: AdminDatabaseTable
+  ): Promise<{ rows: Record<string, unknown>[] }> {
+    return request(`/api/admin/db/${table}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  patchAdminTableRecord(
+    token: string,
+    table: AdminDatabaseTable,
+    id: string,
+    changes: Record<string, unknown>
+  ): Promise<{ row: Record<string, unknown> }> {
+    return request(`/api/admin/db/${table}/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(changes)
     });
   },
 
@@ -531,6 +585,7 @@ export interface AuthSession {
   programName?: string;
   department?: string;
   requiredCredits?: number;
+  targetSemestersRemaining?: number;
 }
 
 export const auth = {

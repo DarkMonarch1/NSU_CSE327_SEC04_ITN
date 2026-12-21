@@ -15,6 +15,7 @@ import {
 import { api, ApiAcademicRecord, ApiError, CatalogInfoResponse } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeSync, RealtimeSeatEvent } from '@/hooks/useRealtimeSync';
+import { nsuDayCodes } from '@/lib/schedule-display';
 
 // ================= ACADEMIC CALCULATIONS =================
 
@@ -81,8 +82,20 @@ export const INITIAL_STUDENT: StudentProfile = {
   standing: 'Senior',
   creditsCompleted: 96,
   creditsTotal: 130,
+  targetSemestersRemaining: 4,
   cgpa: 3.64,
   cartToken: 'NSU-2412159042',
+  completedCourses: [
+    { code: 'CSE 115', grade: 'A' },
+    { code: 'CSE 173', grade: 'A' },
+    { code: 'CSE 215', grade: 'A' },
+    { code: 'CSE 225', grade: 'A-' },
+    { code: 'CSE 231', grade: 'B+' },
+    { code: 'CSE 311', grade: 'A-' },
+    { code: 'MAT 120', grade: 'A' },
+    { code: 'MAT 130', grade: 'A-' },
+    { code: 'MAT 251', grade: 'B' }
+  ],
   clearedCourses: [
     { code: 'CSE 115', grade: 'A' },
     { code: 'CSE 173', grade: 'A' },
@@ -576,6 +589,7 @@ interface SmartAdvisorContextType {
   notifications: NotificationItem[];
   unreadNotificationCount: number;
   markNotificationsRead: () => void;
+  dismissNotification: (id: string) => void;
   clearNotifications: () => void;
   removedCourses: RemovedCourseEntry[];
   /** Re-stage a previously removed/un-staged course with one click. */
@@ -599,21 +613,8 @@ const SmartAdvisorContext = createContext<SmartAdvisorContextType | null>(null);
 const SYNC_CHANNEL = 'smartadvisor-sync';
 
 function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
-  const expandDays = (days: string): Set<string> => {
-    const out = new Set<string>();
-    const d = days.toUpperCase();
-    if (d.includes('S') || d.includes('SUN')) out.add('S');
-    if (d.includes('M') || d.includes('MON')) out.add('M');
-    if (d.includes('T') || d.includes('TUE')) out.add('T');
-    if (d.includes('W') || d.includes('WED')) out.add('W');
-    if (d.includes('R') || d.includes('THU')) out.add('R');
-    if (d.includes('A') || d.includes('SAT')) out.add('A');
-    if (d.includes('F') || d.includes('FRI')) out.add('F');
-    return out;
-  };
-
-  const daysA = expandDays(a.days);
-  const daysB = expandDays(b.days);
+  const daysA = nsuDayCodes(a.days);
+  const daysB = nsuDayCodes(b.days);
   let hasSharedDay = false;
   daysA.forEach((day) => {
     if (daysB.has(day)) hasSharedDay = true;
@@ -664,6 +665,12 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
   const clearAdvisingBanner = useCallback(() => setAdvisingBanner(null), []);
 
+  useEffect(() => {
+    if (!advisingBanner) return;
+    const timer = window.setTimeout(() => setAdvisingBanner(null), 9000);
+    return () => window.clearTimeout(timer);
+  }, [advisingBanner]);
+
   const pushToast = useCallback((message: string, type: AdvisorToast['type'] = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-3), { id, message, type, createdAt: Date.now() }]);
@@ -699,6 +706,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
   const clearNotifications = useCallback(() => {
     setNotifications([]);
+  }, []);
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   // Persist alerts/notification feed + removed-course history per signed-in user.
@@ -757,6 +768,11 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       // requirement behind it becomes the sidebar/dashboard denominator.
       const requiredCredits = Number(record.requiredCredits ?? 0);
       const creditsTotal = requiredCredits > 0 ? requiredCredits : prev.creditsTotal;
+      const completedCourses = courses.map(({ code, grade }) => ({ code, grade }));
+      const clearedCourses = completedCourses.filter((course) => {
+        const grade = course.grade.trim().toUpperCase();
+        return grade !== 'F' && NSU_GRADE_POINTS[grade] !== undefined;
+      });
 
       return {
         ...prev,
@@ -766,9 +782,13 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         programCode: record.programCode?.trim().toUpperCase() || prev.programCode,
         department: record.department?.trim() || prev.department,
         creditsTotal,
+        targetSemestersRemaining:
+          record.targetSemestersRemaining ?? prev.targetSemestersRemaining,
         creditsCompleted: stats.creditsCompleted,
         cgpa: stats.cgpa,
         standing: stats.standing,
+        completedCourses,
+        clearedCourses,
         cartToken: `NSU-${studentId}`
       };
     });
@@ -2073,6 +2093,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     notifications,
     unreadNotificationCount: notifications.filter((item) => !item.read).length,
     markNotificationsRead,
+    dismissNotification,
     clearNotifications,
     removedCourses,
     restoreSection,

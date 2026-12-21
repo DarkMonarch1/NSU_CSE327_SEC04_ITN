@@ -19,7 +19,11 @@ export interface AuthContextValue {
     rememberDevice?: boolean
   ) => Promise<AuthSession>;
   loginWithToken: (token: string) => Promise<AuthSession>;
-  updateProfile: (studentId: string, name: string) => Promise<AuthSession>;
+  updateProfile: (
+    studentId: string,
+    name: string,
+    targetSemestersRemaining?: number
+  ) => Promise<AuthSession>;
   refreshSession: () => Promise<void>;
   logout: () => void;
   clearError: () => void;
@@ -139,14 +143,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateProfile = useCallback(
-    async (studentId: string, name: string): Promise<AuthSession> => {
+    async (
+      studentId: string,
+      name: string,
+      targetSemestersRemaining?: number
+    ): Promise<AuthSession> => {
       if (!session?.token) {
         throw new Error('A signed-in student session is required to update the profile.');
       }
       setIsLoading(true);
       setError(null);
       try {
-        const result = await api.updateProfile(session.token, { studentId, name });
+        const result = await api.updateProfile(session.token, {
+          studentId,
+          name,
+          ...(targetSemestersRemaining !== undefined ? { targetSemestersRemaining } : {})
+        });
         persistSession(result.session);
         return result.session;
       } catch (err) {
