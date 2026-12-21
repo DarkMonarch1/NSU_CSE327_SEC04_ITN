@@ -83,6 +83,8 @@ export interface AuthSession {
   issuedAt: string;
   expiresAt: string;
   rememberDevice?: boolean;
+  customMaxCredits?: number | null;
+  maxCredits?: number;
   name?: string;
   programCode?: string;
   programName?: string;
@@ -264,6 +266,21 @@ export interface GeneratedPlan {
 
 export interface AutoAdviseResponse {
   plans: GeneratedPlan[];
+  maxCredits?: number;
+  recommendedCreditsPerSemester?: number;
+  realisticSemestersNeeded?: number;
+}
+
+export interface StudentDraftPlanResponse {
+  sectionIds: string[];
+  sections?: {
+    id: string;
+    courseCode: string;
+    sectionNo: string;
+    credits: number;
+    section?: ApiSection;
+    course?: ApiCourse;
+  }[];
 }
 
 export interface RegistrationRequest {

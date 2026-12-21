@@ -51,6 +51,7 @@ import {
   CheckCircle2,
   X,
   Trash2,
+  Sparkles,
 } from 'lucide-react-native';
 import { CURRENT_TERM, DEPARTMENT_FILTERS } from '@/constants/api';
 import { EnrichedSection, SeatRequest } from '@/types/api';
@@ -93,6 +94,17 @@ const QUICK_SEAT_REASONS = [
   'Must retake this course this term for my degree audit',
 ] as const;
 
+const DAILY_QUOTES = [
+  { quote: 'Education is the most powerful weapon which you can use to change the world.', author: 'Nelson Mandela' },
+  { quote: 'The expert in anything was once a beginner. Keep showing up, one course at a time.', author: 'Helen Hayes' },
+  { quote: 'Success is the sum of small efforts, repeated day in and day out.', author: 'Robert Collier' },
+  { quote: 'Do not wait to strike till the iron is hot; but make it hot by striking.', author: 'William Butler Yeats' },
+  { quote: 'An investment in knowledge pays the best interest.', author: 'Benjamin Franklin' },
+  { quote: 'It always seems impossible until it is done.', author: 'Nelson Mandela' },
+] as const;
+
+const utcDate = () => new Date().toISOString().slice(0, 10);
+
 export default function CatalogScreen() {
   const { colors: c } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
@@ -104,6 +116,7 @@ export default function CatalogScreen() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [stagingSections, setStagingSections] = useState<Set<string>>(new Set());
+  const [quoteDate, setQuoteDate] = useState(utcDate);
   const programTrailTab = session?.programCode ? `${session.programCode} Trail Courses` : null;
   const departmentTabs = [...DEPARTMENT_FILTERS, ...(programTrailTab ? [programTrailTab] : [])];
 
@@ -187,6 +200,72 @@ export default function CatalogScreen() {
     staleTime: 1000 * 30,
   });
   const transcript = academicRecordQuery.data?.completedCourses ?? [];
+  const draftPlanQuery = useQuery({
+    queryKey: ['draftPlan', session?.studentId],
+    queryFn: studentApi.getDraftPlan,
+    enabled: isStudent,
+    staleTime: 0,
+    refetchInterval: 5000,
+  });
+  const saveDraftPlanMutation = useMutation({
+    mutationFn: (sectionIds: string[]) => studentApi.saveDraftPlan(sectionIds),
+    onSuccess: (plan) => {
+      queryClient.setQueryData(['draftPlan', session?.studentId], plan);
+    },
+    onError: (error: Error) => {
+      Alert.alert('Draft Plan Sync Failed', error.message);
+      queryClient.invalidateQueries({ queryKey: ['draftPlan', session?.studentId] });
+    },
+  });
+  const draftPlan = draftPlanQuery.data;
+  const draftSectionIds = draftPlan?.sectionIds ?? [];
+  const draftCredits = draftPlan?.sections?.reduce((sum, section) => sum + section.credits, 0) ?? 0;
+  const maxCredits = session?.maxCredits ?? 14;
+  const remainingCredits = session?.remainingCredits ??
+    Math.max(0, (session?.requiredCredits ?? 0) - (academicRecordQuery.data?.creditsCompleted ?? 0));
+  const targetSemesters = session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4;
+  const recommendedCreditsPerSemester = Math.min(
+    maxCredits,
+    Math.max(9, Math.ceil(remainingCredits / Math.max(1, targetSemesters)))
+  );
+  const realisticSemestersNeeded = Math.ceil(remainingCredits / maxCredits);
+  const quoteIndex = quoteDate.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % DAILY_QUOTES.length;
+  const dailyQuote = DAILY_QUOTES[quoteIndex];
+  const dailyQuoteText = `Your ${(academicRecordQuery.data?.cgpa ?? 0).toFixed(2)} CGPA reflects your progress across ${(academicRecordQuery.data?.creditsCompleted ?? 0).toFixed(1)} earned credits. With ${targetSemesters} semesters remaining, aim for ${recommendedCreditsPerSemester} credits per semester${recommendedCreditsPerSemester === maxCredits ? ' (your current max cap)' : ''}; about ${realisticSemestersNeeded} semesters at ${maxCredits} Cr/sem are needed to complete the remaining ${remainingCredits} Cr. ${dailyQuote.quote}`;
+
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnightUtc = new Date(`${utcDate()}T00:00:00.000Z`);
+    nextMidnightUtc.setUTCDate(nextMidnightUtc.getUTCDate() + 1);
+    const timer = setTimeout(() => setQuoteDate(utcDate()), nextMidnightUtc.getTime() - now.getTime());
+    return () => clearTimeout(timer);
+  }, [quoteDate]);
+
+  const toggleDraftSection = (section: EnrichedSection) => {
+    if (draftSectionIds.includes(section.id)) {
+      saveDraftPlanMutation.mutate(draftSectionIds.filter((id) => id !== section.id));
+      return;
+    }
+    const sameCourseIds = new Set(
+      (draftPlan?.sections ?? [])
+        .filter((entry) => entry.courseCode.trim().toUpperCase() === section.courseCode.trim().toUpperCase())
+        .map((entry) => entry.id)
+    );
+    const replacementIds = draftSectionIds.filter((id) => !sameCourseIds.has(id));
+    const replacementCredits = (draftPlan?.sections ?? [])
+      .filter((entry) => !sameCourseIds.has(entry.id))
+      .reduce((sum, entry) => sum + entry.credits, 0);
+    const sectionCredits = resolveNsuCredits(section.courseCode, section.credits);
+    if (replacementCredits + sectionCredits > maxCredits) {
+      Alert.alert(
+        'Credit Cap Reached',
+        `This staged plan would total ${(replacementCredits + sectionCredits).toFixed(1)} / ${maxCredits}.0 credits.`
+      );
+      return;
+    }
+    const nextIds = [...replacementIds, section.id];
+    saveDraftPlanMutation.mutate(nextIds);
+  };
   const passedCourseCodes = new Set(
     transcript
       .filter((course) => !['F', 'I', 'W'].includes(course.grade.trim().toUpperCase()))
@@ -446,12 +525,59 @@ export default function CatalogScreen() {
         ))}
       </ScrollView>
 
+      {isStudent && (
+        <Card style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+            <Sparkles size={16} color={c.nsuTeal} />
+            <Text style={[Typography.captionBold, { color: c.nsuTeal }]}>Daily Academic Motivation</Text>
+          </View>
+          <Text style={[Typography.body, { color: c.textPrimary, marginTop: 6 }]}>
+            “{dailyQuoteText}”
+          </Text>
+          <Text style={[Typography.caption, { color: c.textMuted, marginTop: 4 }]}>
+            — {dailyQuote.author}
+          </Text>
+        </Card>
+      )}
+
       {/* Results Count */}
       <View style={styles.resultsInfo}>
         <Text style={[styles.resultsText, Typography.numeric]}>
           {totalSections} section{totalSections !== 1 ? 's' : ''} found
         </Text>
       </View>
+
+      {isStudent && (
+        <View style={styles.enrolledStrip}>
+          <Text style={styles.enrolledStripLabel}>
+            My Selection ({draftSectionIds.length}) • {draftCredits.toFixed(1)} / {maxCredits}.0 CR
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.enrolledChipsRow}>
+              {(draftPlan?.sections ?? []).map((section) => (
+                <View key={section.id} style={styles.enrolledChip}>
+                  <Text style={styles.enrolledChipText}>
+                    {section.courseCode} · Sec {section.sectionNo}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.enrolledDropButton}
+                    disabled={saveDraftPlanMutation.isPending}
+                    onPress={() => saveDraftPlanMutation.mutate(
+                      draftSectionIds.filter((id) => id !== section.id)
+                    )}
+                    accessibilityLabel={`Unstage ${section.courseCode}`}
+                  >
+                    <X size={12} color={c.error} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {draftSectionIds.length === 0 && (
+                <Text style={styles.enrolledChipText}>No courses staged yet</Text>
+              )}
+            </View>
+          </ScrollView>
+        </View>
+      )}
 
       {/* My Enrolled Sections with Drop / Un-Enroll */}
       {isStudent && enrolledSections.length > 0 && (
@@ -519,6 +645,9 @@ export default function CatalogScreen() {
                 section={item}
                 canEnroll={isStudent}
                 isStaging={stagingSections.has(item.id)}
+                isStaged={draftSectionIds.includes(item.id)}
+                isSavingDraft={saveDraftPlanMutation.isPending}
+                onToggleStage={() => toggleDraftSection(item)}
                 onPress={() => handleStageSection(item)}
                 seatRequest={seatRequestFor(item.id)}
                 onRequestSeat={() => openSeatRequestModal(item)}
@@ -689,6 +818,9 @@ function SectionCard({
   section,
   canEnroll,
   isStaging,
+  isStaged,
+  isSavingDraft,
+  onToggleStage,
   onPress,
   seatRequest,
   onRequestSeat,
@@ -698,6 +830,9 @@ function SectionCard({
   section: EnrichedSection;
   canEnroll: boolean;
   isStaging: boolean;
+  isStaged: boolean;
+  isSavingDraft: boolean;
+  onToggleStage: () => void;
   onPress: () => void;
   seatRequest?: SeatRequest;
   onRequestSeat: () => void;
@@ -774,6 +909,15 @@ function SectionCard({
       {/* Action Button */}
       {canEnroll && (
         <View style={styles.sectionAction}>
+          {!isStaging && !enrolledSectionNo && (
+            <Button
+              title={isStaged ? 'Unstage from My Selection' : 'Stage in My Selection'}
+              variant="outline"
+              size="sm"
+              disabled={isSavingDraft}
+              onPress={onToggleStage}
+            />
+          )}
           {isStaging ? (
             <Button
               title="Enrolling..."

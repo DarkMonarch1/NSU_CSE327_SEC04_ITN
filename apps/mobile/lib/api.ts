@@ -34,6 +34,7 @@ import type {
   AdminHealth,
   CatalogInfo,
   AssistantResponse,
+  StudentDraftPlanResponse,
 } from '@/types/api';
 
 const TOKEN_KEY = 'smartadvisor_auth_token';
@@ -257,6 +258,17 @@ export const catalogApi = {
 
 // Student API
 export const studentApi = {
+  async getDraftPlan(): Promise<StudentDraftPlanResponse> {
+    return request<StudentDraftPlanResponse>(ENDPOINTS.student.draftPlan);
+  },
+
+  async saveDraftPlan(sectionIds: string[]): Promise<StudentDraftPlanResponse> {
+    return request<StudentDraftPlanResponse>(ENDPOINTS.student.draftPlan, {
+      method: 'PUT',
+      body: JSON.stringify({ sectionIds }),
+    });
+  },
+
   async getCompletedCourses(): Promise<AcademicRecord> {
     const data = await request<AcademicRecordResponse>(ENDPOINTS.student.completedCourses);
     return data.record;

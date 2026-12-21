@@ -71,6 +71,16 @@ export default function ScheduleScreen() {
     session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
   );
   const [savingTarget, setSavingTarget] = useState(false);
+  const maxCredits = session?.maxCredits ?? 14;
+  const recommendedCreditsPerSemester = Math.min(
+    maxCredits,
+    Math.max(
+      9,
+      Math.ceil((session?.remainingCredits ?? 0) /
+        Math.max(1, session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4))
+    )
+  );
+  const realisticSemestersNeeded = Math.ceil((session?.remainingCredits ?? 0) / maxCredits);
 
   const [preferences, setPreferences] = useState<AutoAdvisorPreferences>({
     timeWindow: 'Any',
@@ -96,16 +106,22 @@ export default function ScheduleScreen() {
   }, [session?.targetSemestersLeft, session?.defaultSemestersLeft]);
 
   useEffect(() => {
-    const remaining = Math.max(0, session?.remainingCredits ?? 0);
-    const requiredPerSemester = Math.ceil(remaining / Math.max(1, targetSemestersLeft));
-    const targetCredits =
-      requiredPerSemester <= 9 ? 9 : requiredPerSemester <= 12 ? 12 : requiredPerSemester <= 15 ? 15 : 18;
+    const targetCredits = Math.min(
+      maxCredits,
+      recommendedCreditsPerSemester <= 9
+        ? 9
+        : recommendedCreditsPerSemester <= 12
+          ? 12
+          : recommendedCreditsPerSemester <= 15
+            ? 15
+            : 18
+    );
     setPreferences((previous) => ({
       ...previous,
       targetSemestersLeft,
       targetCredits
     }));
-  }, [session?.remainingCredits, targetSemestersLeft]);
+  }, [recommendedCreditsPerSemester, maxCredits]);
 
   const saveGraduationTarget = async () => {
     if (!session?.studentId) return;
@@ -156,6 +172,26 @@ export default function ScheduleScreen() {
     enabled: isStudent,
   });
   const enrolledSections = enrollmentsData?.sections ?? [];
+  const draftPlanQuery = useQuery({
+    queryKey: ['draftPlan', session?.studentId],
+    queryFn: studentApi.getDraftPlan,
+    enabled: isStudent,
+    staleTime: 0,
+    refetchInterval: 5000,
+  });
+  const draftSectionIds = draftPlanQuery.data?.sectionIds ?? [];
+  const draftSections = draftPlanQuery.data?.sections ?? [];
+  const draftCredits = draftSections.reduce((sum, section) => sum + section.credits, 0);
+  const saveDraftPlanMutation = useMutation({
+    mutationFn: (sectionIds: string[]) => studentApi.saveDraftPlan(sectionIds),
+    onSuccess: (plan) => {
+      queryClient.setQueryData(['draftPlan', session?.studentId], plan);
+    },
+    onError: (error: Error) => {
+      Alert.alert('Draft Plan Sync Failed', error.message);
+      queryClient.invalidateQueries({ queryKey: ['draftPlan', session?.studentId] });
+    },
+  });
 
   // Drop / un-enroll mutation
   const dropMutation = useMutation({
@@ -283,6 +319,13 @@ export default function ScheduleScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {realisticSemestersNeeded > targetSemestersLeft && (
+            <AlertBanner
+              message={`At your ${maxCredits}-credit semester cap, about ${realisticSemestersNeeded} semesters are needed to complete the remaining ${session?.remainingCredits ?? 0} credits.`}
+              variant="warning"
+              style={{ marginBottom: Spacing.md }}
+            />
+          )}
           {session?.batchCode && session.academicSystem && (
             <Card style={{ marginBottom: Spacing.md }}>
               <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
@@ -293,7 +336,7 @@ export default function ScheduleScreen() {
               </Text>
               <Text style={{ ...Typography.caption, color: c.textSecondary, marginTop: Spacing.xs }}>
                 Default {session.defaultSemestersLeft} semesters left • about{' '}
-                {Math.ceil((session.remainingCredits ?? 0) / Math.max(1, targetSemestersLeft))} Cr/sem
+                {recommendedCreditsPerSemester} Cr/sem (max {maxCredits})
               </Text>
               <Select
                 label="Target semesters to graduate"
@@ -355,6 +398,36 @@ export default function ScheduleScreen() {
             </Card>
           )}
 
+          <Card style={styles.preferencesCard}>
+            <SectionHeader
+              title="My Selection"
+              subtitle={`${draftSectionIds.length} staged section(s)`}
+              action={
+                <Text style={[Typography.numeric, { color: c.nsuTeal, fontWeight: '700' }]}>
+                  {draftCredits.toFixed(1)} / {maxCredits}.0 CR
+                </Text>
+              }
+            />
+            {draftSections.map((section) => (
+              <View key={section.id} style={styles.enrolledRow}>
+                <Text style={styles.enrolledCode}>
+                  {section.courseCode} <Text style={styles.enrolledSectionNo}>Sec {section.sectionNo}</Text>
+                </Text>
+                <TouchableOpacity
+                  style={styles.dropButton}
+                  disabled={saveDraftPlanMutation.isPending}
+                  onPress={() => saveDraftPlanMutation.mutate(
+                    draftSectionIds.filter((id) => id !== section.id)
+                  )}
+                  accessibilityLabel={`Unstage ${section.courseCode}`}
+                >
+                  <Trash2 size={14} color={c.error} />
+                  <Text style={styles.dropButtonText}>Unstage</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </Card>
+
           {/* Preferences Summary */}
           <Card style={styles.preferencesCard}>
             <SectionHeader
@@ -375,7 +448,7 @@ export default function ScheduleScreen() {
               <PreferenceChip icon={CalendarDays} label="Days" value={getDaysLabel(preferences.preferredDays)} />
             </View>
             <View style={styles.prefRow}>
-              <PreferenceChip icon={Zap} label="Target" value={`${preferences.targetCredits} Cr`} />
+              <PreferenceChip icon={Zap} label="Target" value={`${preferences.targetCredits} / ${maxCredits} Cr`} />
               {facultyLabel.length > 0 && (
                 <PreferenceChip icon={ShieldCheck} label="Faculty" value={facultyLabel} />
               )}
@@ -485,6 +558,7 @@ export default function ScheduleScreen() {
           visible={showPreferences}
           onClose={() => setShowPreferences(false)}
           preferences={preferences}
+          maxCredits={maxCredits}
           onApply={(next) => {
             setPreferences(next);
             setExecutedSections(null);
@@ -768,11 +842,13 @@ function PreferencesModal({
   visible,
   onClose,
   preferences,
+  maxCredits,
   onApply,
 }: {
   visible: boolean;
   onClose: () => void;
   preferences: AutoAdvisorPreferences;
+  maxCredits: number;
   onApply: (next: AutoAdvisorPreferences) => void;
 }) {
   const { colors: c } = useTheme();
@@ -802,8 +878,8 @@ function PreferencesModal({
       .filter(Boolean);
     const parsedCredits = parseInt(targetCreditsText, 10);
     const targetCredits = Number.isFinite(parsedCredits)
-      ? Math.max(1, Math.min(18, parsedCredits))
-      : 15;
+      ? Math.max(1, Math.min(maxCredits, parsedCredits))
+      : Math.min(maxCredits, 15);
     const clampWeight = (raw: string, fallback: number) => {
       const n = parseInt(raw, 10);
       return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : fallback;
@@ -845,7 +921,7 @@ function PreferencesModal({
         />
 
         <Input
-          label="Target Credits (1–18)"
+          label={`Target Credits (1 to ${maxCredits})`}
           value={targetCreditsText}
           onChangeText={(v) => setTargetCreditsText(v.replace(/\D/g, ''))}
           keyboardType="numeric"
@@ -853,7 +929,7 @@ function PreferencesModal({
         />
 
         <View style={styles.creditPillsRow}>
-          {[9, 12, 15, 18].map((credits) => {
+          {Array.from(new Set([9, 12, 15, 18].filter((credits) => credits <= maxCredits).concat(maxCredits))).map((credits) => {
             const active = Number(targetCreditsText) === credits;
             return (
               <TouchableOpacity

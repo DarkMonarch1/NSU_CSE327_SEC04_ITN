@@ -19,6 +19,7 @@ export const ENDPOINTS = {
   },
   student: {
     completedCourses: '/api/student/completed-courses',
+    draftPlan: '/api/student/draft-plan',
     autoAdvise: '/api/student/auto-advise',
     registration: '/api/registration',
     seatRequests: '/api/student/seat-requests',
