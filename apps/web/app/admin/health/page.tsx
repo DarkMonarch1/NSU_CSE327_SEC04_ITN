@@ -813,7 +813,13 @@ export default function AdminHealthPage() {
                           {ADMIN_TABLE_FIELDS[selectedTable].map((field) => (
                             <label key={field} className="min-w-0">
                               <span className="mb-1 block truncate text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                                {field}
+                                {selectedTable === 'users' && field === 'studentId'
+                                  ? row.role === 'faculty'
+                                    ? 'FACULTY ID'
+                                    : row.role === 'admin'
+                                      ? 'ADMIN ID'
+                                      : 'STUDENT ID'
+                                  : field}
                               </span>
                               {field === 'isArchived' ? (
                                 <select
