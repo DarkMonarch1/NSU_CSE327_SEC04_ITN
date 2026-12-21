@@ -3,6 +3,12 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --font-heading: "Plus Jakarta Sans";
+    --font-body: Inter;
+    --font-mono: "JetBrains Mono";
+  }
+
   html,
   body {
     max-width: 100%;
