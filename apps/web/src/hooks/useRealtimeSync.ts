@@ -21,6 +21,7 @@ export interface RealtimeSeatEvent {
     studentName?: string;
     studentEmail?: string;
     transactionId?: string;
+    sectionIds?: string[];
     [key: string]: unknown;
   };
   timestamp?: string;

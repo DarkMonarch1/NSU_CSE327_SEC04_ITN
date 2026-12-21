@@ -32,6 +32,7 @@ export interface StudentProfile {
   creditsTotal: number; // 130
   targetSemestersRemaining?: number;
   targetSemestersLeft?: number;
+  maxCredits?: number;
   cgpa: number; // 3.64
   cartToken: string; // #NSU-241215-9042
   completedCourses: { code: string; grade: string }[];

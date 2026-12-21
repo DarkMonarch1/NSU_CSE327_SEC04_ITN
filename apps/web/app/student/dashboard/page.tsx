@@ -131,6 +131,11 @@ export default function StudentDashboardPage() {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
   const programTrailTab = student.programCode ? `${student.programCode} Trail Courses` : null;
+  const maxCredits = session?.maxCredits ?? student.maxCredits ?? 14;
+  const targetCreditOptions = Array.from(new Set([
+    ...TARGET_CREDITS_OPTIONS.filter((credits) => credits <= maxCredits),
+    maxCredits
+  ])).sort((a, b) => a - b);
 
   // Full-section seat requests routed exclusively to ITN
   const [seatRequests, setSeatRequests] = useState<ApiSeatRequest[]>([]);
@@ -144,11 +149,13 @@ export default function StudentDashboardPage() {
   const [timeWindow, setTimeWindow] = useState<'Any' | 'Morning' | 'Midday' | 'Afternoon'>('Any');
   const [preferredDays, setPreferredDays] = useState<'Any' | 'ST' | 'MW' | 'RA'>('Any');
   const [preferredFacultyInitials, setPreferredFacultyInitials] = useState<string>('');
-  const [targetCredits, setTargetCredits] = useState<number>(15);
+  const [targetCredits, setTargetCredits] = useState<number>(
+    Math.min(session?.maxCredits ?? student.maxCredits ?? 14, 15)
+  );
   const [targetSemestersRemaining, setTargetSemestersRemaining] = useState(
     session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
   );
-  const [quoteDate, setQuoteDate] = useState(() => new Date().toDateString());
+  const [quoteDate, setQuoteDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [savingGraduationTarget, setSavingGraduationTarget] = useState(false);
   const [graduationTargetNotice, setGraduationTargetNotice] = useState<string | null>(null);
   const [editStudentIdOpen, setEditStudentIdOpen] = useState(false);
@@ -378,14 +385,17 @@ export default function StudentDashboardPage() {
   useEffect(() => {
     const remaining = Math.max(0, student.creditsTotal - student.creditsCompleted);
     const requiredPerSemester = Math.ceil(remaining / Math.max(1, targetSemestersRemaining));
-    setTargetCredits(requiredPerSemester <= 9 ? 9 : requiredPerSemester <= 12 ? 12 : requiredPerSemester <= 15 ? 15 : 18);
-  }, [student.creditsCompleted, student.creditsTotal, targetSemestersRemaining]);
+    setTargetCredits(Math.min(
+      maxCredits,
+      requiredPerSemester <= 9 ? 9 : requiredPerSemester <= 12 ? 12 : requiredPerSemester <= 15 ? 15 : 18
+    ));
+  }, [student.creditsCompleted, student.creditsTotal, targetSemestersRemaining, maxCredits]);
 
   useEffect(() => {
     const now = new Date();
     const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const timer = window.setTimeout(
-      () => setQuoteDate(new Date().toDateString()),
+      () => setQuoteDate(new Date().toISOString().slice(0, 10)),
       nextMidnight.getTime() - now.getTime()
     );
     return () => window.clearTimeout(timer);
@@ -393,22 +403,18 @@ export default function StudentDashboardPage() {
 
   const dailyMotivation = useMemo(() => {
     const remainingCredits = Math.max(0, student.creditsTotal - student.creditsCompleted);
-    const creditsPerSemester =
-      targetSemestersRemaining > 0
-        ? Math.ceil(remainingCredits / targetSemestersRemaining)
-        : remainingCredits;
-    const daySeed = quoteDate;
-    const profileSeed = `${student.cgpa.toFixed(2)}:${student.creditsCompleted}:${targetSemestersRemaining}`;
-    const seed = `${daySeed}:${profileSeed}`;
-    const index = seed.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % MOTIVATIONAL_QUOTES.length;
+    const creditsPerSemester = Math.min(
+      maxCredits,
+      Math.max(9, Math.ceil(remainingCredits / Math.max(1, targetSemestersRemaining)))
+    );
+    const realisticSemestersNeeded = Math.ceil(remainingCredits / maxCredits);
+    const index = quoteDate.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) % MOTIVATIONAL_QUOTES.length;
     const baseQuote = MOTIVATIONAL_QUOTES[index];
     return {
-      quote: `Your ${student.cgpa.toFixed(2)} CGPA reflects your progress across ${student.creditsCompleted.toFixed(
-        1
-      )} earned credits. With ${targetSemestersRemaining} semesters remaining, aim for about ${creditsPerSemester} credits per semester. ${baseQuote.quote}`,
+      quote: `Your ${student.cgpa.toFixed(2)} CGPA reflects your progress across ${student.creditsCompleted.toFixed(1)} earned credits. With ${targetSemestersRemaining} semesters remaining, aim for ${creditsPerSemester} credits per semester${creditsPerSemester === maxCredits ? ' (your current max cap)' : ''}; about ${realisticSemestersNeeded} semesters at ${maxCredits} Cr/sem are needed to complete the remaining ${remainingCredits} Cr. ${baseQuote.quote}`,
       author: baseQuote.author
     };
-  }, [quoteDate, student.cgpa, student.creditsCompleted, student.creditsTotal, targetSemestersRemaining]);
+  }, [quoteDate, student.cgpa, student.creditsCompleted, student.creditsTotal, targetSemestersRemaining, maxCredits]);
 
   const saveGraduationTarget = async () => {
     if (!session?.token || !session.studentId) return;
@@ -1172,7 +1178,7 @@ export default function StudentDashboardPage() {
                     <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
                       <span>Staged Courses ({stagedSections.length})</span>
                       <span className="font-bold text-indigo-700 tabular-nums font-mono">
-                        {totalCredits.toFixed(1)} / 15.0 Cr
+                        {totalCredits.toFixed(1)} / {maxCredits}.0 Cr
                       </span>
                     </div>
 
@@ -1277,7 +1283,7 @@ export default function StudentDashboardPage() {
                       <div>
                         <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mb-1">Target Credits</label>
                         <div className="grid grid-cols-4 gap-1">
-                          {TARGET_CREDITS_OPTIONS.map(c => (
+                          {targetCreditOptions.map(c => (
                             <button
                               key={c}
                               type="button"

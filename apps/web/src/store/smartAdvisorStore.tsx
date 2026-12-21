@@ -12,7 +12,14 @@ import {
   ScheduleReceipt,
   UserRole
 } from '@/types';
-import { api, ApiAcademicRecord, ApiError, CatalogInfoResponse } from '@/lib/api';
+import {
+  api,
+  ApiAcademicRecord,
+  ApiError,
+  ApiStudentDraftPlan,
+  CatalogInfoResponse,
+  toCourseSection
+} from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeSync, RealtimeSeatEvent } from '@/hooks/useRealtimeSync';
 import { nsuDayCodes } from '@/lib/schedule-display';
@@ -81,6 +88,7 @@ export const INITIAL_STUDENT: StudentProfile = {
   standing: 'Senior',
   creditsCompleted: 96,
   creditsTotal: 130,
+  maxCredits: 16,
   targetSemestersRemaining: 4,
   cgpa: 3.64,
   cartToken: 'NSU-2412159042',
@@ -821,6 +829,40 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     }
   }, [session?.token, session?.role, applyAcademicRecord]);
 
+  const applyDraftPlan = useCallback((plan: ApiStudentDraftPlan) => {
+    setStagedSectionIds(plan.sectionIds);
+    setStagedCache((previous) => ({
+      ...previous,
+      ...Object.fromEntries(
+        plan.sections.map(({ section, course }) => [
+          section.id,
+          toCourseSection(section, course)
+        ])
+      )
+    }));
+  }, []);
+
+  const saveDraftPlan = useCallback(async (sectionIds: string[]) => {
+    if (!session?.token || session.role !== 'student') return;
+    try {
+      const saved = await api.saveStudentDraftPlan(session.token, sectionIds);
+      setStagedCache((previous) => ({
+        ...previous,
+        ...Object.fromEntries(
+          saved.sections.map(({ section, course }) => [
+            section.id,
+            toCourseSection(section, course)
+          ])
+        )
+      }));
+    } catch (error) {
+      pushToast(
+        error instanceof Error ? `Draft plan sync failed: ${error.message}` : 'Draft plan sync failed.',
+        'error'
+      );
+    }
+  }, [session?.token, session?.role, pushToast]);
+
   const openModal = useCallback((modal: any, payload: any = null) => {
     setActiveModal(modal);
     setModalPayload(payload);
@@ -848,6 +890,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           id: studentId,
           email,
           cartToken: `NSU-${studentId}`,
+          maxCredits: session.maxCredits ?? prev.maxCredits,
           // Placeholder until the transcript returns the saved display name.
           name: seededDemoName
             ? seededDemoName
@@ -857,7 +900,27 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         };
       });
     }
-  }, [session?.role, session?.studentId, session?.email]);
+  }, [session?.role, session?.studentId, session?.email, session?.maxCredits]);
+
+  useEffect(() => {
+    if (session?.role !== 'student' || !session.token) {
+      return;
+    }
+    let active = true;
+    api.getStudentDraftPlan(session.token).then((plan) => {
+      if (!active) return;
+      applyDraftPlan(plan);
+    }).catch((error) => {
+      if (!active) return;
+      pushToast(
+        error instanceof Error ? `Could not sync staged courses: ${error.message}` : 'Could not sync staged courses.',
+        'error'
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [session?.role, session?.studentId, session?.token, pushToast, applyDraftPlan]);
 
   // A newly signed-in student starts unsynced until their record lands.
   useEffect(() => {
@@ -917,6 +980,25 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     const payload = event?.payload;
     const sectionId = payload?.sectionId;
     const eventType = event?.type;
+
+    if (
+      eventType === 'draft_plan_updated' &&
+      payload &&
+      payload.studentId === session?.studentId &&
+      Array.isArray(payload.sectionIds)
+    ) {
+      if (session?.token) {
+        void api.getStudentDraftPlan(session.token).then(applyDraftPlan).catch((error) => {
+          pushToast(
+            error instanceof Error ? `Could not refresh staged courses: ${error.message}` : 'Could not refresh staged courses.',
+            'error'
+          );
+        });
+      } else {
+        setStagedSectionIds(payload.sectionIds);
+      }
+      return;
+    }
 
     if (
       eventType === 'capacity-update' &&
@@ -979,7 +1061,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       setSeatRequestRevision((rev) => rev + 1);
     }
     setCatalogRevision((rev) => rev + 1);
-  }, []);
+  }, [session?.studentId, session?.token, applyDraftPlan, pushToast]);
 
   const { connected: sseConnected } = useRealtimeSync(handleSeatEvent);
 
@@ -1251,16 +1333,12 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         return false;
       }
 
-      // 5. Replace same course if another section was already staged, then check credit cap (15.0 Cr max)
+      // 5. Replace same course if another section was already staged, then check the student's credit cap.
       const pairCodes = new Set([targetCode, ...(pairedSection ? [pairedSection.courseCode.toUpperCase()] : [])]);
       const withoutSameCourse = stagedSections.filter((s) => !pairCodes.has(s.courseCode.trim().toUpperCase()));
       const nextCredits = withoutSameCourse.reduce((sum, s) => sum + s.credits, 0) +
         targetSection.credits + (pairedSection?.credits ?? 0);
-      const creditLimit = student.cgpa < 2
-        ? 12
-        : student.cgpa >= 3.5 || student.creditsCompleted >= 100
-          ? 18
-          : 15;
+      const creditLimit = session?.maxCredits ?? student.maxCredits ?? 14;
       if (nextCredits > creditLimit) {
         reportAdvisory(
           'error',
@@ -1288,6 +1366,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const nextCache = { ...stagedCache, ...Object.fromEntries(addedSections.map((s) => [s.id, s])) };
       setStagedSectionIds(nextStagedIds);
       setStagedCache(nextCache);
+      void saveDraftPlan(nextStagedIds);
       reportAdvisory(
         'success',
         pairedSection
@@ -1336,7 +1415,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       metrics,
       receipt,
       broadcastState,
-      reportAdvisory
+      reportAdvisory,
+      session?.maxCredits,
+      saveDraftPlan
     ]
   );
 
@@ -1345,6 +1426,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     (sectionId: string) => {
       const nextStagedIds = stagedSectionIds.filter((id) => id !== sectionId);
       setStagedSectionIds(nextStagedIds);
+      void saveDraftPlan(nextStagedIds);
 
       const targetSection = stagedCache[sectionId] ?? sections.find((s) => s.id === sectionId);
       const courseLabel = targetSection
@@ -1417,7 +1499,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       receipt,
       broadcastState,
       addNotification,
-      pushToast
+      pushToast,
+      saveDraftPlan
     ]
   );
 
@@ -1559,6 +1642,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         }
 
         setStagedSectionIds(sectionIds);
+        void saveDraftPlan(sectionIds);
         setStagedCache(nextCache);
         setSections((prev) =>
           prev.map((section) => {
@@ -1654,7 +1738,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       escalations,
       broadcastState,
       reportAdvisory,
-      addNotification
+      addNotification,
+      saveDraftPlan
     ]
   );
 

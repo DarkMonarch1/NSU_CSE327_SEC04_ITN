@@ -255,7 +255,7 @@ export default function StudentSchedulePage() {
               <div className="text-right">
                 <div className="text-xs text-slate-500 font-medium">Selected Load</div>
                 <div className="text-sm font-bold text-indigo-700 tabular-nums font-mono">
-                  {totalCredits.toFixed(1)} / 15.0 Cr
+                  {totalCredits.toFixed(1)} / {(student.maxCredits ?? 14).toFixed(1)} Cr
                 </div>
               </div>
 

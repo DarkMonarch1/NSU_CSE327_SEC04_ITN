@@ -35,7 +35,7 @@ const ADMIN_TABLE_FIELDS: Record<AdminDatabaseTable, string[]> = {
   courses: ['title', 'credits', 'department', 'minCreditsRequired', 'prerequisiteCodes'],
   sections: ['instructor', 'capacity', 'waitlisted', 'isArchived', 'archivedNote'],
   seat_requests: ['reason', 'status'],
-  users: ['studentId', 'role']
+  users: ['studentId', 'role', 'customMaxCredits']
 };
 
 const ADMIN_TABLE_ID: Record<AdminDatabaseTable, string> = {
@@ -290,6 +290,8 @@ export default function AdminHealthPage() {
       if (field === 'credits' || field === 'capacity' || field === 'waitlisted') {
         changes[field] = Number(value);
       } else if (field === 'minCreditsRequired') {
+        changes[field] = value.trim() ? Number(value) : null;
+      } else if (field === 'customMaxCredits') {
         changes[field] = value.trim() ? Number(value) : null;
       } else if (field === 'prerequisiteCodes') {
         changes[field] = value.split(',').map((code) => code.trim()).filter(Boolean);
@@ -832,7 +834,13 @@ export default function AdminHealthPage() {
                           <div className="min-w-0">
                             <div className="truncate text-[10px] font-mono font-bold text-slate-700" title={id}>{id}</div>
                           </div>
-                          {ADMIN_TABLE_FIELDS[selectedTable].map((field) => (
+                          {ADMIN_TABLE_FIELDS[selectedTable].map((field) => {
+                            if (
+                              selectedTable === 'users' &&
+                              field === 'customMaxCredits' &&
+                              editedRole !== 'student'
+                            ) return null;
+                            return (
                             <label key={field} className="min-w-0">
                               <span className="mb-1 block truncate text-[9px] font-semibold uppercase tracking-wide text-slate-400">
                                 {selectedTable === 'users' && field === 'studentId'
@@ -843,7 +851,9 @@ export default function AdminHealthPage() {
                                       : editedRole === 'admin'
                                         ? 'ADMIN ID'
                                         : 'STUDENT ID'
-                                  : field}
+                                  : selectedTable === 'users' && field === 'customMaxCredits'
+                                    ? 'MAX CREDITS'
+                                    : field}
                               </span>
                               {selectedTable === 'users' && field === 'role' ? (
                                 <select
@@ -863,6 +873,27 @@ export default function AdminHealthPage() {
                                     </option>
                                   ))}
                                 </select>
+                              ) : selectedTable === 'users' && field === 'customMaxCredits' ? (
+                                <>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={draft[field] ?? ''}
+                                    placeholder="Auto (14/16/18)"
+                                    onChange={(event) =>
+                                      setTableDrafts((previous) => ({
+                                        ...previous,
+                                        [id]: { ...previous[id], [field]: event.target.value }
+                                      }))
+                                    }
+                                    aria-label={`${id} maximum credits override`}
+                                    className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-[10px]"
+                                  />
+                                  <span className="mt-1 block text-[9px] text-slate-400">
+                                    Current cap: {String(row.maxCredits ?? 'Auto')} Cr/sem
+                                  </span>
+                                </>
                               ) : field === 'isArchived' ? (
                                 <select
                                   value={draft[field] ?? 'false'}
@@ -892,7 +923,8 @@ export default function AdminHealthPage() {
                                 />
                               )}
                             </label>
-                          ))}
+                          );
+                          })}
                           <button
                             type="button"
                             disabled={tableSavingId === id}

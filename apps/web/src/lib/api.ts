@@ -247,6 +247,20 @@ export interface ApiAcademicRecord {
   cgpa: number;
 }
 
+export interface ApiStudentDraftPlanSection {
+  id: string;
+  courseCode: string;
+  sectionNo: string;
+  credits: number;
+  section: ApiSection;
+  course: ApiCourse;
+}
+
+export interface ApiStudentDraftPlan {
+  sectionIds: string[];
+  sections: ApiStudentDraftPlanSection[];
+}
+
 /** Mirror of the API's NSU program registry (GET /api/nsu-programs). */
 export interface NsuProgram {
   code: string;
@@ -487,6 +501,23 @@ export const api = {
     });
   },
 
+  getStudentDraftPlan(token: string): Promise<ApiStudentDraftPlan> {
+    return request('/api/student/draft-plan', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
+  saveStudentDraftPlan(
+    token: string,
+    sectionIds: string[]
+  ): Promise<ApiStudentDraftPlan> {
+    return request('/api/student/draft-plan', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ sectionIds })
+    });
+  },
+
   saveStudentTranscript(
     token: string,
     completedCourses: ApiCompletedCourse[]
@@ -514,6 +545,8 @@ export const api = {
       name: string;
       targetSemestersLeft?: number;
       targetSemestersRemaining?: number;
+      customMaxCredits?: number | null;
+      maxCredits?: number;
     };
   }> {
     return request('/api/auth/profile', {
@@ -672,6 +705,8 @@ export interface AuthSession {
   remainingCredits?: number;
   targetSemestersLeft?: number;
   targetSemestersRemaining?: number;
+  customMaxCredits?: number | null;
+  maxCredits?: number;
   advisingStartsAt?: string | null;
   advisingDurationMinutes?: number;
   advisingWindowResetAt?: string | null;
