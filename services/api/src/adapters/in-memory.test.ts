@@ -103,6 +103,37 @@ describe('InMemoryStudentRepository', () => {
     const store = createInMemoryStore({ records: SEED_STUDENTS });
     expect(await store.students.findAcademicRecord('0000000000')).toBeNull();
   });
+
+  it('persists custom course titles, credits, and waiver metadata', async () => {
+    const store = createInMemoryStore({ records: SEED_STUDENTS });
+    const record = await store.students.findAcademicRecord('2412159042');
+    expect(record).not.toBeNull();
+    if (!record) return;
+
+    await store.students.upsertAcademicRecord({
+      ...record,
+      completedCourses: [
+        ...record.completedCourses,
+        {
+          code: 'CSE 495',
+          title: 'Special Topics in AI',
+          credits: 1.5,
+          grade: 'Waiver',
+          isWaiver: true,
+          isCustom: true
+        }
+      ]
+    });
+
+    expect((await store.students.findAcademicRecord('2412159042'))?.completedCourses.at(-1)).toMatchObject({
+      code: 'CSE 495',
+      title: 'Special Topics in AI',
+      credits: 1.5,
+      grade: 'Waiver',
+      isWaiver: true,
+      isCustom: true
+    });
+  });
 });
 
 describe('assertFound', () => {

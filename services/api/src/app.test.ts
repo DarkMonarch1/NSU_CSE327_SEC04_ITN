@@ -392,6 +392,33 @@ describe('PUT /api/student/completed-courses', () => {
     expect(transcript.body.record.creditsCompleted).toBe(6);
     expect(transcript.body.record.cgpa).toBe(2.57);
   });
+
+  it('persists custom course metadata and applies I, W, and Waiver accounting', async () => {
+    const app = freshApp();
+    const token = await studentSession(app);
+    const saved = await request(app)
+      .put('/api/student/completed-courses')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        completedCourses: [
+          { code: 'CSE 495', title: 'Special Topics in AI', credits: 1.5, grade: 'Waiver', isWaiver: true, isCustom: true },
+          { code: 'CSE 496', title: 'Incomplete Topic', credits: 3, grade: 'I', isCustom: true },
+          { code: 'CSE 497', title: 'Withdrawn Topic', credits: 3, grade: 'W', isCustom: true }
+        ]
+      });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body.record.creditsCompleted).toBe(1.5);
+    expect(saved.body.record.cgpa).toBe(0);
+    expect(saved.body.record.completedCourses[0]).toMatchObject({
+      code: 'CSE 495',
+      title: 'Special Topics in AI',
+      credits: 1.5,
+      grade: 'Waiver',
+      isWaiver: true,
+      isCustom: true
+    });
+  });
 });
 
 describe('GET /api/courses', () => {

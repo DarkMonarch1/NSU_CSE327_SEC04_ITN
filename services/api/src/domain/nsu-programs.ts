@@ -443,16 +443,47 @@ export function withResolvedNsuCredits<T extends { code: string; credits: number
  * course codes; a chain entry is only applied when the course exists.
  */
 export const NSU_PREREQUISITE_CHAINS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  'CSE 215': ['CSE 115'],
-  'CSE 225': ['CSE 215'],
-  'CSE 373': ['CSE 225'],
-  'EEE 211': ['EEE 141'],
-  'EEE 241': ['EEE 211'],
   'MAT 120': ['MAT 116'],
   'MAT 130': ['MAT 120'],
   'MAT 250': ['MAT 130'],
+  'MAT 350': ['MAT 250'],
+  'MAT 361': ['MAT 350'],
+  'PHY 107': ['MAT 120'],
+  'PHY 107L': ['MAT 120'],
+  'PHY 108': ['MAT 130', 'PHY 107'],
+  'PHY 108L': ['MAT 130', 'PHY 107'],
+  'CSE 173': ['CSE 115'],
+  'CSE 215': ['CSE 115'],
+  'CSE 215L': ['CSE 115'],
+  'CSE 225': ['CSE 215'],
+  'CSE 225L': ['CSE 215'],
+  'CSE 231': ['CSE 173', 'EEE 141'],
+  'CSE 231L': ['CSE 173', 'EEE 141'],
+  'CSE 311': ['CSE 225', 'CSE 231'],
+  'CSE 311L': ['CSE 225', 'CSE 231'],
+  'CSE 323': ['CSE 225', 'CSE 231'],
+  'CSE 327': ['CSE 225', 'CSE 231'],
+  'CSE 331': ['CSE 225', 'CSE 231'],
+  'CSE 331L': ['CSE 225', 'CSE 231'],
+  'CSE 332': ['CSE 225', 'CSE 231'],
+  'CSE 373': ['CSE 225', 'CSE 231'],
+  'CSE 299': ['CSE 311', 'CSE 327'],
+  'CSE 498R': ['CSE 327', 'CSE 373'],
+  'CSE 499A': ['CSE 327', 'CSE 373'],
+  'CSE 499B': ['CSE 499A'],
+  'EEE 211': ['EEE 141'],
+  'EEE 211L': ['EEE 141'],
+  'EEE 241': ['EEE 211'],
+  'EEE 241L': ['EEE 211'],
+  'BUS 135': ['BUS 112'],
+  'BUS 172': ['BUS 135'],
+  'BUS 173': ['BUS 172'],
   'ACT 202': ['ACT 201'],
   'FIN 254': ['ACT 202'],
+  'ECO 201': ['ECO 101', 'ECO 104'],
+  'ECO 204': ['ECO 101', 'ECO 104'],
+  'MGT 351': ['MGT 212'],
+  'BUS 498': ['MGT 351'],
   'ENG 103': ['ENG 102'],
   'ENG 111': ['ENG 103']
 });
@@ -480,9 +511,20 @@ export function applyPrerequisiteChains(courses: readonly Course[]): Course[] {
       merged.push(prerequisite);
     }
 
-    return merged.length === course.prerequisiteCodes.length
+    const minCreditsRequired = course.code === 'CSE 299'
+      ? Math.max(course.minCreditsRequired ?? 0, 60)
+      : course.code === 'CSE 498R'
+        ? Math.max(course.minCreditsRequired ?? 0, 90)
+        : course.code === 'CSE 499A'
+          ? Math.max(course.minCreditsRequired ?? 0, 95)
+          : /^CSE 4\d{2}/.test(course.code) && !/^CSE 49[89]/.test(course.code)
+            ? Math.max(course.minCreditsRequired ?? 0, 60)
+            : course.minCreditsRequired;
+
+    return merged.length === course.prerequisiteCodes.length &&
+      minCreditsRequired === course.minCreditsRequired
       ? course
-      : { ...course, prerequisiteCodes: merged };
+      : { ...course, prerequisiteCodes: merged, ...(minCreditsRequired !== undefined ? { minCreditsRequired } : {}) };
   });
 }
 

@@ -43,9 +43,22 @@ export interface StudentProfile {
   targetSemestersRemaining?: number;
 }
 
+export interface CompletedCourseRecord {
+  code: string;
+  grade: string;
+  title?: string;
+  credits?: number;
+  isWaiver?: boolean;
+  isCustom?: boolean;
+}
+
+export type StoredAcademicRecord = Omit<AcademicRecord, 'completedCourses'> & {
+  completedCourses: readonly CompletedCourseRecord[];
+};
+
 export interface StudentRepository {
-  findAcademicRecord(studentId: string): Promise<AcademicRecord | null>;
-  upsertAcademicRecord(record: AcademicRecord): Promise<void>;
+  findAcademicRecord(studentId: string): Promise<StoredAcademicRecord | null>;
+  upsertAcademicRecord(record: StoredAcademicRecord): Promise<void>;
   findStudentProfile(studentId: string): Promise<StudentProfile | null>;
   upsertStudentProfile(profile: StudentProfile): Promise<void>;
 }
@@ -221,6 +234,13 @@ export class CapacityError extends Error {
   ) {
     super(message);
     this.name = 'CapacityError';
+  }
+}
+
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
   }
 }
 

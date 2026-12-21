@@ -10,6 +10,7 @@ import {
 import {
   CourseRepository,
   SectionRepository,
+  StoredAcademicRecord,
   StudentProgram,
   StudentProfile,
   StudentRepository,
@@ -116,10 +117,11 @@ export class CatalogService {
     params: PaginationParams,
     filter?: { termCode?: string; courseCode?: string }
   ): Promise<PaginatedSectionsResponse> {
-    const [allCourses, sections] = await Promise.all([
+    const [rawCourses, sections] = await Promise.all([
       this.courses.listCourses(),
       this.sections.listSections(filter)
     ]);
+    const allCourses = applyPrerequisiteChains(rawCourses);
 
     const courseMap = new Map<string, Course>();
     for (const course of allCourses) {
@@ -232,7 +234,7 @@ export class AdvisingService {
     return placed;
   }
 
-  async getStudentRecord(studentId: string): Promise<AcademicRecord> {
+  async getStudentRecord(studentId: string): Promise<StoredAcademicRecord> {
     const record = await this.students.findAcademicRecord(studentId);
     if (!record) throw new NotFoundError(`Student ${studentId} not found.`);
     return record;

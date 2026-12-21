@@ -9,7 +9,7 @@ describe('extractRds3CourseGrades', () => {
       'CSE115L Programming Language I Lab 1.00 A-',
       'MAT 120 Calculus and Analytical Geometry I 3.00 B+',
       'CSE 498R Special Research 1.00 A',
-      'CSE 499A Thesis Part A 1.50 P'
+      'CSE 499A Thesis Part A 1.50 W'
     ].join('\n');
 
     expect(extractRds3CourseGrades(text)).toEqual([
@@ -17,7 +17,7 @@ describe('extractRds3CourseGrades', () => {
       { code: 'CSE 115L', grade: 'A-' },
       { code: 'MAT 120', grade: 'B+' },
       { code: 'CSE 498R', grade: 'A' },
-      { code: 'CSE 499A', grade: 'P' }
+      { code: 'CSE 499A', grade: 'W' }
     ]);
   });
 

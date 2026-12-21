@@ -86,7 +86,7 @@ const PASSING_GRADES = new Set([
   'C-',
   'D+',
   'D',
-  'P'
+  'WAIVER'
 ]);
 
 const OFF_TOPIC_PATTERNS: readonly RegExp[] = [

@@ -70,6 +70,7 @@ const SENIOR_STANDING_MIN_CREDITS = 90;
 const FIRST_TIME_THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
   'CSE 115': 'CSE 115L',
   'CSE 215': 'CSE 215L',
+  'CSE 225': 'CSE 225L',
   'CSE 231': 'CSE 231L',
   'CSE 311': 'CSE 311L',
   'CSE 331': 'CSE 331L',
@@ -77,7 +78,12 @@ const FIRST_TIME_THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
   'PHY 108': 'PHY 108L',
   'CHE 101': 'CHE 101L',
   'BIO 103': 'BIO 103L',
-  'EEE 141': 'EEE 141L'
+  'EEE 141': 'EEE 141L',
+  'EEE 211': 'EEE 211L',
+  'EEE 241': 'EEE 241L',
+  'EEE 311': 'EEE 311L',
+  'EEE 342': 'EEE 342L',
+  'EEE 362': 'EEE 362L'
 };
 
 function normalizeCode(code: string): string {
@@ -161,7 +167,25 @@ function matchesDays(section: Section, days: AutoAdvisorPreferences['preferredDa
   };
   const expected = dayMap[days];
   if (!expected) return true;
-  return section.meetings.some((m) => m.days.some((d) => expected.includes(d)));
+  return section.meetings.some((meeting) =>
+    meeting.days.some((day) => {
+      const normalized = day.trim();
+      const expanded = normalized === 'R'
+        ? 'Thu'
+        : normalized === 'A'
+          ? 'Sat'
+          : normalized === 'S'
+            ? 'Sun'
+            : normalized === 'T'
+              ? 'Tue'
+              : normalized === 'M'
+                ? 'Mon'
+                : normalized === 'W'
+                  ? 'Wed'
+                  : normalized;
+      return expected.includes(expanded);
+    })
+  );
 }
 
 /** Check if a section's faculty matches the user's preferred initials. */
@@ -342,7 +366,11 @@ function requiresPairForFirstTheoryAttempt(theoryCode: string, record: AcademicR
   const code = normalizeCode(theoryCode);
   return Boolean(
     FIRST_TIME_THEORY_LAB_PAIRS[code] &&
-      !record.completedCourses.some((course) => normalizeCode(course.code) === code)
+      !record.completedCourses.some(
+        (course) =>
+          [code, FIRST_TIME_THEORY_LAB_PAIRS[code]].includes(normalizeCode(course.code)) &&
+          (isPassingGrade(course.grade) || isRetakeEligibleGrade(course.grade))
+      )
   );
 }
 
@@ -361,8 +389,8 @@ function shouldSkipStandaloneLab(
   if (!theoryCode || FIRST_TIME_THEORY_LAB_PAIRS[theoryCode] !== code) return false;
   return !record.completedCourses.some(
     (course) =>
-      normalizeCode(course.code) === code &&
-      isRetakeEligibleGrade(course.grade)
+      [code, theoryCode].includes(normalizeCode(course.code)) &&
+      (isPassingGrade(course.grade) || isRetakeEligibleGrade(course.grade))
   );
 }
 

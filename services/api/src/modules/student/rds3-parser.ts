@@ -12,7 +12,7 @@ export interface Rds3CourseGrade {
 }
 
 const COURSE_CODE_PATTERN = /\b([A-Z]{2,4})\s*-?\s*(\d{3}[A-Z]?)\b/g;
-const GRADE_TOKEN_PATTERN = /^(A-?|B[+-]?|C[+-]?|D[+-]?|F|P)$/;
+const GRADE_TOKEN_PATTERN = /^(A-?|B[+-]?|C[+-]?|D[+-]?|F|I|W|WAIVER)$/;
 
 function normalizeGrade(raw: string): string | null {
   const grade = raw.trim().toUpperCase().replace(/[^A-Z+-]/g, '');
@@ -66,7 +66,7 @@ function parseLine(line: string): Rds3CourseGrade[] {
     }
 
     // The only numeric token in a row is the credit value; a grade must come
-    // after it and must be an exact grade token (A, A-, B+, F, P, ...).
+    // after it and must be an exact NSU grade token.
     if (!grade) continue;
     const gradeIndex = segment.lastIndexOf(grade);
     const creditMatch = segment.match(/\b(\d+(?:\.\d+)?)\b/);

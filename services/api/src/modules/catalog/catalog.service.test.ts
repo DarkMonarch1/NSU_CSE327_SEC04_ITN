@@ -3,7 +3,7 @@ import { createInMemoryStore } from '../../adapters/in-memory';
 import { CatalogService, AdvisingService } from './catalog.service';
 import { RegistrationService, AcceptingGateway, RejectingGateway } from '../registration/registration.service';
 import { SEED_COURSES, SEED_SECTIONS, SEED_STUDENTS, SEED_TERM } from '../../seed/catalog';
-import { ValidationError } from '../../ports';
+import { ConflictError, ValidationError } from '../../ports';
 import { Course, Section } from '../../domain/types';
 
 const buildAll = () => {
@@ -20,7 +20,10 @@ const buildAll = () => {
     store.sections,
     store.students,
     store.seatEvents,
-    new AcceptingGateway()
+    new AcceptingGateway(),
+    undefined,
+    undefined,
+    store.registrations
   );
 
   return { store, catalog, advising, registration };
@@ -142,12 +145,29 @@ describe('RegistrationService', () => {
         termCode: SEED_TERM,
         sectionIds: ['CSE327-01', 'CSE327-03']
       })
-    ).rejects.toThrow(ValidationError);
+    ).rejects.toThrow(ConflictError);
 
     // The valid section must not have been committed.
     const sec01 = await store.sections.findSection('CSE327-01');
     expect(sec01?.enrolled).toBe(28);
     expect(await store.seatEvents.listForSection('CSE327-01')).toHaveLength(0);
+  });
+
+  it('rejects switching to another section of an already enrolled course', async () => {
+    const { registration } = buildAll();
+    await registration.register({
+      studentId: '2412159042',
+      termCode: SEED_TERM,
+      sectionIds: ['CSE327-01']
+    });
+
+    await expect(
+      registration.register({
+        studentId: '2412159042',
+        termCode: SEED_TERM,
+        sectionIds: ['CSE327-02']
+      })
+    ).rejects.toThrow(ConflictError);
   });
 
   it('rejects a plan with a timetable clash', async () => {

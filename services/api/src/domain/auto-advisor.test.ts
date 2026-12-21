@@ -37,8 +37,19 @@ const record: AcademicRecord = {
 /** Senior standing record used by capstone/research credit tests. */
 const seniorRecord: AcademicRecord = {
   ...record,
+  completedCourses: [
+    { code: 'CSE 327', grade: 'A' },
+    { code: 'CSE 373', grade: 'A' }
+  ],
   creditsCompleted: 100,
   cgpa: 3.5
+};
+const qualifiedCseRecord: AcademicRecord = {
+  ...record,
+  completedCourses: [
+    { code: 'CSE 225', grade: 'A' },
+    { code: 'CSE 231', grade: 'A' }
+  ]
 };
 
 describe('milestone-first program priority', () => {
@@ -70,7 +81,7 @@ describe('milestone-first program priority', () => {
   it('places the detected program core course before a higher-unlock GED', () => {
     const plans = generateSchedules(
       eligible,
-      record,
+      qualifiedCseRecord,
       [coreCourse, gedCourse, ...downstream],
       prefs,
       cseProgram
@@ -96,7 +107,7 @@ describe('milestone-first program priority', () => {
         { section: otherGedSection, course: otherGedCourse },
         { section: gedSection, course: gedCourse }
       ],
-      record,
+      qualifiedCseRecord,
       [otherGedCourse, gedCourse, ...downstream],
       prefs
     );
@@ -126,7 +137,7 @@ describe('milestone-first program priority', () => {
     ];
     const plans = generateSchedules(
       [...eligible, ...outOfProgram],
-      record,
+      qualifiedCseRecord,
       [coreCourse, gedCourse, ...outOfProgram.map((entry) => entry.course)],
       prefs,
       cseProgram
@@ -194,6 +205,8 @@ describe('NSU credit resolution in plans', () => {
     const retakeRecord: AcademicRecord = {
       ...seniorRecord,
       completedCourses: [
+        ...seniorRecord.completedCourses,
+        { code: 'CSE 115', grade: 'A' },
         { code: 'CSE 215', grade: 'A' },
         { code: 'CSE 215L', grade: 'B' }
       ]
@@ -201,12 +214,12 @@ describe('NSU credit resolution in plans', () => {
     const plans = generateSchedules(eligible, retakeRecord, allCourses, prefs, cseProgram);
 
     for (const plan of plans) {
-      expect(plan.totalCredits, plan.algorithm).toBe(5);
+      expect(plan.totalCredits, plan.algorithm).toBe(3.5);
       const byCode = new Map(plan.courses.map((c) => [c.code, c.credits]));
       expect(byCode.get('CSE 215L'), plan.algorithm).toBe(1);
       expect(byCode.get('CSE 498R'), plan.algorithm).toBe(1);
       expect(byCode.get('CSE 499A'), plan.algorithm).toBe(1.5);
-      expect(byCode.get('CSE 499B'), plan.algorithm).toBe(1.5);
+      expect(byCode.has('CSE 499B'), plan.algorithm).toBe(false);
     }
   });
 
@@ -216,6 +229,7 @@ describe('NSU credit resolution in plans', () => {
       {
         ...record,
         completedCourses: [
+          { code: 'CSE 115', grade: 'A' },
           { code: 'CSE 215', grade: 'A' },
           { code: 'CSE 215L', grade: 'B' }
         ]
@@ -248,7 +262,7 @@ describe('RA preferred days', () => {
           course: singleCourse
         }
       ],
-      record,
+      qualifiedCseRecord,
       [singleCourse],
       prefs,
       cseProgram
@@ -408,7 +422,14 @@ describe('completed course and standing gates', () => {
     const labSection = section({ id: 'CSE311L-09', courseCode: 'CSE 311L' });
     const plans = generateSchedules(
       [{ section: labSection, course: lab }],
-      { ...record, completedCourses: [{ code: 'CSE 311L', grade: 'B' }] },
+      {
+        ...record,
+        completedCourses: [
+          { code: 'CSE 225', grade: 'A' },
+          { code: 'CSE 231', grade: 'A' },
+          { code: 'CSE 311L', grade: 'B' }
+        ]
+      },
       [lab],
       { ...DEFAULT_PREFERENCES, targetCredits: 9 },
       cseProgram
@@ -419,19 +440,26 @@ describe('completed course and standing gates', () => {
     }
   });
 
-  it('does not recommend an unattempted lab alone when its theory is already locked', () => {
+  it('allows a standalone lab when its theory counterpart is already passed', () => {
     const lab = course({ code: 'CSE 311L', credits: 1, prerequisiteCodes: [] });
     const labSection = section({ id: 'CSE311L-09', courseCode: 'CSE 311L' });
     const plans = generateSchedules(
       [{ section: labSection, course: lab }],
-      { ...record, completedCourses: [{ code: 'CSE 311', grade: 'A' }] },
+      {
+        ...record,
+        completedCourses: [
+          { code: 'CSE 225', grade: 'A' },
+          { code: 'CSE 231', grade: 'A' },
+          { code: 'CSE 311', grade: 'A' }
+        ]
+      },
       [lab],
       { ...DEFAULT_PREFERENCES, targetCredits: 9 },
       cseProgram
     );
 
     for (const plan of plans) {
-      expect(plan.sections, plan.algorithm).toHaveLength(0);
+      expect(plan.sections.map((entry) => entry.courseCode), plan.algorithm).toEqual(['CSE 311L']);
     }
   });
 

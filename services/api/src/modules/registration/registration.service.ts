@@ -8,7 +8,8 @@ import {
   SeatEventRepository,
   NotFoundError,
   ValidationError,
-  CapacityError
+  CapacityError,
+  ConflictError
 } from '../../ports';
 import { toSectionView, SectionView } from '../catalog/catalog.service';
 import { RegistrationRepository } from '../../ports';
@@ -97,11 +98,35 @@ export class RegistrationService {
     if (request.sectionIds.length === 0) {
       throw new ValidationError('At least one section is required.');
     }
+    if (new Set(request.sectionIds).size !== request.sectionIds.length) {
+      throw new ConflictError('The registration payload contains duplicate sections.');
+    }
 
     const record = await this.students.findAcademicRecord(request.studentId);
     if (!record) throw new NotFoundError(`Student ${request.studentId} not found.`);
 
     const resolved = await this.requireSections(request.sectionIds, request.termCode);
+    const courseCodes = resolved.map(({ course }) => course.code.trim().toUpperCase());
+    const duplicateCourse = courseCodes.find((code, index) => courseCodes.indexOf(code) !== index);
+    if (duplicateCourse) {
+      throw new ConflictError(`The registration payload contains more than one section of ${duplicateCourse}.`);
+    }
+
+    const currentEnrollments = await this.listEnrolled(request.studentId, request.termCode);
+    const currentByCourse = new Map(
+      currentEnrollments.enrollments.map((entry) => [
+        entry.section.courseCode.trim().toUpperCase(),
+        entry.section.sectionNo
+      ])
+    );
+    for (const { course } of resolved) {
+      const currentSection = currentByCourse.get(course.code.trim().toUpperCase());
+      if (currentSection) {
+        throw new ConflictError(
+          `Already enrolled in ${course.code} (Sec ${currentSection}). Drop your current section before switching.`
+        );
+      }
+    }
 
     // ---- Phase 1: validate everything, mutate nothing ----
     const placed: PlacedCourse[] = resolved.map(({ section, course }) => ({
@@ -112,7 +137,14 @@ export class RegistrationService {
     for (let i = 0; i < resolved.length; i += 1) {
       const { section, course } = resolved[i];
       const prior = placed.slice(0, i);
-      const findings = evaluateSelection(record, prior, { section, credits: course.credits }, course);
+      const findings = evaluateSelection(
+        record,
+        prior,
+        { section, credits: course.credits },
+        course,
+        undefined,
+        placed
+      );
 
       if (!isAddable(findings)) {
         const reasons = findings.filter((f) => f.severity === 'blocking').map((f) => f.message);
@@ -121,6 +153,17 @@ export class RegistrationService {
     }
 
     const totalCredits = placed.reduce((sum, p) => sum + p.credits, 0);
+    const currentCredits = currentEnrollments.totalCredits;
+    const creditLimit = record.cgpa < 2
+      ? 12
+      : record.cgpa >= 3.5 || record.creditsCompleted >= 100
+        ? 18
+        : 15;
+    if (currentCredits + totalCredits > creditLimit) {
+      throw new ValidationError(
+        `Projected ${currentCredits + totalCredits} credits exceeds the ${creditLimit}-credit limit.`
+      );
+    }
     const transactionId = this.buildTransactionId();
 
     // ---- Phase 2: commit seats, rolling back on failure ----
@@ -219,6 +262,7 @@ export class RegistrationService {
           course
         });
       }
+
     }
 
     const sections = enrollments.map((entry) => entry.section);
@@ -229,6 +273,21 @@ export class RegistrationService {
       sections,
       enrollments
     };
+  }
+
+  async assertCourseNotEnrolled(studentId: string, sectionId: string): Promise<void> {
+    const section = await this.sections.findSection(sectionId);
+    if (!section) throw new NotFoundError(`Section ${sectionId} not found.`);
+    const enrolled = await this.listEnrolled(studentId, section.termCode);
+    const current = enrolled.enrollments.find(
+      (entry) =>
+        entry.section.courseCode.trim().toUpperCase() === section.courseCode.trim().toUpperCase()
+    );
+    if (current) {
+      throw new ConflictError(
+        `Already enrolled in ${current.section.courseCode} (Sec ${current.section.sectionNo}). Drop your current section before switching.`
+      );
+    }
   }
 
   /**

@@ -1,15 +1,18 @@
-import { AcademicRecord, Course, Section, availableSeats, isFull } from './types';
+import { Course, Section, availableSeats, isFull } from './types';
 import { findClashes, ScheduledSection, TimePolicy } from './schedule';
+import type { StoredAcademicRecord } from '../ports';
 
-/** Grades that count as a completed prerequisite at NSU. */
-const PASSING_GRADES = new Set(['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D+', 'D']);
+/** Grades and waivers that satisfy prerequisites or count as completed. */
+const PASSING_GRADES = new Set(['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'WAIVER']);
 
 export function isPassingGrade(grade: string): boolean {
   return PASSING_GRADES.has(grade.trim().toUpperCase());
 }
 
 export function isRetakeEligibleGrade(grade: string): boolean {
-  const points = NSU_GRADE_POINTS[grade.trim().toUpperCase()];
+  const normalized = grade.trim().toUpperCase();
+  if (normalized === 'I' || normalized === 'W') return true;
+  const points = NSU_GRADE_POINTS[normalized];
   return points !== undefined && points < 3.3;
 }
 
@@ -22,7 +25,10 @@ export type RuleCode =
   | 'FEW_SEATS_LEFT'
   | 'TIMETABLE_CLASH'
   | 'CREDIT_OVERLOAD'
-  | 'ALREADY_COMPLETED';
+  | 'ALREADY_COMPLETED'
+  | 'COREQUISITE_MISSING'
+  | 'COREQUISITE_SECTION_MISMATCH'
+  | 'DUPLICATE_COURSE';
 
 export interface RuleResult {
   code: RuleCode;
@@ -48,7 +54,7 @@ export const DEFAULT_ADVISING_POLICY: AdvisingPolicy = {
   maxCreditsPerTerm: 15
 };
 
-export function completedCourseCodes(record: AcademicRecord): Set<string> {
+export function completedCourseCodes(record: StoredAcademicRecord): Set<string> {
   return new Set(
     record.completedCourses
       .filter((c) => isPassingGrade(c.grade))
@@ -60,7 +66,7 @@ export function totalCredits(placed: readonly PlacedCourse[]): number {
   return placed.reduce((sum, p) => sum + p.credits, 0);
 }
 
-/** NSU 4.0 grade points. Ungraded marks (P, W, I) never enter the CGPA. */
+/** NSU 4.0 grade points. I, W and Waiver are excluded from the CGPA. */
 export const NSU_GRADE_POINTS: Readonly<Record<string, number>> = {
   A: 4.0,
   'A-': 3.7,
@@ -76,7 +82,7 @@ export const NSU_GRADE_POINTS: Readonly<Record<string, number>> = {
 };
 
 export interface TranscriptSummary {
-  /** Credits from every non-F course (P counts as earned but is not graded). */
+  /** Credits from passed or waived courses; I, W and F do not count. */
   creditsCompleted: number;
   /** `sum(gradePoint * credits) / sum(gradedCredits)`, 2 decimals. */
   cgpa: number;
@@ -89,7 +95,7 @@ export interface TranscriptSummary {
  * stored `academic_records` figures always match the grades students enter.
  */
 export function summarizeTranscript(
-  courses: ReadonlyArray<{ code: string; grade: string; credits: number }>
+  courses: ReadonlyArray<{ code: string; grade: string; credits: number; isWaiver?: boolean }>
 ): TranscriptSummary {
   let earnedCredits = 0;
   let gradedCredits = 0;
@@ -99,7 +105,7 @@ export function summarizeTranscript(
     const grade = course.grade.trim().toUpperCase();
     const credits = Number(course.credits);
 
-    if (grade !== 'F') earnedCredits += credits;
+    if (isPassingGrade(grade) || course.isWaiver || grade === 'WAIVER') earnedCredits += credits;
 
     const gradePoint = NSU_GRADE_POINTS[grade];
     if (gradePoint !== undefined) {
@@ -114,6 +120,34 @@ export function summarizeTranscript(
   };
 }
 
+export const NSU_THEORY_LAB_PAIRS = [
+  ['CSE 115', 'CSE 115L'],
+  ['CSE 215', 'CSE 215L'],
+  ['CSE 225', 'CSE 225L'],
+  ['CSE 231', 'CSE 231L'],
+  ['CSE 311', 'CSE 311L'],
+  ['CSE 331', 'CSE 331L'],
+  ['PHY 107', 'PHY 107L'],
+  ['PHY 108', 'PHY 108L'],
+  ['CHE 101', 'CHE 101L'],
+  ['BIO 103', 'BIO 103L'],
+  ['EEE 141', 'EEE 141L'],
+  ['EEE 211', 'EEE 211L'],
+  ['EEE 241', 'EEE 241L'],
+  ['EEE 311', 'EEE 311L'],
+  ['EEE 342', 'EEE 342L'],
+  ['EEE 362', 'EEE 362L']
+] as const;
+
+function pairForCourse(courseCode: string): readonly [string, string] | undefined {
+  const normalized = courseCode.trim().toUpperCase();
+  return NSU_THEORY_LAB_PAIRS.find(([theory, lab]) => theory === normalized || lab === normalized);
+}
+
+function sectionNumberOf(section: Section): string {
+  return section.sectionNo.trim();
+}
+
 /**
  * Evaluates every advising rule for adding `candidate` to `existing`.
  *
@@ -124,11 +158,12 @@ export function summarizeTranscript(
  * Pure: no I/O, no clock, no randomness. Same inputs always give same output.
  */
 export function evaluateSelection(
-  record: AcademicRecord,
+  record: StoredAcademicRecord,
   existing: readonly PlacedCourse[],
   candidate: PlacedCourse,
   course: Course,
-  policy: AdvisingPolicy = DEFAULT_ADVISING_POLICY
+  policy: AdvisingPolicy = DEFAULT_ADVISING_POLICY,
+  coRequisitePlan: readonly PlacedCourse[] = existing
 ): RuleResult[] {
   const findings: RuleResult[] = [];
   const { section } = candidate;
@@ -137,7 +172,8 @@ export function evaluateSelection(
   const completedAttempt = record.completedCourses.find(
     (completed) => completed.code.trim().toUpperCase() === course.code.trim().toUpperCase()
   );
-  if (completedAttempt && !isRetakeEligibleGrade(completedAttempt.grade)) {
+  const hasWaiver = completedAttempt?.isWaiver || completedAttempt?.grade.trim().toUpperCase() === 'WAIVER';
+  if (completedAttempt && !hasWaiver && !isRetakeEligibleGrade(completedAttempt.grade)) {
     findings.push({
       code: 'ALREADY_COMPLETED',
       severity: 'blocking',
@@ -146,7 +182,60 @@ export function evaluateSelection(
     });
   }
 
-  const missing = course.prerequisiteCodes.filter((p) => !passed.has(p.trim().toUpperCase()));
+  const duplicate = existing.find(
+    (placed) => placed.section.courseCode.trim().toUpperCase() === course.code.trim().toUpperCase()
+  );
+  if (duplicate) {
+    findings.push({
+      code: 'DUPLICATE_COURSE',
+      severity: 'blocking',
+      courseCode: course.code,
+      message: `Already enrolled in ${course.code} (Sec ${duplicate.section.sectionNo}). Drop your current section before switching.`
+    });
+  }
+
+  const pair = pairForCourse(course.code);
+  if (pair) {
+    const [theory, lab] = pair;
+    const counterpart = course.code.trim().toUpperCase() === theory ? lab : theory;
+    const counterpartPassed = completedCourseCodes(record).has(counterpart);
+    const retakeAttempt = record.completedCourses.some(
+      (completed) =>
+        (completed.code.trim().toUpperCase() === course.code.trim().toUpperCase() ||
+          completed.code.trim().toUpperCase() === counterpart) &&
+        isRetakeEligibleGrade(completed.grade)
+    );
+    if (!counterpartPassed && !retakeAttempt) {
+      const selectedCounterpart = coRequisitePlan.find(
+        (placed) => placed.section.courseCode.trim().toUpperCase() === counterpart
+      );
+      if (!selectedCounterpart) {
+        findings.push({
+          code: 'COREQUISITE_MISSING',
+          severity: 'blocking',
+          courseCode: course.code,
+          message: `First-time enrollment in ${theory} requires pairing with ${lab} in the same section (${section.sectionNo}).`
+        });
+      } else if (sectionNumberOf(selectedCounterpart.section) !== sectionNumberOf(section)) {
+        findings.push({
+          code: 'COREQUISITE_SECTION_MISMATCH',
+          severity: 'blocking',
+          courseCode: course.code,
+          message: `First-time enrollment in ${theory} requires pairing with ${lab} in the same section (${section.sectionNo}).`
+        });
+      }
+    }
+  }
+
+  const isCseTrailElective = /^CSE 4\d{2}/.test(course.code.trim().toUpperCase()) &&
+    !/^CSE 49[89]/.test(course.code.trim().toUpperCase());
+  const trailPrerequisites = ['CSE 373', 'CSE 311', 'CSE 327'];
+  const missing = course.prerequisiteCodes.filter((p) => {
+    const normalized = p.trim().toUpperCase();
+    return !(isCseTrailElective && trailPrerequisites.includes(normalized)) && !passed.has(normalized);
+  });
+  const hasTrailPrerequisite = trailPrerequisites.some((prerequisite) => passed.has(prerequisite));
+  if (isCseTrailElective && !hasTrailPrerequisite) missing.push('CSE 373, CSE 311, or CSE 327');
   if (missing.length > 0) {
     findings.push({
       code: 'PREREQUISITE_MISSING',
@@ -156,12 +245,15 @@ export function evaluateSelection(
     });
   }
 
-  if (course.minCreditsRequired !== undefined && record.creditsCompleted < course.minCreditsRequired) {
+  const minCreditsRequired = isCseTrailElective
+    ? Math.max(course.minCreditsRequired ?? 0, 60)
+    : course.minCreditsRequired;
+  if (minCreditsRequired !== undefined && record.creditsCompleted < minCreditsRequired) {
     findings.push({
       code: 'CREDIT_FLOOR',
       severity: 'blocking',
       courseCode: course.code,
-      message: `${course.code} requires ${course.minCreditsRequired}+ credits; you have ${record.creditsCompleted}.`
+      message: `${course.code} requires ${minCreditsRequired}+ credits; you have ${record.creditsCompleted}.`
     });
   }
 
@@ -197,12 +289,17 @@ export function evaluateSelection(
   }
 
   const projectedCredits = totalCredits(existing) + candidate.credits;
-  if (projectedCredits > policy.maxCreditsPerTerm) {
+  const creditLimit = record.cgpa < 2
+    ? 12
+    : record.cgpa >= 3.5 || record.creditsCompleted >= 100
+      ? 18
+      : policy.maxCreditsPerTerm;
+  if (projectedCredits > creditLimit) {
     findings.push({
       code: 'CREDIT_OVERLOAD',
       severity: 'blocking',
       courseCode: course.code,
-      message: `Projected ${projectedCredits} credits exceeds the ${policy.maxCreditsPerTerm}-credit limit.`
+      message: `Projected ${projectedCredits} credits exceeds the ${creditLimit}-credit limit.`
     });
   }
 

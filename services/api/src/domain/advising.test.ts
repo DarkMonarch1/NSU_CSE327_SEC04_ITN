@@ -71,11 +71,11 @@ describe('isPassingGrade', () => {
 });
 
 describe('summarizeTranscript', () => {
-  it('earns credits for every non-F grade and ignores F', () => {
+  it('earns credits for passing and waived grades while excluding F', () => {
     const summary = summarizeTranscript([
       { code: 'CSE 115', grade: 'A', credits: 3 },
       { code: 'CSE 231', grade: 'F', credits: 3 },
-      { code: 'PHY 107', grade: 'P', credits: 1 }
+      { code: 'PHY 107', grade: 'Waiver', credits: 1 }
     ]);
 
     expect(summary.creditsCompleted).toBe(4);
@@ -86,16 +86,28 @@ describe('summarizeTranscript', () => {
       { code: 'CSE 115', grade: 'A', credits: 3 }, // 4.0 * 3 = 12.0
       { code: 'CSE 173', grade: 'A-', credits: 3 }, // 3.7 * 3 = 11.1
       { code: 'CSE 231', grade: 'B+', credits: 3 }, // 3.3 * 3 = 9.9
-      { code: 'PHY 107', grade: 'P', credits: 1 } // ungraded, excluded
+      { code: 'PHY 107', grade: 'W', credits: 1 } // withdrawn, excluded
     ]);
 
-    expect(summary.creditsCompleted).toBe(10);
+    expect(summary.creditsCompleted).toBe(9);
     expect(summary.cgpa).toBe(3.67);
+  });
+
+  it('excludes I and W from earned credits and CGPA while counting waived credits', () => {
+    const summary = summarizeTranscript([
+      { code: 'CSE 115', grade: 'A', credits: 3 },
+      { code: 'CSE 173', grade: 'I', credits: 3 },
+      { code: 'CSE 215', grade: 'W', credits: 3 },
+      { code: 'ENG 102', grade: 'Waiver', credits: 3, isWaiver: true }
+    ]);
+
+    expect(summary.creditsCompleted).toBe(6);
+    expect(summary.cgpa).toBe(4);
   });
 
   it('returns a zero CGPA when no grade carries points', () => {
     expect(summarizeTranscript([]).cgpa).toBe(0);
-    expect(summarizeTranscript([{ code: 'PHY 107', grade: 'P', credits: 1 }]).cgpa).toBe(0);
+    expect(summarizeTranscript([{ code: 'PHY 107', grade: 'I', credits: 1 }]).cgpa).toBe(0);
   });
 });
 
@@ -125,6 +137,59 @@ describe('totalCredits', () => {
 });
 
 describe('evaluateSelection', () => {
+  it('blocks courses when any required prerequisite is missing', () => {
+    const findings = evaluateSelection(
+      record(),
+      [],
+      { section: section(), credits: 3 },
+      course({ prerequisiteCodes: ['CSE 225', 'CSE 231'] })
+    );
+
+    expect(findings.map((finding) => finding.code)).toContain('PREREQUISITE_MISSING');
+  });
+
+  it('requires a first-time theory and lab to use the exact same section number', () => {
+    const theory = { section: section({ courseCode: 'CSE 311', sectionNo: '04' }), credits: 3 };
+    const lab = { section: section({ courseCode: 'CSE 311L', sectionNo: '05' }), credits: 1 };
+    const findings = evaluateSelection(
+      record({ completedCourses: [] }),
+      [],
+      theory,
+      course({ code: 'CSE 311', prerequisiteCodes: [] }),
+      DEFAULT_ADVISING_POLICY,
+      [theory, lab]
+    );
+
+    expect(findings.map((finding) => finding.code)).toContain('COREQUISITE_SECTION_MISMATCH');
+  });
+
+  it('accepts a first-time theory and lab pair in the same section', () => {
+    const theory = { section: section({ courseCode: 'CSE 311', sectionNo: '04' }), credits: 3 };
+    const lab = { section: section({ courseCode: 'CSE 311L', sectionNo: '04' }), credits: 1 };
+    const findings = evaluateSelection(
+      record({ completedCourses: [] }),
+      [],
+      theory,
+      course({ code: 'CSE 311', prerequisiteCodes: [] }),
+      DEFAULT_ADVISING_POLICY,
+      [theory, lab]
+    );
+
+    expect(findings.map((finding) => finding.code)).not.toContain('COREQUISITE_MISSING');
+    expect(findings.map((finding) => finding.code)).not.toContain('COREQUISITE_SECTION_MISMATCH');
+  });
+
+  it('allows a standalone lab retake after a below-B+ prior attempt', () => {
+    const findings = evaluateSelection(
+      record({ completedCourses: [{ code: 'CSE 311L', grade: 'B' }] }),
+      [],
+      { section: section({ courseCode: 'CSE 311L', sectionNo: '04' }), credits: 1 },
+      course({ code: 'CSE 311L', prerequisiteCodes: [] })
+    );
+
+    expect(findings.map((finding) => finding.code)).not.toContain('COREQUISITE_MISSING');
+  });
+
   it('returns no findings for a clean, eligible selection', () => {
     const findings = evaluateSelection(record(), [], placed(), course());
     expect(blockingFindings(findings)).toHaveLength(0);
@@ -228,14 +293,14 @@ describe('evaluateSelection', () => {
     const findings = evaluateSelection(
       record(),
       [placed({ credits: 12 }), placed({ credits: 3 })],
-      placed({ credits: 3 }),
+      placed({ credits: 6 }),
       course()
     );
 
     expect(isAddable(findings)).toBe(false);
     const overload = findings.find((f) => f.code === 'CREDIT_OVERLOAD');
     expect(overload?.message).toContain('18');
-    expect(overload?.message).toContain(String(DEFAULT_ADVISING_POLICY.maxCreditsPerTerm));
+    expect(overload?.message).toContain('18');
   });
 
   it('allows retakes below B+ but locks A, A-, and B+', () => {

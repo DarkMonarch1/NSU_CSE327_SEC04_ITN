@@ -7,6 +7,7 @@ import {
   StudentAdvisingWindowRepository,
   SectionRepository,
   StudentProfile,
+  StoredAcademicRecord,
   StudentRepository,
   SeatEventRepository,
   SeatEvent,
@@ -145,7 +146,7 @@ export class InMemorySectionRepository implements SectionRepository {
 }
 
 export class InMemoryStudentRepository implements StudentRepository {
-  private readonly records = new Map<string, AcademicRecord>();
+  private readonly records = new Map<string, StoredAcademicRecord>();
   private readonly profiles = new Map<string, StudentProfile>();
 
   constructor(seed: readonly AcademicRecord[] = []) {
@@ -154,15 +155,20 @@ export class InMemoryStudentRepository implements StudentRepository {
     }
   }
 
-  async findAcademicRecord(studentId: string): Promise<AcademicRecord | null> {
+  async findAcademicRecord(studentId: string): Promise<StoredAcademicRecord | null> {
     const found = this.records.get(studentId);
-    return found ? { ...found, completedCourses: [...found.completedCourses] } : null;
+    return found
+      ? {
+          ...found,
+          completedCourses: found.completedCourses.map((course) => ({ ...course }))
+        }
+      : null;
   }
 
-  async upsertAcademicRecord(record: AcademicRecord): Promise<void> {
+  async upsertAcademicRecord(record: StoredAcademicRecord): Promise<void> {
     this.records.set(record.studentId, {
       ...record,
-      completedCourses: [...record.completedCourses]
+      completedCourses: record.completedCourses.map((course) => ({ ...course }))
     });
   }
 

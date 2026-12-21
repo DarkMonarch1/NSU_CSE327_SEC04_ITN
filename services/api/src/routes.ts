@@ -1,9 +1,21 @@
 import express, { Router, Request, Response, NextFunction } from 'express';
 import { AppServices, CURRENT_TERM_CODE } from './container';
-import { NotFoundError, ValidationError, CapacityError, AuthSession } from './ports';
+import {
+  NotFoundError,
+  ValidationError,
+  CapacityError,
+  ConflictError,
+  AuthSession,
+  StoredAcademicRecord
+} from './ports';
 import { PaginationParams } from './utils/pagination';
 import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
-import { isPassingGrade, isRetakeEligibleGrade, summarizeTranscript } from './domain/advising';
+import {
+  isPassingGrade,
+  isRetakeEligibleGrade,
+  NSU_GRADE_POINTS,
+  summarizeTranscript
+} from './domain/advising';
 import { isItnEmail } from './domain/seat-request';
 import { toPublicSeatRequest } from './modules/registration/seat-request.service';
 import {
@@ -81,6 +93,10 @@ async function studentSessionInfoFor(services: AppServices, session: AuthSession
  */
 
 function toHttpError(error: unknown, res: Response, next: NextFunction): void {
+  if (error instanceof ConflictError) {
+    res.status(409).json({ error: 'conflict', message: error.message });
+    return;
+  }
   if (error instanceof NotFoundError) {
     res.status(404).json({ error: 'not_found', message: error.message });
     return;
@@ -380,9 +396,11 @@ export function buildRouter(services: AppServices): Router {
         creditMap.set(course.code.trim().toUpperCase(), course.credits);
       }
       const enrichedCompleted = record.completedCourses.map((c) => ({
-        code: c.code,
-        grade: c.grade,
-        credits: creditMap.get(c.code.trim().toUpperCase()) ?? 3
+        ...c,
+        credits: c.credits ?? creditMap.get(c.code.trim().toUpperCase()) ?? 3,
+        ...(c.title ? { title: c.title } : {}),
+        ...(c.isWaiver ? { isWaiver: true } : {}),
+        ...(c.isCustom ? { isCustom: true } : {})
       }));
       res.json({
         record: {
@@ -413,23 +431,43 @@ export function buildRouter(services: AppServices): Router {
       for (const course of allCourses) {
         creditMap.set(course.code.trim().toUpperCase(), course.credits);
       }
-      const normalized = completedCourses.map((c: any) => {
-        if (!c || typeof c !== 'object' || typeof c.code !== 'string' || !c.code.trim()) {
+      const normalized = completedCourses.map((c: unknown) => {
+        if (!c || typeof c !== 'object' || !('code' in c) || typeof c.code !== 'string' || !c.code.trim()) {
           throw new ValidationError('Each completed course must include a course code.');
         }
-        const code = String(c.code).trim().toUpperCase();
-        const rawCredits = Number(c.credits ?? creditMap.get(code) ?? 3);
-        const credits = Number.isFinite(rawCredits) && rawCredits > 0 ? rawCredits : creditMap.get(code) ?? 3;
+        const entry = c as Record<string, unknown>;
+        const code = String(entry.code).trim().toUpperCase();
+        const grade = typeof entry.grade === 'string' ? entry.grade.trim().toUpperCase() : '';
+        if (!Object.hasOwn(NSU_GRADE_POINTS, grade) && !['I', 'W', 'WAIVER'].includes(grade)) {
+          throw new ValidationError(`Unsupported NSU grade '${grade}' for ${code}.`);
+        }
+        const rawCredits = entry.credits === undefined
+          ? creditMap.get(code) ?? 3
+          : Number(entry.credits);
+        if (!Number.isFinite(rawCredits) || rawCredits <= 0 || rawCredits > 30) {
+          throw new ValidationError(`Credits for ${code} must be a positive number no greater than 30.`);
+        }
+        const title = typeof entry.title === 'string' ? entry.title.trim() : '';
+        const isWaiver = grade === 'WAIVER' || entry.isWaiver === true;
+        if (typeof entry.isWaiver === 'boolean' && entry.isWaiver && grade !== 'WAIVER') {
+          throw new ValidationError(`Waived course ${code} must use the Waiver grade.`);
+        }
+        if (typeof entry.isCustom === 'boolean' && entry.isCustom && (!title || entry.credits === undefined)) {
+          throw new ValidationError(`Custom course ${code} requires a title and credits.`);
+        }
         return {
           code,
-          grade: String(c.grade ?? 'A').trim().toUpperCase() || 'A',
-          credits
+          grade: isWaiver ? 'Waiver' : grade,
+          credits: rawCredits,
+          ...(title ? { title } : {}),
+          ...(isWaiver ? { isWaiver: true } : {}),
+          ...(entry.isCustom === true ? { isCustom: true } : {})
         };
       });
       const { creditsCompleted, cgpa } = summarizeTranscript(normalized);
-      const record: AcademicRecord = {
+      const record: StoredAcademicRecord = {
         studentId: session.studentId,
-        completedCourses: normalized.map(({ code, grade }) => ({ code, grade })),
+        completedCourses: normalized,
         creditsCompleted,
         cgpa
       };
@@ -796,6 +834,7 @@ export function buildRouter(services: AppServices): Router {
       const session = (req as any).session;
       const sectionId = typeof req.body?.sectionId === 'string' ? req.body.sectionId : '';
       const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+      await services.registration.assertCourseNotEnrolled(session.studentId, sectionId);
       const profile = await services.store.students.findStudentProfile(session.studentId);
       const studentName =
         profile?.name?.trim() ||

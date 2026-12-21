@@ -21,6 +21,7 @@ import {
   SeatRequestStatus,
   SectionRepository,
   StudentProfile,
+  StoredAcademicRecord,
   StudentRepository
 } from '../ports';
 
@@ -369,7 +370,7 @@ export class PostgresSectionRepository implements SectionRepository {
 export class PostgresStudentRepository implements StudentRepository {
   constructor(private readonly db: Queryable) {}
 
-  async findAcademicRecord(studentId: string): Promise<AcademicRecord | null> {
+  async findAcademicRecord(studentId: string): Promise<StoredAcademicRecord | null> {
     const result: QueryResult = await this.db.query(
       'SELECT * FROM academic_records WHERE student_id = $1',
       [studentId]
@@ -379,13 +380,22 @@ export class PostgresStudentRepository implements StudentRepository {
 
     return {
       studentId: String(row.student_id),
-      completedCourses: Array.isArray(row.completed_courses) ? row.completed_courses : [],
+      completedCourses: Array.isArray(row.completed_courses)
+        ? row.completed_courses.map((course: StoredAcademicRecord['completedCourses'][number]) => ({
+            code: String(course.code),
+            grade: String(course.grade),
+            ...(typeof course.title === 'string' ? { title: course.title } : {}),
+            ...(typeof course.credits === 'number' ? { credits: course.credits } : {}),
+            ...(course.isWaiver === true ? { isWaiver: true } : {}),
+            ...(course.isCustom === true ? { isCustom: true } : {})
+          }))
+        : [],
       creditsCompleted: Number(row.credits_completed),
       cgpa: Number(row.cgpa)
     };
   }
 
-  async upsertAcademicRecord(record: AcademicRecord): Promise<void> {
+  async upsertAcademicRecord(record: StoredAcademicRecord): Promise<void> {
     await this.db.query(
       `INSERT INTO academic_records (student_id, completed_courses, credits_completed, cgpa)
        VALUES ($1, $2::jsonb, $3, $4)
