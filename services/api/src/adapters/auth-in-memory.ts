@@ -30,6 +30,10 @@ export class InMemoryAuthSessionRepository implements AuthSessionRepository {
     return found ? { ...found } : null;
   }
 
+  async listAll(): Promise<AuthSession[]> {
+    return [...this.sessions.values()].map((session) => ({ ...session }));
+  }
+
   async findByEmail(email: string): Promise<AuthSession | null> {
     const normalized = email.trim().toLowerCase();
     let latest: AuthSession | null = null;

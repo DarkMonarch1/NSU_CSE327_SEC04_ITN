@@ -5,6 +5,8 @@ import {
   AuthSession,
   AuthSessionRepository,
   CapacityError,
+  AdvisingWindowRepository,
+  AdvisingWindowSettings,
   CourseRepository,
   OtpChallenge,
   RegistrationRecord,
@@ -99,6 +101,7 @@ export interface StoreRepositories {
   seatEvents: SeatEventRepository;
   registrations: RegistrationRepository;
   seatRequests: SeatRequestRepository;
+  advisingWindow: AdvisingWindowRepository;
 }
 
 export interface AuthRepositories {
@@ -118,6 +121,7 @@ export function createPostgresStore(db: Pool | PoolClient): AppStore {
     seatEvents: new PostgresSeatEventRepository(db),
     registrations: new PostgresRegistrationRepository(db),
     seatRequests: new PostgresSeatRequestRepository(db),
+    advisingWindow: new PostgresAdvisingWindowRepository(db),
     auth: {
       challenges: new PostgresAuthChallengeRepository(db),
       sessions: new PostgresAuthSessionRepository(db)
@@ -335,7 +339,8 @@ export class PostgresStudentRepository implements StudentRepository {
 
   async findStudentProfile(studentId: string): Promise<StudentProfile | null> {
     const result: QueryResult = await this.db.query(
-      `SELECT student_id, display_name, program_code, program_name, department, required_credits
+      `SELECT student_id, display_name, program_code, program_name, department, required_credits,
+              target_semesters_remaining
          FROM academic_records WHERE student_id = $1`,
       [studentId]
     );
@@ -355,30 +360,78 @@ export class PostgresStudentRepository implements StudentRepository {
     return {
       studentId: String(row.student_id),
       name: row.display_name ? String(row.display_name) : null,
-      ...(program ? { program } : {})
+      ...(program ? { program } : {}),
+      ...(row.target_semesters_remaining !== null && row.target_semesters_remaining !== undefined
+        ? { targetSemestersRemaining: Number(row.target_semesters_remaining) }
+        : {})
     };
   }
 
   async upsertStudentProfile(profile: StudentProfile): Promise<void> {
     await this.db.query(
       `INSERT INTO academic_records
-         (student_id, display_name, program_code, program_name, department, required_credits)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         (student_id, display_name, program_code, program_name, department, required_credits,
+          target_semesters_remaining)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (student_id) DO UPDATE SET
          display_name = COALESCE(EXCLUDED.display_name, academic_records.display_name),
          program_code = COALESCE(EXCLUDED.program_code, academic_records.program_code),
          program_name = COALESCE(EXCLUDED.program_name, academic_records.program_name),
          department = COALESCE(EXCLUDED.department, academic_records.department),
-         required_credits = COALESCE(EXCLUDED.required_credits, academic_records.required_credits)`,
+         required_credits = COALESCE(EXCLUDED.required_credits, academic_records.required_credits),
+         target_semesters_remaining = COALESCE(
+           EXCLUDED.target_semesters_remaining,
+           academic_records.target_semesters_remaining
+         )`,
       [
         profile.studentId,
         profile.name ?? null,
         profile.program?.programCode ?? null,
         profile.program?.programName ?? null,
         profile.program?.department ?? null,
-        profile.program?.requiredCredits ?? null
+        profile.program?.requiredCredits ?? null,
+        profile.targetSemestersRemaining ?? null
       ]
     );
+  }
+}
+
+export class PostgresAdvisingWindowRepository implements AdvisingWindowRepository {
+  constructor(private readonly db: Queryable) {}
+
+  async get(): Promise<AdvisingWindowSettings> {
+    await this.db.query(
+      `INSERT INTO advising_window_settings (id, duration_minutes)
+       VALUES (1, 30)
+       ON CONFLICT (id) DO NOTHING`
+    );
+    const result: QueryResult = await this.db.query(
+      'SELECT duration_minutes, updated_at FROM advising_window_settings WHERE id = 1'
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error('The advising window settings row is missing after initialization.');
+    return {
+      durationMinutes: Number(row.duration_minutes),
+      updatedAt: new Date(row.updated_at).toISOString()
+    };
+  }
+
+  async setDuration(durationMinutes: number): Promise<AdvisingWindowSettings> {
+    const result: QueryResult = await this.db.query(
+      `INSERT INTO advising_window_settings (id, duration_minutes, updated_at)
+       VALUES (1, $1, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         duration_minutes = EXCLUDED.duration_minutes,
+         updated_at = EXCLUDED.updated_at
+       RETURNING duration_minutes, updated_at`,
+      [durationMinutes]
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error('The advising window settings could not be saved.');
+    return {
+      durationMinutes: Number(row.duration_minutes),
+      updatedAt: new Date(row.updated_at).toISOString()
+    };
   }
 }
 
@@ -639,6 +692,13 @@ export class PostgresAuthSessionRepository implements AuthSessionRepository {
       [token]
     );
     return result.rows[0] ? mapSession(result.rows[0]) : null;
+  }
+
+  async listAll(): Promise<AuthSession[]> {
+    const result: QueryResult = await this.db.query(
+      'SELECT * FROM auth_sessions ORDER BY issued_at DESC'
+    );
+    return result.rows.map((row) => mapSession(row));
   }
 
   async findByEmail(email: string): Promise<AuthSession | null> {

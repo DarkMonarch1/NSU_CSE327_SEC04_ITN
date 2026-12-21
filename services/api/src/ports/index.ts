@@ -39,6 +39,7 @@ export interface StudentProfile {
   name: string | null;
   /** Absent on rows written before program resolution existed. */
   program?: StudentProgram;
+  targetSemestersRemaining?: number;
 }
 
 export interface StudentRepository {
@@ -46,6 +47,16 @@ export interface StudentRepository {
   upsertAcademicRecord(record: AcademicRecord): Promise<void>;
   findStudentProfile(studentId: string): Promise<StudentProfile | null>;
   upsertStudentProfile(profile: StudentProfile): Promise<void>;
+}
+
+export interface AdvisingWindowSettings {
+  durationMinutes: number;
+  updatedAt: string;
+}
+
+export interface AdvisingWindowRepository {
+  get(): Promise<AdvisingWindowSettings>;
+  setDuration(durationMinutes: number): Promise<AdvisingWindowSettings>;
 }
 
 /** Append-only record of seat changes; the audit trail for contention. */
@@ -182,6 +193,7 @@ export interface AuthChallengeRepository {
 export interface AuthSessionRepository {
   save(session: AuthSession): Promise<void>;
   findByToken(token: string): Promise<AuthSession | null>;
+  listAll(): Promise<AuthSession[]>;
   /** Most recent session for an email, used to remember a chosen NSU student ID. */
   findByEmail(email: string): Promise<AuthSession | null>;
 }

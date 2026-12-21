@@ -1,6 +1,8 @@
 import { Course, Section, AcademicRecord } from '../domain/types';
 import {
   CourseRepository,
+  AdvisingWindowRepository,
+  AdvisingWindowSettings,
   SectionRepository,
   StudentProfile,
   StudentRepository,
@@ -171,10 +173,13 @@ export class InMemoryStudentRepository implements StudentRepository {
   async upsertStudentProfile(profile: StudentProfile): Promise<void> {
     const existing = this.profiles.get(profile.studentId);
     const program = profile.program ?? existing?.program;
+    const targetSemestersRemaining =
+      profile.targetSemestersRemaining ?? existing?.targetSemestersRemaining;
     const next: StudentProfile = {
       studentId: profile.studentId,
       name: profile.name ?? existing?.name ?? null,
-      ...(program ? { program: { ...program } } : {})
+      ...(program ? { program: { ...program } } : {}),
+      ...(targetSemestersRemaining !== undefined ? { targetSemestersRemaining } : {})
     };
     this.profiles.set(profile.studentId, next);
   }
@@ -249,6 +254,22 @@ export class InMemorySeatRequestRepository implements SeatRequestRepository {
   }
 }
 
+export class InMemoryAdvisingWindowRepository implements AdvisingWindowRepository {
+  private settings: AdvisingWindowSettings = {
+    durationMinutes: 30,
+    updatedAt: new Date().toISOString()
+  };
+
+  async get(): Promise<AdvisingWindowSettings> {
+    return { ...this.settings };
+  }
+
+  async setDuration(durationMinutes: number): Promise<AdvisingWindowSettings> {
+    this.settings = { durationMinutes, updatedAt: new Date().toISOString() };
+    return { ...this.settings };
+  }
+}
+
 /** Convenience bundle so tests and the dev server can wire everything at once. */
 export interface InMemoryStore {
   courses: InMemoryCourseRepository;
@@ -257,6 +278,7 @@ export interface InMemoryStore {
   seatEvents: InMemorySeatEventRepository;
   registrations: InMemoryRegistrationRepository;
   seatRequests: InMemorySeatRequestRepository;
+  advisingWindow: InMemoryAdvisingWindowRepository;
 }
 
 export function createInMemoryStore(seed?: {
@@ -270,7 +292,8 @@ export function createInMemoryStore(seed?: {
     students: new InMemoryStudentRepository(seed?.records),
     seatEvents: new InMemorySeatEventRepository(),
     registrations: new InMemoryRegistrationRepository(),
-    seatRequests: new InMemorySeatRequestRepository()
+    seatRequests: new InMemorySeatRequestRepository(),
+    advisingWindow: new InMemoryAdvisingWindowRepository()
   };
 }
 

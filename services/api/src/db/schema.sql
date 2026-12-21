@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS academic_records (
   program_code TEXT,
   program_name TEXT,
   department TEXT,
-  required_credits NUMERIC(6, 2)
+  required_credits NUMERIC(6, 2),
+  target_semesters_remaining INTEGER
 );
 
 -- Idempotent upgrade for databases created before profile support.
@@ -53,6 +54,7 @@ ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS program_code TEXT;
 ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS program_name TEXT;
 ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS department TEXT;
 ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS required_credits NUMERIC(6, 2);
+ALTER TABLE academic_records ADD COLUMN IF NOT EXISTS target_semesters_remaining INTEGER;
 
 CREATE TABLE IF NOT EXISTS registrations (
   transaction_id TEXT PRIMARY KEY,
@@ -126,3 +128,13 @@ CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions (expire
 
 -- Idempotent upgrade for databases created before remembered-device sessions.
 ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS remember_device BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS advising_window_settings (
+  id SMALLINT PRIMARY KEY CHECK (id = 1),
+  duration_minutes INTEGER NOT NULL DEFAULT 30 CHECK (duration_minutes BETWEEN 1 AND 1440),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO advising_window_settings (id, duration_minutes)
+VALUES (1, 30)
+ON CONFLICT (id) DO NOTHING;

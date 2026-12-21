@@ -22,6 +22,92 @@ describe('health and root', () => {
   });
 });
 
+describe('admin advising window and database quick edit', () => {
+  it('persists the advising duration and restricts database quick edits to admins', async () => {
+    const app = freshApp();
+    const adminToken = 'admin-registrar-session';
+    const studentToken = 'student-ratul-session';
+
+    const initialWindow = await request(app)
+      .get('/api/admin/advising-window')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(initialWindow.status).toBe(200);
+    expect(initialWindow.body.durationMinutes).toBe(30);
+
+    const updatedWindow = await request(app)
+      .put('/api/admin/advising-window')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ durationMinutes: 45 });
+    expect(updatedWindow.status).toBe(200);
+    expect(updatedWindow.body.durationMinutes).toBe(45);
+
+    const studentWindow = await request(app)
+      .get('/api/advising-window')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(studentWindow.status).toBe(200);
+    expect(studentWindow.body.durationMinutes).toBe(45);
+
+    const invalidWindow = await request(app)
+      .put('/api/admin/advising-window')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ durationMinutes: 0 });
+    expect(invalidWindow.status).toBe(422);
+
+    const deniedTableRead = await request(app)
+      .get('/api/admin/db/courses')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(deniedTableRead.status).toBe(403);
+
+    const courses = await request(app)
+      .get('/api/admin/db/courses')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(courses.status).toBe(200);
+    expect(courses.body.rows.length).toBeGreaterThan(0);
+
+    const updatedCourse = await request(app)
+      .patch('/api/admin/db/courses/CSE%20327')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ title: 'Updated Software Engineering' });
+    expect(updatedCourse.status).toBe(200);
+    expect(updatedCourse.body.row.title).toBe('Updated Software Engineering');
+  });
+});
+
+describe('graduation target profile preference', () => {
+  it('persists and returns the preferred remaining semesters', async () => {
+    const app = freshApp();
+    const token = 'student-ratul-session';
+    const savedProfile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        studentId: '2412159042',
+        name: 'Ratul',
+        targetSemestersRemaining: 4
+      });
+
+    expect(savedProfile.status).toBe(200);
+    expect(savedProfile.body.profile.targetSemestersRemaining).toBe(4);
+    expect(savedProfile.body.session.targetSemestersRemaining).toBe(4);
+
+    const currentSession = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(currentSession.status).toBe(200);
+    expect(currentSession.body.session.targetSemestersRemaining).toBe(4);
+
+    const invalidTarget = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        studentId: '2412159042',
+        name: 'Ratul',
+        targetSemestersRemaining: '4'
+      });
+    expect(invalidTarget.status).toBe(422);
+  });
+});
+
 describe('OTP authentication API', () => {
   it('rejects non-NSU email domains', async () => {
     const res = await request(freshApp()).post('/api/auth/otp/request').send({ email: 'rahim@gmail.com' });

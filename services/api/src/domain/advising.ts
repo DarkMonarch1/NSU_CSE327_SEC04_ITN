@@ -8,6 +8,11 @@ export function isPassingGrade(grade: string): boolean {
   return PASSING_GRADES.has(grade.trim().toUpperCase());
 }
 
+export function isRetakeEligibleGrade(grade: string): boolean {
+  const points = NSU_GRADE_POINTS[grade.trim().toUpperCase()];
+  return points !== undefined && points < 3.3;
+}
+
 export type RuleSeverity = 'blocking' | 'warning';
 
 export type RuleCode =
@@ -129,12 +134,15 @@ export function evaluateSelection(
   const { section } = candidate;
   const passed = completedCourseCodes(record);
 
-  if (passed.has(course.code.trim().toUpperCase())) {
+  const completedAttempt = record.completedCourses.find(
+    (completed) => completed.code.trim().toUpperCase() === course.code.trim().toUpperCase()
+  );
+  if (completedAttempt && !isRetakeEligibleGrade(completedAttempt.grade)) {
     findings.push({
       code: 'ALREADY_COMPLETED',
       severity: 'blocking',
       courseCode: course.code,
-      message: `${course.code} has already been completed with a passing grade.`
+      message: `${course.code} is locked from retaking because its grade is not below B+.`
     });
   }
 

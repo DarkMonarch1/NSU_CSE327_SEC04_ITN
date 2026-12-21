@@ -6,7 +6,7 @@ import {
   isFull
 } from './types';
 import { findClashes, ScheduledSection, TimePolicy } from './schedule';
-import { isPassingGrade } from './advising';
+import { isPassingGrade, isRetakeEligibleGrade } from './advising';
 import { totalCredits } from './advising';
 import {
   applyPrerequisiteChains,
@@ -27,6 +27,8 @@ export interface AutoAdvisorPreferences {
   preferredFacultyInitials: string[];
   /** Target credit cap (e.g. 9, 12, 15 or 18) */
   targetCredits: number;
+  /** Preferred number of semesters remaining before graduation. */
+  targetSemestersRemaining?: number;
   /** Weight for prerequisite/milestone unlock (0–100) */
   weightPrereq: number;
   /** Weight for minimize gaps (0–100) */
@@ -64,6 +66,19 @@ const MAX_TARGET_CREDITS = 18;
  * Freshmen and sophomores never receive 4xx recommendations.
  */
 const SENIOR_STANDING_MIN_CREDITS = 90;
+
+const FIRST_TIME_THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
+  'CSE 115': 'CSE 115L',
+  'CSE 215': 'CSE 215L',
+  'CSE 231': 'CSE 231L',
+  'CSE 311': 'CSE 311L',
+  'CSE 331': 'CSE 331L',
+  'PHY 107': 'PHY 107L',
+  'PHY 108': 'PHY 108L',
+  'CHE 101': 'CHE 101L',
+  'BIO 103': 'BIO 103L',
+  'EEE 141': 'EEE 141L'
+};
 
 function normalizeCode(code: string): string {
   return String(code ?? '').trim().toUpperCase();
@@ -312,11 +327,23 @@ function bundleSections(bundle: CandidateBundle): Section[] {
  */
 function buildBundle(
   theory: { section: Section; course: Course },
-  labCandidates: { section: Section; course: Course }[] | undefined
-): CandidateBundle {
-  if (!labCandidates || labCandidates.length === 0) return { theory };
+  labCandidates: { section: Section; course: Course }[] | undefined,
+  requireMatchingLab = false
+): CandidateBundle | null {
+  if (!labCandidates || labCandidates.length === 0) {
+    return requireMatchingLab ? null : { theory };
+  }
   const matching = labCandidates.find((lab) => lab.section.sectionNo === theory.section.sectionNo);
-  return matching ? { theory, lab: matching } : { theory };
+  if (matching) return { theory, lab: matching };
+  return requireMatchingLab ? null : { theory };
+}
+
+function requiresPairForFirstTheoryAttempt(theoryCode: string, record: AcademicRecord): boolean {
+  const code = normalizeCode(theoryCode);
+  return Boolean(
+    FIRST_TIME_THEORY_LAB_PAIRS[code] &&
+      !record.completedCourses.some((course) => normalizeCode(course.code) === code)
+  );
 }
 
 /**
@@ -327,11 +354,16 @@ function buildBundle(
  */
 function shouldSkipStandaloneLab(
   courseCode: string,
-  eligibleByCode: Map<string, { section: Section; course: Course }[]>
+  record: AcademicRecord
 ): boolean {
-  if (!isLabCode(courseCode)) return false;
-  const theory = theoryCodeForLab(courseCode);
-  return theory !== null && eligibleByCode.has(theory);
+  const code = normalizeCode(courseCode);
+  const theoryCode = theoryCodeForLab(code);
+  if (!theoryCode || FIRST_TIME_THEORY_LAB_PAIRS[theoryCode] !== code) return false;
+  return !record.completedCourses.some(
+    (course) =>
+      normalizeCode(course.code) === code &&
+      isRetakeEligibleGrade(course.grade)
+  );
 }
 
 /**
@@ -392,11 +424,16 @@ function milestoneFirst(
     for (const entry of eligible) {
       const courseUpper = normalizeCode(entry.course.code);
       if (selectedCourseCodes.has(courseUpper)) continue;
-      if (shouldSkipStandaloneLab(courseUpper, eligibleByCode)) continue;
+      if (shouldSkipStandaloneLab(courseUpper, record)) continue;
       if (placedIds.has(entry.section.id)) continue;
 
       const labCode = eligibleByCode.has(`${courseUpper}L`) ? `${courseUpper}L` : null;
-      const bundle = buildBundle(entry, labCode ? eligibleByCode.get(labCode) : undefined);
+      const bundle = buildBundle(
+        entry,
+        labCode ? eligibleByCode.get(labCode) : undefined,
+        requiresPairForFirstTheoryAttempt(courseUpper, record)
+      );
+      if (!bundle) continue;
       if (bundle.lab && placedIds.has(bundle.lab.section.id)) continue;
       if (currentCredits + bundleCredits(bundle) > targetCredits) continue;
 
@@ -508,11 +545,16 @@ function minimizeGaps(
     for (const entry of eligible) {
       const courseUpper = normalizeCode(entry.course.code);
       if (selectedCourseCodes.has(courseUpper)) continue;
-      if (shouldSkipStandaloneLab(courseUpper, eligibleByCode)) continue;
+      if (shouldSkipStandaloneLab(courseUpper, record)) continue;
       if (placedIds.has(entry.section.id)) continue;
 
       const labCode = eligibleByCode.has(`${courseUpper}L`) ? `${courseUpper}L` : null;
-      const bundle = buildBundle(entry, labCode ? eligibleByCode.get(labCode) : undefined);
+      const bundle = buildBundle(
+        entry,
+        labCode ? eligibleByCode.get(labCode) : undefined,
+        requiresPairForFirstTheoryAttempt(courseUpper, record)
+      );
+      if (!bundle) continue;
       if (bundle.lab && placedIds.has(bundle.lab.section.id)) continue;
       if (currentCredits + bundleCredits(bundle) > targetCredits) continue;
 
@@ -586,11 +628,35 @@ export function generateSchedules(
   program?: NsuProgram | null
 ): GeneratedPlan[] {
   const resolvedProgram = program ?? resolveProgram(record.studentId);
+  const pacedPreferences =
+    prefs.targetSemestersRemaining !== undefined &&
+    Number.isInteger(prefs.targetSemestersRemaining) &&
+    prefs.targetSemestersRemaining > 0
+      ? {
+          ...prefs,
+          targetCredits: Math.max(
+            12,
+            Math.min(
+              18,
+              Math.ceil(
+                Math.max(0, resolvedProgram.requiredCredits - record.creditsCompleted) /
+                  prefs.targetSemestersRemaining /
+                  3
+              ) * 3
+            )
+          )
+        }
+      : prefs;
 
-  // Every completed course is excluded, regardless of grade, so a student is
-  // never recommended a course already on their transcript.
-  const completedCodes = new Set(
-    record.completedCourses.map((c) => normalizeCode(c.code))
+  const lockedCourseCodes = new Set(
+    record.completedCourses
+      .filter((course) => !isRetakeEligibleGrade(course.grade))
+      .map((course) => normalizeCode(course.code))
+  );
+  const passedCourseCodes = new Set(
+    record.completedCourses
+      .filter((course) => isPassingGrade(course.grade))
+      .map((course) => normalizeCode(course.code))
   );
 
   const prereqMap = buildPrerequisiteMap(allCourses);
@@ -604,11 +670,17 @@ export function generateSchedules(
 
   const isEligibleCourse = (course: Course): boolean => {
     const code = normalizeCode(course.code);
-    if (completedCodes.has(code)) return false;
+    if (lockedCourseCodes.has(code)) return false;
 
     // Prerequisite DAG must be fully satisfied by completed courses.
     const prereqs = effectivePrerequisites(code, prereqMap);
-    if (!prereqs.every((p) => completedCodes.has(p))) return false;
+    if (!prereqs.every((p) => passedCourseCodes.has(p))) return false;
+    if (
+      course.minCreditsRequired !== undefined &&
+      record.creditsCompleted < course.minCreditsRequired
+    ) {
+      return false;
+    }
 
     // Senior standing gate for 400-level capstone/research courses.
     const level = courseLevel(code);
@@ -636,7 +708,7 @@ export function generateSchedules(
     }));
 
   return [
-    milestoneFirst(scopedEligible, record, scopedCourses, prefs, resolvedProgram.corePrefixes),
-    minimizeGaps(scopedEligible, record, scopedCourses, prefs)
+    milestoneFirst(scopedEligible, record, scopedCourses, pacedPreferences, resolvedProgram.corePrefixes),
+    minimizeGaps(scopedEligible, record, scopedCourses, pacedPreferences)
   ];
 }

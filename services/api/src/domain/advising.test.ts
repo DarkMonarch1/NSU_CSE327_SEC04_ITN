@@ -238,7 +238,7 @@ describe('evaluateSelection', () => {
     expect(overload?.message).toContain(String(DEFAULT_ADVISING_POLICY.maxCreditsPerTerm));
   });
 
-  it('blocks re-taking an already completed course', () => {
+  it('allows retakes below B+ but locks A, A-, and B+', () => {
     const findings = evaluateSelection(
       record({ completedCourses: [{ code: 'CSE 327', grade: 'B' }] }),
       [],
@@ -246,8 +246,18 @@ describe('evaluateSelection', () => {
       course({ prerequisiteCodes: [] })
     );
 
-    expect(isAddable(findings)).toBe(false);
-    expect(findings.map((f) => f.code)).toContain('ALREADY_COMPLETED');
+    expect(isAddable(findings)).toBe(true);
+
+    for (const grade of ['A', 'A-', 'B+']) {
+      const locked = evaluateSelection(
+        record({ completedCourses: [{ code: 'CSE 327', grade }] }),
+        [],
+        placed(),
+        course({ prerequisiteCodes: [] })
+      );
+      expect(isAddable(locked), grade).toBe(false);
+      expect(locked.map((finding) => finding.code), grade).toContain('ALREADY_COMPLETED');
+    }
   });
 
   it('reports every independent violation at once', () => {

@@ -191,7 +191,14 @@ describe('NSU credit resolution in plans', () => {
   const prefs = { ...DEFAULT_PREFERENCES, targetCredits: 15 };
 
   it('shows true labs/research/thesis credits on every course and total', () => {
-    const plans = generateSchedules(eligible, seniorRecord, allCourses, prefs, cseProgram);
+    const retakeRecord: AcademicRecord = {
+      ...seniorRecord,
+      completedCourses: [
+        { code: 'CSE 215', grade: 'A' },
+        { code: 'CSE 215L', grade: 'B' }
+      ]
+    };
+    const plans = generateSchedules(eligible, retakeRecord, allCourses, prefs, cseProgram);
 
     for (const plan of plans) {
       expect(plan.totalCredits, plan.algorithm).toBe(5);
@@ -206,7 +213,13 @@ describe('NSU credit resolution in plans', () => {
   it('enforces the target credit cap with resolved lab credits', () => {
     const plans = generateSchedules(
       [{ section: labSection, course: labCourse }],
-      record,
+      {
+        ...record,
+        completedCourses: [
+          { code: 'CSE 215', grade: 'A' },
+          { code: 'CSE 215L', grade: 'B' }
+        ]
+      },
       [labCourse],
       { ...DEFAULT_PREFERENCES, targetCredits: 1 },
       cseProgram
@@ -337,9 +350,9 @@ describe('completed course and standing gates', () => {
       meetings: [{ days: ['Sun'], startMinutes: 480, endMinutes: 570, room: 'SAC 502' }]
     });
     const labSection = section({
-      id: 'CSE115L-02',
+      id: 'CSE115L-01',
       courseCode: 'CSE 115L',
-      sectionNo: '02',
+      sectionNo: '01',
       meetings: [{ days: ['Tue'], startMinutes: 480, endMinutes: 570, room: 'LIB 602' }]
     });
 
@@ -357,11 +370,92 @@ describe('completed course and standing gates', () => {
       const numbers = plan.sections
         .filter((s) => s.courseCode.startsWith('CSE 115'))
         .map((s) => s.sectionNo);
-      // No lab with section 01 exists, so the theory stands alone — but the
-      // mismatched lab (02) is never bundled with theory section 01.
-      expect(numbers, plan.algorithm).toEqual(['01']);
+      expect(numbers, plan.algorithm).toEqual(['01', '01']);
     }
   });
+
+  it('does not recommend a first-time theory without its exact-section lab', () => {
+    const theory = course({ code: 'CSE 311', prerequisiteCodes: [] });
+    const lab = course({ code: 'CSE 311L', credits: 1, prerequisiteCodes: [] });
+    const theorySection = section({
+      id: 'CSE311-04',
+      courseCode: 'CSE 311',
+      sectionNo: '04'
+    });
+    const labSection = section({
+      id: 'CSE311L-03',
+      courseCode: 'CSE 311L',
+      sectionNo: '03'
+    });
+    const plans = generateSchedules(
+      [
+        { section: theorySection, course: theory },
+        { section: labSection, course: lab }
+      ],
+      record,
+      [theory, lab],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+
+    for (const plan of plans) {
+      expect(plan.sections, plan.algorithm).toHaveLength(0);
+    }
+  });
+
+  it('allows below-B+ theory and lab retakes as standalone courses', () => {
+    const lab = course({ code: 'CSE 311L', credits: 1, prerequisiteCodes: [] });
+    const labSection = section({ id: 'CSE311L-09', courseCode: 'CSE 311L' });
+    const plans = generateSchedules(
+      [{ section: labSection, course: lab }],
+      { ...record, completedCourses: [{ code: 'CSE 311L', grade: 'B' }] },
+      [lab],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+
+    for (const plan of plans) {
+      expect(plan.sections.map((entry) => entry.courseCode), plan.algorithm).toEqual(['CSE 311L']);
+    }
+  });
+
+  it('does not recommend an unattempted lab alone when its theory is already locked', () => {
+    const lab = course({ code: 'CSE 311L', credits: 1, prerequisiteCodes: [] });
+    const labSection = section({ id: 'CSE311L-09', courseCode: 'CSE 311L' });
+    const plans = generateSchedules(
+      [{ section: labSection, course: lab }],
+      { ...record, completedCourses: [{ code: 'CSE 311', grade: 'A' }] },
+      [lab],
+      { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+      cseProgram
+    );
+
+    for (const plan of plans) {
+      expect(plan.sections, plan.algorithm).toHaveLength(0);
+    }
+  });
+
+  it.each(['CSE 346', 'CSE 332L', 'CSE 311L'])(
+    'does not recommend %s with unmet prerequisites',
+    (code) => {
+      const candidate = course({
+        code,
+        prerequisiteCodes: ['CSE 215']
+      });
+      const candidateSection = section({ id: `${code}-01`, courseCode: code });
+      const plans = generateSchedules(
+        [{ section: candidateSection, course: candidate }],
+        record,
+        [candidate],
+        { ...DEFAULT_PREFERENCES, targetCredits: 9 },
+        cseProgram
+      );
+
+      for (const plan of plans) {
+        expect(plan.sections, plan.algorithm).toHaveLength(0);
+      }
+    }
+  );
 });
 
 describe('weightage sliders', () => {

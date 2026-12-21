@@ -6,6 +6,7 @@ import {
   OtpChallenge,
   OtpDelivery,
   OtpSender,
+  StudentProfile,
   StudentProgram,
   StudentRepository,
   ValidationError
@@ -48,7 +49,15 @@ export interface VerifyResult {
 export interface ProfileUpdateResult {
   session: AuthSession;
   record: AcademicRecord;
-  profile: { studentId: string; name: string; program: StudentProgram };
+  profile: StudentProfile & { name: string; program: StudentProgram };
+}
+
+export interface AdminUserRecord {
+  id: string;
+  email: string;
+  studentId: string;
+  role: AuthSession['role'];
+  expiresAt: string;
 }
 
 /** NSU student IDs are exactly 10 digits (e.g. 2412159042). */
@@ -260,7 +269,8 @@ export class AuthService {
   async updateStudentProfile(
     token: string,
     rawStudentId: string,
-    rawName: string
+    rawName: string,
+    rawTargetSemestersRemaining?: number
   ): Promise<ProfileUpdateResult> {
     const current = await this.sessions.findByToken(token);
     if (!current || this.clock() > new Date(current.expiresAt)) {
@@ -279,11 +289,20 @@ export class AuthService {
     if (name.length < 2 || name.length > 80) {
       throw new ValidationError('Display name must be between 2 and 80 characters.');
     }
+    if (
+      rawTargetSemestersRemaining !== undefined &&
+      (!Number.isInteger(rawTargetSemestersRemaining) ||
+        rawTargetSemestersRemaining < 1 ||
+        rawTargetSemestersRemaining > 16)
+    ) {
+      throw new ValidationError('Target semesters remaining must be a whole number from 1 to 16.');
+    }
 
     const [previousRecord, targetRecord] = await Promise.all([
       this.students.findAcademicRecord(current.studentId),
       current.studentId === studentId ? Promise.resolve(null) : this.students.findAcademicRecord(studentId)
     ]);
+    const existingProfile = await this.students.findStudentProfile(studentId);
 
     // Preserve transcript history if the record was previously keyed by the
     // placeholder email ID. The target record wins on duplicate course codes.
@@ -304,7 +323,14 @@ export class AuthService {
     };
 
     await this.students.upsertAcademicRecord(record);
-    const profile = { studentId, name, program: programSnapshot(studentId) };
+    const targetSemestersRemaining =
+      rawTargetSemestersRemaining ?? existingProfile?.targetSemestersRemaining;
+    const profile = {
+      studentId,
+      name,
+      program: programSnapshot(studentId),
+      ...(targetSemestersRemaining !== undefined ? { targetSemestersRemaining } : {})
+    };
     await this.students.upsertStudentProfile(profile);
 
     let session = current;
@@ -321,5 +347,56 @@ export class AuthService {
     if (!session) return null;
     if (this.clock() > new Date(session.expiresAt)) return null;
     return session;
+  }
+
+  async listAdminUsers(): Promise<AdminUserRecord[]> {
+    const sessions = await this.sessions.listAll();
+    const latestByEmail = new Map<string, AuthSession>();
+    for (const session of sessions) {
+      const current = latestByEmail.get(session.email);
+      if (!current || session.issuedAt > current.issuedAt) {
+        latestByEmail.set(session.email, session);
+      }
+    }
+    return [...latestByEmail.values()].map((session) => ({
+      id: session.email,
+      email: session.email,
+      studentId: session.studentId,
+      role: session.role,
+      expiresAt: session.expiresAt
+    }));
+  }
+
+  async updateAdminUser(
+    email: string,
+    changes: { studentId?: string; role?: AuthSession['role'] }
+  ): Promise<AdminUserRecord> {
+    const normalizedEmail = normalizeEmail(email);
+    const sessions = (await this.sessions.listAll()).filter(
+      (session) => session.email === normalizedEmail
+    );
+    if (sessions.length === 0) throw new ValidationError('The requested user was not found.');
+    if (changes.role && !['student', 'faculty', 'admin'].includes(changes.role)) {
+      throw new ValidationError('role must be student, faculty, or admin.');
+    }
+    const studentId = changes.studentId?.trim();
+    if (studentId !== undefined && (studentId.length < 2 || studentId.length > 80)) {
+      throw new ValidationError('studentId must be between 2 and 80 characters.');
+    }
+    for (const session of sessions) {
+      await this.sessions.save({
+        ...session,
+        ...(studentId ? { studentId } : {}),
+        ...(changes.role ? { role: changes.role } : {})
+      });
+    }
+    const latest = sessions.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
+    return {
+      id: latest.email,
+      email: latest.email,
+      studentId: studentId ?? latest.studentId,
+      role: changes.role ?? latest.role,
+      expiresAt: latest.expiresAt
+    };
   }
 }

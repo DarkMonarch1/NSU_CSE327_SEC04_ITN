@@ -3,7 +3,7 @@ import { AppServices, CURRENT_TERM_CODE } from './container';
 import { NotFoundError, ValidationError, CapacityError, AuthSession } from './ports';
 import { PaginationParams } from './utils/pagination';
 import { AcademicRecord, availableSeats, Course, Section } from './domain/types';
-import { summarizeTranscript } from './domain/advising';
+import { isPassingGrade, isRetakeEligibleGrade, summarizeTranscript } from './domain/advising';
 import { isItnEmail } from './domain/seat-request';
 import { toPublicSeatRequest } from './modules/registration/seat-request.service';
 import {
@@ -22,12 +22,18 @@ import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
 /** Program fields attached to every authenticated session payload. */
 async function programInfoFor(services: AppServices, studentId: string) {
-  const program = resolveProgram(studentId);
+  const [program, profile] = await Promise.all([
+    Promise.resolve(resolveProgram(studentId)),
+    services.advising.getStudentProfile(studentId)
+  ]);
   return {
     programCode: program.code,
     programName: program.name,
     department: program.department,
-    requiredCredits: program.requiredCredits
+    requiredCredits: program.requiredCredits,
+    ...(profile?.targetSemestersRemaining !== undefined
+      ? { targetSemestersRemaining: profile.targetSemestersRemaining }
+      : {})
   };
 }
 
@@ -160,6 +166,18 @@ export function buildRouter(services: AppServices): Router {
       res.json({ session: { ...session, ...programInfo } });
     })
   );
+  router.get(
+    '/api/advising-window',
+    asyncHandler(async (req, res) => {
+      const token = bearerToken(req);
+      const session = token ? await services.auth.authenticate(token) : null;
+      if (!session) {
+        res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
+        return;
+      }
+      res.json(await services.store.advisingWindow.get());
+    })
+  );
   router.put(
     '/api/auth/profile',
     asyncHandler(async (req, res) => {
@@ -169,11 +187,18 @@ export function buildRouter(services: AppServices): Router {
         res.status(401).json({ error: 'unauthorized', message: 'A valid bearer token is required.' });
         return;
       }
-      const { studentId, name } = req.body ?? {};
+      const { studentId, name, targetSemestersRemaining } = req.body ?? {};
+      if (
+        targetSemestersRemaining !== undefined &&
+        typeof targetSemestersRemaining !== 'number'
+      ) {
+        throw new ValidationError('targetSemestersRemaining must be a whole number from 1 to 16.');
+      }
       const result = await services.auth.updateStudentProfile(
         token,
         typeof studentId === 'string' ? studentId : '',
-        typeof name === 'string' ? name : ''
+        typeof name === 'string' ? name : '',
+        targetSemestersRemaining
       );
       const programInfo = await programInfoFor(services, result.session.studentId);
       res.json({
@@ -325,6 +350,9 @@ export function buildRouter(services: AppServices): Router {
           studentId: record.studentId,
           name: profile?.name ?? null,
           ...program,
+          ...(profile?.targetSemestersRemaining !== undefined
+            ? { targetSemestersRemaining: profile.targetSemestersRemaining }
+            : {}),
           completedCourses: enrichedCompleted
         }
       });
@@ -512,11 +540,18 @@ export function buildRouter(services: AppServices): Router {
         targetCredits: typeof targetCredits === 'number' ? Math.max(1, Math.min(18, targetCredits)) : 15,
         weightPrereq: typeof weightPrereq === 'number' ? weightPrereq : 40,
         weightGaps: typeof weightGaps === 'number' ? weightGaps : 30,
-        weightPreference: typeof weightPreference === 'number' ? weightPreference : 30
+        weightPreference: typeof weightPreference === 'number' ? weightPreference : 30,
+        targetSemestersRemaining: undefined as number | undefined
       };
 
       // Get student's academic record
-      const record = await services.advising.getStudentRecord(session.studentId);
+      const [record, profile] = await Promise.all([
+        services.advising.getStudentRecord(session.studentId),
+        services.advising.getStudentProfile(session.studentId)
+      ]);
+      if (profile?.targetSemestersRemaining !== undefined) {
+        prefs.targetSemestersRemaining = profile.targetSemestersRemaining;
+      }
 
       // Get all eligible sections (prereqs met, open seats, not archived)
       const allSections = await services.catalog.listSections({ termCode: CURRENT_TERM_CODE });
@@ -537,15 +572,20 @@ export function buildRouter(services: AppServices): Router {
       // Filter to eligible sections (prereqs passed, open seats, non-archived)
       const passed = new Set(
         record.completedCourses
-          .filter((c: any) => ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'P'].includes(c.grade))
-          .map((c: any) => c.code.trim().toUpperCase())
+          .filter((course) => isPassingGrade(course.grade))
+          .map((course) => course.code.trim().toUpperCase())
+      );
+      const locked = new Set(
+        record.completedCourses
+          .filter((course) => !isRetakeEligibleGrade(course.grade))
+          .map((course) => course.code.trim().toUpperCase())
       );
 
       const eligible: { section: Section; course: Course }[] = [];
       for (const [code, { course, sections }] of courseMap) {
         if (sections.length === 0) continue;
-        // Skip courses the student has already passed
-        if (passed.has(code.trim().toUpperCase())) continue;
+        // Only grades at or above B+ lock a course; lower grades remain retakeable.
+        if (locked.has(code.trim().toUpperCase())) continue;
         // Check if all sections for this course are archived
         const allArchived = sections.every((s) => s.isArchived);
         if (allArchived) continue;
@@ -876,6 +916,190 @@ export function buildRouter(services: AppServices): Router {
         services: ['api', 'postgres', 'redis']
       });
     }
+  );
+  router.get(
+    '/api/admin/advising-window',
+    asyncHandler(async (_req, res) => {
+      res.json(await services.store.advisingWindow.get());
+    })
+  );
+  router.put(
+    '/api/admin/advising-window',
+    asyncHandler(async (req, res) => {
+      const durationMinutes = req.body?.durationMinutes;
+      if (
+        !Number.isInteger(durationMinutes) ||
+        durationMinutes < 1 ||
+        durationMinutes > 1440
+      ) {
+        throw new ValidationError('durationMinutes must be a whole number from 1 to 1440.');
+      }
+      res.json(await services.store.advisingWindow.setDuration(durationMinutes));
+    })
+  );
+  router.get(
+    '/api/admin/db/:table',
+    asyncHandler(async (req, res) => {
+      const table = String(req.params.table);
+      if (table === 'courses') {
+        res.json({ rows: await services.store.courses.listCourses() });
+        return;
+      }
+      if (table === 'sections') {
+        res.json({ rows: await services.store.sections.listSections() });
+        return;
+      }
+      if (table === 'seat_requests') {
+        const requests = await services.store.seatRequests.list();
+        res.json({ rows: requests.map((request) => toPublicSeatRequest(request)) });
+        return;
+      }
+      if (table === 'users') {
+        res.json({ rows: await services.auth.listAdminUsers() });
+        return;
+      }
+      throw new ValidationError('table must be courses, sections, seat_requests, or users.');
+    })
+  );
+  router.patch(
+    '/api/admin/db/:table/:id',
+    asyncHandler(async (req, res) => {
+      const table = String(req.params.table);
+      const id = String(req.params.id);
+      const body = req.body as Record<string, unknown>;
+
+      if (table === 'courses') {
+        const course = await services.store.courses.findCourse(id);
+        if (!course) throw new NotFoundError(`Course ${id} was not found.`);
+        const updated: Course = { ...course };
+        if (body.title !== undefined) {
+          if (typeof body.title !== 'string' || body.title.trim().length === 0) {
+            throw new ValidationError('title must be a non-empty string.');
+          }
+          updated.title = body.title.trim();
+        }
+        if (body.credits !== undefined) {
+          if (typeof body.credits !== 'number' || !Number.isFinite(body.credits) || body.credits <= 0) {
+            throw new ValidationError('credits must be a positive number.');
+          }
+          updated.credits = body.credits;
+        }
+        if (body.department !== undefined) {
+          if (typeof body.department !== 'string' || body.department.trim().length === 0) {
+            throw new ValidationError('department must be a non-empty string.');
+          }
+          updated.department = body.department.trim();
+        }
+        if (body.prerequisiteCodes !== undefined) {
+          if (
+            !Array.isArray(body.prerequisiteCodes) ||
+            body.prerequisiteCodes.some((code) => typeof code !== 'string')
+          ) {
+            throw new ValidationError('prerequisiteCodes must be an array of course codes.');
+          }
+          updated.prerequisiteCodes = body.prerequisiteCodes.map((code) => String(code).trim());
+        }
+        if (body.minCreditsRequired !== undefined) {
+          if (
+            body.minCreditsRequired !== null &&
+            (typeof body.minCreditsRequired !== 'number' ||
+              !Number.isFinite(body.minCreditsRequired) ||
+              body.minCreditsRequired < 0)
+          ) {
+            throw new ValidationError('minCreditsRequired must be a non-negative number or null.');
+          }
+          if (body.minCreditsRequired === null) delete updated.minCreditsRequired;
+          else updated.minCreditsRequired = body.minCreditsRequired as number;
+        }
+        await services.store.courses.upsertCourses([updated]);
+        res.json({ row: updated });
+        return;
+      }
+
+      if (table === 'sections') {
+        const section = await services.store.sections.findSection(id);
+        if (!section) throw new NotFoundError(`Section ${id} was not found.`);
+        const updated: Section = { ...section };
+        if (body.instructor !== undefined) {
+          if (typeof body.instructor !== 'string' || body.instructor.trim().length === 0) {
+            throw new ValidationError('instructor must be a non-empty string.');
+          }
+          updated.instructor = body.instructor.trim();
+        }
+        if (body.capacity !== undefined) {
+          if (
+            typeof body.capacity !== 'number' ||
+            !Number.isInteger(body.capacity) ||
+            body.capacity < updated.enrolled
+          ) {
+            throw new ValidationError('capacity must be an integer no lower than current enrollment.');
+          }
+          updated.capacity = body.capacity;
+        }
+        if (body.waitlisted !== undefined) {
+          if (typeof body.waitlisted !== 'number' || !Number.isInteger(body.waitlisted) || body.waitlisted < 0) {
+            throw new ValidationError('waitlisted must be a non-negative integer.');
+          }
+          updated.waitlisted = body.waitlisted;
+        }
+        if (body.isArchived !== undefined) {
+          if (typeof body.isArchived !== 'boolean') {
+            throw new ValidationError('isArchived must be a boolean.');
+          }
+          updated.isArchived = body.isArchived;
+        }
+        if (body.archivedNote !== undefined) {
+          if (body.archivedNote !== null && typeof body.archivedNote !== 'string') {
+            throw new ValidationError('archivedNote must be a string or null.');
+          }
+          if (body.archivedNote === null) delete updated.archivedNote;
+          else updated.archivedNote = body.archivedNote as string;
+        }
+        await services.store.sections.upsertSections([updated]);
+        res.json({ row: updated });
+        return;
+      }
+
+      if (table === 'seat_requests') {
+        const request = await services.store.seatRequests.findById(id);
+        if (!request) throw new NotFoundError(`Seat request ${id} was not found.`);
+        if (body.reason !== undefined) {
+          if (typeof body.reason !== 'string' || body.reason.trim().length < 2) {
+            throw new ValidationError('reason must contain at least 2 characters.');
+          }
+          request.reason = body.reason.trim();
+        }
+        if (body.status !== undefined) {
+          if (!['pending', 'approved', 'rejected'].includes(String(body.status))) {
+            throw new ValidationError('status must be pending, approved, or rejected.');
+          }
+          request.status = body.status as typeof request.status;
+        }
+        await services.store.seatRequests.save(request);
+        res.json({ row: toPublicSeatRequest(request) });
+        return;
+      }
+
+      if (table === 'users') {
+        const changes: { studentId?: string; role?: AuthSession['role'] } = {};
+        if (body.studentId !== undefined) {
+          if (typeof body.studentId !== 'string') {
+            throw new ValidationError('studentId must be a string.');
+          }
+          changes.studentId = body.studentId;
+        }
+        if (body.role !== undefined) {
+          if (!['student', 'faculty', 'admin'].includes(String(body.role))) {
+            throw new ValidationError('role must be student, faculty, or admin.');
+          }
+          changes.role = body.role as AuthSession['role'];
+        }
+        res.json({ row: await services.auth.updateAdminUser(id, changes) });
+        return;
+      }
+
+      throw new ValidationError('table must be courses, sections, seat_requests, or users.');
+    })
   );
 
   return router;
