@@ -30,6 +30,7 @@ import type {
   SeatRequest,
   SeatRequestDecision,
   FacultySectionsResponse,
+  FacultyDepartmentSectionsResponse,
   AdminHealth,
   CatalogInfo,
   AssistantResponse,
@@ -328,6 +329,10 @@ export const facultyApi = {
       sections: data.sections ?? [],
       total: data.total ?? 0,
     };
+  },
+
+  async getDepartmentSections(): Promise<FacultyDepartmentSectionsResponse> {
+    return request<FacultyDepartmentSectionsResponse>(ENDPOINTS.faculty.departmentSections);
   },
 
   async listSeatRequests(params: {

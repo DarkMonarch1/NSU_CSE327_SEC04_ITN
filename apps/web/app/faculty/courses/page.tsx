@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { FacultyHeader } from '@/components/FacultyHeader';
 import { SeatRequestQueue } from '@/components/SeatRequestQueue';
-import { api, ApiError, toCourseSection } from '@/lib/api';
+import { api, ApiError, toCourseSection, type FacultyDepartmentSectionsResponse } from '@/lib/api';
 import type { CourseSection } from '@/types';
 import {
   Layers,
@@ -23,33 +23,25 @@ import {
 const QUICK_STEPS = [1, 2, 5, 10] as const;
 const DEFAULT_ROOM_MAX = 55;
 const ITN_EMAIL = 'intisar.naheen@northsouth.edu';
-const OVERSIGHT_DEPARTMENTS = [
-  { label: 'All', value: 'All' },
-  { label: 'ECE / CSE / EEE', value: 'ECE / CSE' },
-  { label: 'MAT / PHY / CHE', value: 'MAT/PHY/CHE' },
-  { label: 'BBA', value: 'BBA' },
-  { label: 'ENG / GED', value: 'ENG/GED' }
-] as const;
 
 function roomMaxOf(section: CourseSection): number {
   return section.maxRoomCapacity ?? DEFAULT_ROOM_MAX;
 }
 
 export default function FacultyCoursesPage() {
-  const { sections: fallbackSections, auditLog } = useSmartAdvisor();
+  const { auditLog } = useSmartAdvisor();
   const { session } = useAuth();
   const isItn = session?.email?.trim().toLowerCase() === ITN_EMAIL;
+  const isChairman = session?.role.startsWith('chair_') === true;
   const [facultySections, setFacultySections] = useState<CourseSection[]>([]);
   const [oversightSections, setOversightSections] = useState<CourseSection[]>([]);
+  const [oversightDepartment, setOversightDepartment] =
+    useState<FacultyDepartmentSectionsResponse['department'] | null>(null);
   const [targets, setTargets] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [oversightLoading, setOversightLoading] = useState(false);
   const [oversightSearch, setOversightSearch] = useState('');
-  const [debouncedOversightSearch, setDebouncedOversightSearch] = useState('');
-  const [oversightDepartment, setOversightDepartment] = useState('All');
-  const [oversightPage, setOversightPage] = useState(1);
-  const [oversightTotal, setOversightTotal] = useState(0);
-  const [oversightTotalPages, setOversightTotalPages] = useState(1);
+  const [oversightPrefix, setOversightPrefix] = useState('All');
   const [expandingId, setExpandingId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
 
@@ -70,39 +62,33 @@ export default function FacultyCoursesPage() {
     try {
       const res = await api.getFacultySections(session.token);
       const mapped = (res.sections ?? []).map((s) => toCourseSection(s));
-      applySections(mapped.length > 0 ? mapped : fallbackSections);
-    } catch {
-      applySections(fallbackSections);
+      applySections(mapped);
+    } catch (error) {
+      applySections([]);
+      setBanner({
+        type: 'error',
+        message: error instanceof ApiError
+          ? error.message
+          : 'Assigned sections could not be loaded from the API.'
+      });
     } finally {
       setLoading(false);
     }
-  }, [session?.token, fallbackSections, applySections]);
+  }, [session?.token, applySections]);
 
   useEffect(() => {
     void loadSections();
   }, [loadSections]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedOversightSearch(oversightSearch), 250);
-    return () => window.clearTimeout(timer);
-  }, [oversightSearch]);
-
-  useEffect(() => {
-    if (!isItn || !session?.token) return;
+    if (!isChairman || !session?.token) return;
     let active = true;
     setOversightLoading(true);
-    api.listSectionsPaginated({
-      search: debouncedOversightSearch,
-      department: oversightDepartment,
-      page: oversightPage,
-      limit: 24,
-      includeArchived: false
-    }).then((response) => {
+    api.getFacultyDepartmentSections(session.token).then((response) => {
       if (!active) return;
-      const mapped = (response.items ?? []).map((section) => toCourseSection(section));
+      const mapped = (response.sections ?? []).map((section) => toCourseSection(section));
       setOversightSections(mapped);
-      setOversightTotal(response.total);
-      setOversightTotalPages(response.totalPages);
+      setOversightDepartment(response.department);
       setTargets((prev) => {
         const next = { ...prev };
         for (const section of mapped) next[section.id] ??= section.capacity;
@@ -114,7 +100,7 @@ export default function FacultyCoursesPage() {
         type: 'error',
         message: error instanceof ApiError
           ? error.message
-          : 'All-courses capacity oversight could not be loaded.'
+          : 'Department capacity oversight could not be loaded.'
       });
     }).finally(() => {
       if (active) setOversightLoading(false);
@@ -122,7 +108,23 @@ export default function FacultyCoursesPage() {
     return () => {
       active = false;
     };
-  }, [isItn, session?.token, debouncedOversightSearch, oversightDepartment, oversightPage]);
+  }, [isChairman, session?.token]);
+
+  const visibleOversightSections = oversightSections.filter((section) => {
+    const prefix = section.courseCode.trim().toUpperCase().match(/^([A-Z]+)/)?.[1];
+    const searchText = [
+      section.courseCode,
+      section.courseTitle,
+      section.faculty,
+      section.room,
+      section.days,
+      section.timeSlot
+    ].join(' ').toLowerCase();
+    return (
+      searchText.includes(oversightSearch.trim().toLowerCase()) &&
+      (oversightPrefix === 'All' || prefix === oversightPrefix)
+    );
+  });
 
   const updateTarget = (section: CourseSection, value: number) => {
     setTargets((prev) => ({ ...prev, [section.id]: value }));
@@ -231,7 +233,9 @@ export default function FacultyCoursesPage() {
               <p className="text-xs text-slate-500">
                 {isItn
                   ? 'Department of Electrical & Computer Engineering • Chairman & Course Supervisor [ITN]'
-                  : 'Department of Electrical & Computer Engineering'}
+                  : isChairman
+                    ? `Department of ${oversightDepartment?.name ?? session?.role.replace('chair_', '').toUpperCase()} • Chairman`
+                    : 'Department of Electrical & Computer Engineering'}
               </p>
               <p className="text-[11px] text-slate-400">
                 {loading ? 'Loading sections...' : `${facultySections.length} assigned sections`}
@@ -449,47 +453,41 @@ export default function FacultyCoursesPage() {
             </div>
           )}
 
-          {isItn && (
+          {isChairman && (
             <section className="space-y-4" aria-labelledby="chairman-oversight-heading">
               <div className="flex flex-col gap-3">
                 <div>
                   <h2 id="chairman-oversight-heading" className="text-sm font-bold text-slate-800">
-                    All Courses &mdash; Chairman Capacity Oversight
+                    Department Oversight &mdash; All {oversightDepartment?.name ?? 'Department'} Sections
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Search the full catalog and expand any section within its room limit.
+                    {oversightDepartment?.school ?? 'Department sections'} &bull; Search and expand capacity within each room limit.
                   </p>
                 </div>
 
                 <input
                   type="search"
                   value={oversightSearch}
-                  onChange={(event) => {
-                    setOversightPage(1);
-                    setOversightSearch(event.target.value);
-                  }}
+                  onChange={(event) => setOversightSearch(event.target.value)}
                   placeholder="Search course code, title, faculty, or room"
-                  aria-label="Search all course sections"
+                  aria-label="Search department sections"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-nsu-teal sm:max-w-md"
                 />
 
                 <div className="flex flex-wrap gap-2" aria-label="Filter by department">
-                  {OVERSIGHT_DEPARTMENTS.map((department) => (
+                  {['All', ...(oversightDepartment?.coursePrefixes ?? [])].map((prefix) => (
                     <button
-                      key={department.value}
+                      key={prefix}
                       type="button"
-                      aria-pressed={oversightDepartment === department.value}
-                      onClick={() => {
-                        setOversightPage(1);
-                        setOversightDepartment(department.value);
-                      }}
+                      aria-pressed={oversightPrefix === prefix}
+                      onClick={() => setOversightPrefix(prefix)}
                       className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        oversightDepartment === department.value
+                        oversightPrefix === prefix
                           ? 'border-nsu-teal bg-nsu-teal text-white'
                           : 'border-slate-200 bg-white text-slate-600 hover:border-nsu-teal'
                       }`}
                     >
-                      {department.label}
+                      {prefix}
                     </button>
                   ))}
                 </div>
@@ -498,18 +496,19 @@ export default function FacultyCoursesPage() {
               {oversightLoading ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
                   <Loader2 className="mx-auto mb-2 h-4 w-4 animate-spin text-nsu-teal" />
-                  Loading catalog sections...
+                  Loading department sections...
                 </div>
-              ) : oversightSections.length === 0 ? (
+              ) : visibleOversightSections.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-                  No sections match this search and department.
+                  No department sections match this search.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {oversightSections.map((sec) => {
+                  {visibleOversightSections.map((sec) => {
                     const roomMax = roomMaxOf(sec);
                     const target = targets[sec.id] ?? sec.capacity;
                     const delta = target - sec.capacity;
+                    const percentage = Math.round((sec.enrolled / Math.max(1, sec.capacity)) * 100);
                     const targetInvalid =
                       !Number.isInteger(target) || target < sec.enrolled || target > roomMax;
                     const busy = expandingId === sec.id;
@@ -535,7 +534,26 @@ export default function FacultyCoursesPage() {
                           <p className="font-mono text-[11px]">
                             {sec.days} {sec.timeSlot} &bull; {sec.room || 'TBA'}
                           </p>
-                          <p>{sec.enrolled} / {sec.capacity} enrolled</p>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs font-mono">
+                            <span className="text-slate-500">Enrollment</span>
+                            <span className="font-bold text-slate-900">
+                              {sec.enrolled} / {sec.capacity} ({percentage}%)
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className={`h-2 rounded-full transition-all ${
+                                percentage >= 100
+                                  ? 'bg-rose-500'
+                                  : percentage >= 80
+                                    ? 'bg-amber-500'
+                                    : 'bg-emerald-500'
+                              }`}
+                              style={{ width: `${Math.min(100, percentage)}%` }}
+                            />
+                          </div>
                         </div>
                         <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                           <p className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
@@ -603,28 +621,8 @@ export default function FacultyCoursesPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
-                <span>
-                  {oversightTotal} sections &bull; Page {oversightPage} of {Math.max(1, oversightTotalPages)}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={oversightPage <= 1 || oversightLoading}
-                    onClick={() => setOversightPage((page) => page - 1)}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={oversightPage >= oversightTotalPages || oversightLoading}
-                    onClick={() => setOversightPage((page) => page + 1)}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
+              <div className="text-xs text-slate-500">
+                Showing {visibleOversightSections.length} of {oversightSections.length} {oversightDepartment?.code ?? 'department'} sections.
               </div>
             </section>
           )}

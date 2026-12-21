@@ -23,10 +23,17 @@ export function FacultyHeader() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const isItn = session?.email?.trim().toLowerCase() === 'intisar.naheen@northsouth.edu';
-  const facultyName = isItn ? 'Intisar Tahmid Naheen [ITN]' : 'Dr. Nova Ahmed [NvA]';
-  const facultyTitle = isItn
-    ? 'Dept. of ECE • Course Supervisor (ITN)'
-    : 'Dept. of ECE • Advising Committee';
+  const isChairman = session?.role.startsWith('chair_') === true;
+  const facultyName = isItn
+    ? 'Intisar Tahmid Naheen [ITN]'
+    : session?.name ?? (isChairman ? 'Department Chairman' : 'Faculty Member');
+  const facultyTitle = isChairman
+    ? isItn
+      ? 'Dept. of ECE • Chairman & Course Supervisor [ITN]'
+      : `Chairman • Dept. ${session?.role.replace('chair_', '').toUpperCase()}`
+    : isItn
+      ? 'Dept. of ECE • Course Supervisor (ITN)'
+      : 'Faculty Portal';
   const facultyInitials = isItn ? 'ITN' : 'NvA';
 
   useEffect(() => {

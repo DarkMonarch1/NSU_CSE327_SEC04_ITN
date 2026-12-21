@@ -6,7 +6,7 @@
  * touches one file instead of dozens of components.
  */
 
-import type { CourseSection, StudentProfile } from '@/types';
+import type { CourseSection, StudentProfile, UserRole } from '@/types';
 
 const PRODUCTION_API_BASE = 'https://nsu-smartadvisor-api.onrender.com';
 const LOCAL_API_BASE = 'http://localhost:4000';
@@ -179,6 +179,17 @@ export interface CatalogInfoResponse {
 
 export interface FacultySectionsResponse {
   sections: ApiSection[];
+  total: number;
+}
+
+export interface FacultyDepartmentSectionsResponse {
+  department: {
+    code: string;
+    name: string;
+    school: string;
+    coursePrefixes: string[];
+  };
+  sections: EnrichedApiSection[];
   total: number;
 }
 
@@ -446,6 +457,12 @@ export const api = {
     });
   },
 
+  getFacultyDepartmentSections(token: string): Promise<FacultyDepartmentSectionsResponse> {
+    return request('/api/faculty/department-sections', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  },
+
   getAdminHealth(token: string): Promise<AdminHealthResponse> {
     return request('/api/admin/health', {
       headers: { Authorization: `Bearer ${token}` }
@@ -613,7 +630,7 @@ export interface AuthSession {
   studentId: string;
   email: string;
   name?: string;
-  role: 'student' | 'faculty' | 'admin';
+  role: UserRole;
   issuedAt: string;
   expiresAt: string;
   rememberDevice?: boolean;

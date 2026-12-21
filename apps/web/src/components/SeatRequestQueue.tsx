@@ -35,7 +35,7 @@ export function SeatRequestQueue({ showWhenEmpty = false, compact = false }: Sea
   const { session } = useAuth();
   const { seatRequestRevision } = useSmartAdvisor();
   const isItn =
-    session?.role === 'faculty' &&
+    (session?.role === 'faculty' || session?.role === 'chair_ece') &&
     session.email?.trim().toLowerCase() === ITN_FACULTY_EMAIL;
 
   const [requests, setRequests] = useState<ApiSeatRequest[]>([]);

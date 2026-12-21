@@ -172,6 +172,7 @@ export default function TabsLayout() {
   const [notifications, setNotifications] = useState<MobileNotification[]>([]);
   const [undoingNotificationId, setUndoingNotificationId] = useState<string | null>(null);
   const role = session?.role ?? 'student';
+  const isFacultyRole = role === 'faculty' || role.startsWith('chair_');
 
   useEffect(() => {
     const email = session?.email?.trim().toLowerCase();
@@ -216,7 +217,9 @@ export default function TabsLayout() {
     return <Redirect href="/login" />;
   }
 
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(role));
+  const navRole: 'student' | 'faculty' | 'admin' =
+    role === 'admin' ? 'admin' : role === 'student' ? 'student' : 'faculty';
+  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(navRole));
 
   const navigateTo = (href: string) => {
     setDrawerOpen(false);
@@ -317,7 +320,7 @@ export default function TabsLayout() {
           name="faculty"
           options={{
             title: 'My Sections',
-            href: role === 'faculty' ? undefined : null,
+            href: isFacultyRole ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <Users size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
             ),

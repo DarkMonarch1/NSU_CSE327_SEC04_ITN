@@ -1,4 +1,24 @@
-export type UserRole = 'student' | 'faculty' | 'admin';
+export type ChairRole =
+  | 'chair_ece'
+  | 'chair_cee'
+  | 'chair_arch'
+  | 'chair_mps'
+  | 'chair_af'
+  | 'chair_econ'
+  | 'chair_mgt'
+  | 'chair_mkt'
+  | 'chair_eng'
+  | 'chair_pss'
+  | 'chair_law'
+  | 'chair_bbt'
+  | 'chair_esm'
+  | 'chair_pharm'
+  | 'chair_dph';
+export type UserRole = 'student' | 'faculty' | 'admin' | ChairRole;
+
+export function isFacultyRole(role: UserRole | undefined): boolean {
+  return role === 'faculty' || role?.startsWith('chair_') === true;
+}
 
 export interface StudentProfile {
   id: string; // 2412159042

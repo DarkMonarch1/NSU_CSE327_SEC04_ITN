@@ -61,7 +61,25 @@ export interface AuthSession {
   token: string;
   studentId: string;
   email: string;
-  role: 'student' | 'faculty' | 'admin';
+  role:
+    | 'student'
+    | 'faculty'
+    | 'admin'
+    | 'chair_ece'
+    | 'chair_cee'
+    | 'chair_arch'
+    | 'chair_mps'
+    | 'chair_af'
+    | 'chair_econ'
+    | 'chair_mgt'
+    | 'chair_mkt'
+    | 'chair_eng'
+    | 'chair_pss'
+    | 'chair_law'
+    | 'chair_bbt'
+    | 'chair_esm'
+    | 'chair_pharm'
+    | 'chair_dph';
   issuedAt: string;
   expiresAt: string;
   rememberDevice?: boolean;
@@ -236,6 +254,17 @@ export interface FacultySection extends EnrichedSection {
 }
 
 export interface FacultySectionsResponse {
+  sections: FacultySection[];
+  total: number;
+}
+
+export interface FacultyDepartmentSectionsResponse {
+  department: {
+    code: string;
+    name: string;
+    school: string;
+    coursePrefixes: string[];
+  };
   sections: FacultySection[];
   total: number;
 }

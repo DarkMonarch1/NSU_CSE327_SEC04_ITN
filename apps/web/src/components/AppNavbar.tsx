@@ -85,8 +85,15 @@ export function AppNavbar() {
   };
 
   const role = session?.role;
-  const links = role ? ROLE_LINKS[role] : [];
-  const sidebarKind = role === 'student' ? 'student' : role === 'admin' ? 'admin' : null;
+  const roleGroup: keyof typeof ROLE_LINKS | undefined = !role
+    ? undefined
+    : role === 'admin'
+      ? 'admin'
+      : role === 'student'
+        ? 'student'
+        : 'faculty';
+  const links = roleGroup ? ROLE_LINKS[roleGroup] : [];
+  const sidebarKind = roleGroup === 'student' ? 'student' : roleGroup === 'admin' ? 'admin' : null;
 
   return (
     <header className="bg-nsu-navy text-white text-xs border-b border-slate-700/80 sticky top-0 z-50 shadow-sm dark:border-slate-800">
@@ -105,11 +112,11 @@ export function AppNavbar() {
 
           <Link
             href={
-              role === 'faculty'
+              roleGroup === 'faculty'
                 ? '/faculty/exceptions'
-                : role === 'admin'
+                : roleGroup === 'admin'
                 ? '/admin/health'
-                : role === 'student'
+                : roleGroup === 'student'
                 ? '/student/dashboard'
                 : '/'
             }
@@ -171,9 +178,9 @@ export function AppNavbar() {
           {session && (
             <div className="flex items-center gap-1.5 sm:gap-2">
               <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-mono text-slate-200">
-                {role === 'faculty' ? (
+                {roleGroup === 'faculty' ? (
                   <Users className="w-3 h-3 text-teal-400" />
-                ) : role === 'admin' ? (
+                ) : roleGroup === 'admin' ? (
                   <Activity className="w-3 h-3 text-rose-400" />
                 ) : (
                   <GraduationCap className="w-3 h-3 text-indigo-400" />

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 
 function homeRouteForRole(role: UserRole): string {
-  if (role === 'faculty') return '/faculty/exceptions';
+  if (role === 'faculty' || role.startsWith('chair_')) return '/faculty/exceptions';
   if (role === 'admin') return '/admin/health';
   return '/student/dashboard';
 }

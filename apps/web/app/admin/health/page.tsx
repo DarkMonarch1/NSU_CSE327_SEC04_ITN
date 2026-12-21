@@ -45,6 +45,27 @@ const ADMIN_TABLE_ID: Record<AdminDatabaseTable, string> = {
   users: 'id'
 };
 
+const USER_ROLE_OPTIONS = [
+  { value: 'student', label: 'Student' },
+  { value: 'faculty', label: 'Faculty' },
+  { value: 'admin', label: 'Admin' },
+  { value: 'chair_ece', label: 'Chairman — Dept. of ECE (CSE & EEE)' },
+  { value: 'chair_cee', label: 'Chairman — Dept. of CEE' },
+  { value: 'chair_arch', label: 'Chairman — Dept. of Architecture' },
+  { value: 'chair_mps', label: 'Chairman — Dept. of Mathematics & Physics' },
+  { value: 'chair_af', label: 'Chairman — Dept. of Accounting & Finance' },
+  { value: 'chair_econ', label: 'Chairman — Dept. of Economics' },
+  { value: 'chair_mgt', label: 'Chairman — Dept. of Management' },
+  { value: 'chair_mkt', label: 'Chairman — Dept. of Marketing & IB' },
+  { value: 'chair_eng', label: 'Chairman — Dept. of English & Modern Languages' },
+  { value: 'chair_pss', label: 'Chairman — Dept. of Political Science & Sociology' },
+  { value: 'chair_law', label: 'Chairman — Dept. of Law' },
+  { value: 'chair_bbt', label: 'Chairman — Dept. of Biochemistry & Microbiology' },
+  { value: 'chair_esm', label: 'Chairman — Dept. of Environmental Science & Mgmt' },
+  { value: 'chair_pharm', label: 'Chairman — Dept. of Pharmaceutical Sciences' },
+  { value: 'chair_dph', label: 'Chairman — Dept. of Public Health' }
+] as const;
+
 function toLocalDateTime(value: string | null): string {
   if (!value) return '';
   const date = new Date(value);
@@ -805,6 +826,7 @@ export default function AdminHealthPage() {
                     {tableRows.slice(0, tableVisibleCount).map((row) => {
                       const id = String(row[ADMIN_TABLE_ID[selectedTable]]);
                       const draft = tableDrafts[id] ?? {};
+                      const editedRole = String(draft.role ?? row.role ?? 'student');
                       return (
                         <div key={id} className="grid grid-cols-[150px_repeat(5,minmax(110px,1fr))_72px] items-center gap-2 px-4 py-3">
                           <div className="min-w-0">
@@ -814,14 +836,34 @@ export default function AdminHealthPage() {
                             <label key={field} className="min-w-0">
                               <span className="mb-1 block truncate text-[9px] font-semibold uppercase tracking-wide text-slate-400">
                                 {selectedTable === 'users' && field === 'studentId'
-                                  ? row.role === 'faculty'
-                                    ? 'FACULTY ID'
-                                    : row.role === 'admin'
-                                      ? 'ADMIN ID'
-                                      : 'STUDENT ID'
+                                  ? editedRole.startsWith('chair_')
+                                    ? 'CHAIRMAN ID'
+                                    : editedRole === 'faculty'
+                                      ? 'FACULTY ID'
+                                      : editedRole === 'admin'
+                                        ? 'ADMIN ID'
+                                        : 'STUDENT ID'
                                   : field}
                               </span>
-                              {field === 'isArchived' ? (
+                              {selectedTable === 'users' && field === 'role' ? (
+                                <select
+                                  value={editedRole}
+                                  onChange={(event) =>
+                                    setTableDrafts((previous) => ({
+                                      ...previous,
+                                      [id]: { ...previous[id], [field]: event.target.value }
+                                    }))
+                                  }
+                                  aria-label={`${id} account role`}
+                                  className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-[10px]"
+                                >
+                                  {USER_ROLE_OPTIONS.map((option) => (
+                                    <option key={option.value} value={option.value}>
+                                      {option.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : field === 'isArchived' ? (
                                 <select
                                   value={draft[field] ?? 'false'}
                                   onChange={(event) =>

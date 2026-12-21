@@ -25,6 +25,7 @@ export const ENDPOINTS = {
   },
   faculty: {
     mySections: '/api/faculty/my-sections',
+    departmentSections: '/api/faculty/department-sections',
     seatRequests: '/api/faculty/seat-requests',
   },
   admin: {

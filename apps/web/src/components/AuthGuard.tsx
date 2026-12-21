@@ -3,7 +3,11 @@
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import type { UserRole } from '@/types';
+import { isFacultyRole, type UserRole } from '@/types';
+
+function hasRoleAccess(role: UserRole, allowedRole: UserRole): boolean {
+  return role === allowedRole || (allowedRole === 'faculty' && isFacultyRole(role));
+}
 
 export function AuthGuard({
   allowedRole,
@@ -21,12 +25,12 @@ export function AuthGuard({
       router.replace('/login');
       return;
     }
-    if (session.role !== allowedRole) {
+    if (!hasRoleAccess(session.role, allowedRole)) {
       router.replace('/');
     }
   }, [isReady, session, allowedRole, router]);
 
-  if (!isReady || !session || session.role !== allowedRole) {
+  if (!isReady || !session || !hasRoleAccess(session.role, allowedRole)) {
     return (
       <div className="min-h-[calc(100vh-2.75rem)] flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
         Verifying institutional access permissions...
