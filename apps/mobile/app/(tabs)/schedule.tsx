@@ -22,6 +22,8 @@ import {
   studentApi,
   formatTimeRange,
   resolveNsuCredits,
+  resolveBillableCredits,
+  NSU_FIXED_SEMESTER_FEES,
   resolveTuitionRatePerCredit,
   formatBdt,
 } from '@/lib/api';
@@ -411,16 +413,24 @@ export default function ScheduleScreen() {
     : adviceSlipLines.length > 0
       ? adviceSlipLines
       : enrolledSlipLines;
-  const slipTotalCredits = Number(
+  const slipAcademicCredits = Number(
     slipLines
       .reduce((sum, line) => sum + line.credits, 0)
+      .toFixed(2)
+  );
+  const slipBillableCredits = Number(
+    slipLines
+      .reduce((sum, line) => sum + resolveBillableCredits(line.credits), 0)
       .toFixed(2)
   );
   const slipRatePerCredit =
     lastReceipt?.tuition?.ratePerCredit ??
     session?.tuitionRatePerCredit ??
     resolveTuitionRatePerCredit(session?.studentId);
-  const slipTotalTuition = Math.round(slipTotalCredits * slipRatePerCredit * 100) / 100;
+  const slipTuitionSubtotal = Math.round(slipBillableCredits * slipRatePerCredit * 100) / 100;
+  const slipFixedFees = NSU_FIXED_SEMESTER_FEES;
+  const slipFixedFeeSubtotal = slipFixedFees.subtotal;
+  const slipGrandTotal = Math.round((slipTuitionSubtotal + slipFixedFeeSubtotal) * 100) / 100;
   const slipTransactionId =
     lastReceipt?.transactionId ?? `#RDS-TXN-271-${session?.studentId ?? 'NSU'}`;
   const slipBatchLabel = session?.batchLabel
@@ -441,12 +451,19 @@ export default function ScheduleScreen() {
       ? ['No advised courses.']
       : slipLines.map(
           (line) =>
-            `${line.courseCode} Sec ${line.sectionNo} — ${line.courseTitle}\n  ${line.faculty} • ${line.room || 'TBA'} • ${line.days} • ${line.time} • ${line.credits.toFixed(1)} Cr`
+            `${line.courseCode} Sec ${line.sectionNo} — ${line.courseTitle}\n  ${line.faculty} • ${line.room || 'TBA'} • ${line.days} • ${line.time} • ${line.credits.toFixed(1)} Cr${line.credits === 0 ? ' (Billed as 1.0 Cr Lab)*' : ''}`
         )),
     '',
     'FEE BREAKDOWN',
-    `${slipTotalCredits.toFixed(1)} Cr × ${formatBdt(slipRatePerCredit)} = ${formatBdt(slipTotalTuition)}`,
-    `Per-credit rate for Batch ${(session?.studentId ?? session?.batchCode ?? '').slice(0, 3) || '—'}: ${formatBdt(slipRatePerCredit)} (${slipRatePerCredit < 8000 ? 'batch < 253' : 'batch >= 253'}). 0.0 Cr labs are billed 0 BDT.`,
+    `Academic Credits: ${slipAcademicCredits.toFixed(1)} Cr`,
+    `Billable Credits: ${slipBillableCredits.toFixed(1)} Cr × ${formatBdt(slipRatePerCredit)} = ${formatBdt(slipTuitionSubtotal)}`,
+    'MANDATORY FIXED SEMESTER FEES',
+    `Computer Lab Fee: ${formatBdt(slipFixedFees.computerLabFee)}`,
+    `Library Fee: ${formatBdt(slipFixedFees.libraryFee)}`,
+    `Student Activity Fee: ${formatBdt(slipFixedFees.studentActivityFee)}`,
+    `Fixed Semester Fee Subtotal: ${formatBdt(slipFixedFeeSubtotal)}`,
+    `TOTAL SEMESTER PAYABLE: ${formatBdt(slipGrandTotal)}`,
+    `* 0.0 Cr labs stay 0.0 academic credit but are billed as 1.0 Cr lab for tuition. Per-credit rate for Batch ${(session?.studentId ?? session?.batchCode ?? '').slice(0, 3) || '—'}: ${formatBdt(slipRatePerCredit)} (${slipRatePerCredit < 8000 ? 'batch < 253' : 'batch >= 253'}).`,
   ].join('\n');
 
   const handleShareSlip = async () => {
@@ -776,7 +793,12 @@ export default function ScheduleScreen() {
                         {line.days} • {line.time}
                       </Text>
                     </View>
-                    <Text style={styles.slipCourseCredits}>{line.credits.toFixed(1)} Cr</Text>
+                    <View style={styles.slipCourseCreditsWrap}>
+                      <Text style={styles.slipCourseCredits}>{line.credits.toFixed(1)} Cr</Text>
+                      {line.credits === 0 && (
+                        <Text style={styles.slipCourseBillable}>Billed as 1.0 Cr Lab*</Text>
+                      )}
+                    </View>
                   </View>
                 ))
               )}
@@ -786,13 +808,40 @@ export default function ScheduleScreen() {
               <Text style={{ ...Typography.bodyBold, color: c.success, marginBottom: Spacing.xs }}>
                 Fee Breakdown
               </Text>
-              <Text style={{ ...Typography.bodyBold, ...Typography.numericBold, color: c.success }}>
-                {slipTotalCredits.toFixed(1)} Cr × {formatBdt(slipRatePerCredit)} ={' '}
-                {formatBdt(slipTotalTuition)}
-              </Text>
+              <SlipFeeRow
+                label="Academic Credits (toward degree & cap)"
+                value={`${slipAcademicCredits.toFixed(1)} Cr`}
+              />
+              <SlipFeeRow
+                label={`Billable Credits × ${formatBdt(slipRatePerCredit)}`}
+                value={`${slipBillableCredits.toFixed(1)} Cr = ${formatBdt(slipTuitionSubtotal)}`}
+                strong
+              />
+              <View style={styles.slipFeeDivider} />
+              <Text style={styles.slipFeeSectionTitle}>Mandatory Fixed Semester Fees</Text>
+              <SlipFeeRow label="Computer Lab Fee" value={formatBdt(slipFixedFees.computerLabFee)} />
+              <SlipFeeRow label="Library Fee" value={formatBdt(slipFixedFees.libraryFee)} />
+              <SlipFeeRow
+                label="Student Activity Fee"
+                value={formatBdt(slipFixedFees.studentActivityFee)}
+              />
+              <SlipFeeRow
+                label="Fixed Semester Fee Subtotal"
+                value={formatBdt(slipFixedFeeSubtotal)}
+                strong
+              />
+              <View style={styles.slipFeeDivider} />
+              <SlipFeeRow
+                label="Total Semester Payable (Grand Total)"
+                value={formatBdt(slipGrandTotal)}
+                strong
+                emphasize
+              />
               <Text style={{ ...Typography.small, color: c.success, marginTop: Spacing.xs }}>
+                * 0.0 Cr labs stay 0.0 academic credit but are billed as 1.0 Cr lab for tuition.
                 Per-credit rate: {formatBdt(slipRatePerCredit)} (
-                {slipRatePerCredit < 8000 ? 'batch < 253' : 'batch >= 253'}). 0.0 Cr labs are billed 0 BDT.
+                {slipRatePerCredit < 8000 ? 'batch < 253' : 'batch >= 253'}). Fixed Semester Fees:
+                3,500 + 2,500 + 3,500 = 9,500 BDT.
               </Text>
             </Card>
 
@@ -846,6 +895,56 @@ function SlipDetailRow({
           color: c.textPrimary,
           flexShrink: 1,
           textAlign: 'right',
+        }}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function SlipFeeRow({
+  label,
+  value,
+  strong = false,
+  emphasize = false,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  emphasize?: boolean;
+}) {
+  const { colors: c } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        gap: Spacing.sm,
+        paddingVertical: 4,
+      }}
+    >
+      <Text
+        style={{
+          ...(strong ? Typography.captionBold : Typography.caption),
+          color: strong ? c.success : c.textSecondary,
+          flex: 1,
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          ...(emphasize
+            ? { ...Typography.bodyBold, ...Typography.numericBold }
+            : strong
+              ? Typography.captionBold
+              : Typography.caption),
+          ...Typography.numeric,
+          color: strong ? c.success : c.textPrimary,
+          textAlign: 'right',
+          flexShrink: 1,
         }}
       >
         {value}
@@ -1319,10 +1418,33 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     color: c.textMuted,
     marginTop: 1,
   },
+  slipCourseCreditsWrap: {
+    alignItems: 'flex-end',
+    flexShrink: 0,
+    maxWidth: 110,
+  },
   slipCourseCredits: {
     ...Typography.captionBold,
     ...Typography.numericBold,
     color: c.indigo,
+  },
+  slipCourseBillable: {
+    ...Typography.small,
+    color: c.warning,
+    fontSize: 9,
+    marginTop: 2,
+    textAlign: 'right',
+  },
+  slipFeeDivider: {
+    height: 1,
+    backgroundColor: c.success + '33',
+    marginVertical: Spacing.xs,
+  },
+  slipFeeSectionTitle: {
+    ...Typography.smallBold,
+    color: c.success,
+    textTransform: 'uppercase',
+    marginVertical: Spacing.xs,
   },
   enrolledCard: {
     marginBottom: Spacing.md,

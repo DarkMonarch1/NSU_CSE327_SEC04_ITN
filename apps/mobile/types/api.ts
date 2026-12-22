@@ -302,10 +302,25 @@ export interface RegistrationRequest {
   sectionIds: string[];
 }
 
+export interface NsuFixedSemesterFees {
+  computerLabFee: number;
+  libraryFee: number;
+  studentActivityFee: number;
+  subtotal: number;
+}
+
 export interface NsuTuitionSummary {
   batchCode: string | null;
   ratePerCredit: number;
+  academicCredits: number;
+  billableCredits: number;
+  tuitionSubtotal: number;
+  fixedFees: NsuFixedSemesterFees;
+  fixedFeeSubtotal: number;
+  grandTotal: number;
+  /** @deprecated alias of academicCredits for older payloads. */
   totalCredits: number;
+  /** @deprecated alias of tuitionSubtotal for older payloads. */
   totalTuition: number;
 }
 
