@@ -572,7 +572,7 @@ export default function CompletedCoursesPage() {
               <section className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 dark:border-indigo-900 dark:bg-indigo-950/30">
                 <div className="text-sm font-bold text-indigo-900 dark:text-indigo-100">
                   Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
-                  {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                  {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
                   {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                   ({session.standardTotalSemesters} Semesters)
                 </div>

@@ -147,6 +147,7 @@ export interface ApiReceipt {
   studentId: string;
   termCode: string;
   totalCredits: number;
+  tuition?: NsuTuitionSummary;
   sections: ApiSection[];
   issuedAt: string;
 }
@@ -698,6 +699,8 @@ export interface AuthSession {
   batchLabel?: string;
   batchTerm?: 'Spring' | 'Summer' | 'Fall';
   academicSystem?: 'Bi-Semester' | 'Tri-Semester';
+  academicSystemLabel?: string;
+  biSemestersCompleted?: number;
   programYears?: 4 | 5;
   semestersElapsed?: number;
   standardTotalSemesters?: number;
@@ -707,6 +710,7 @@ export interface AuthSession {
   targetSemestersRemaining?: number;
   customMaxCredits?: number | null;
   maxCredits?: number;
+  tuitionRatePerCredit?: number;
   advisingStartsAt?: string | null;
   advisingDurationMinutes?: number;
   advisingWindowResetAt?: string | null;
@@ -743,18 +747,81 @@ export const auth = {
 
 // ---------- Mapping helpers ----------
 
+/** Official NSU 0.0-credit co-requisite labs. */
+export const NSU_ZERO_CREDIT_LABS: readonly string[] = Object.freeze([
+  'CSE 225L',
+  'CSE 231L',
+  'CSE 311L',
+  'CSE 331L',
+  'EEE 211L',
+  'EEE 241L',
+  'EEE 311L',
+  'EEE 342L',
+  'EEE 362L'
+]);
+
+const ZERO_CREDIT_LAB_SET: ReadonlySet<string> = new Set(
+  NSU_ZERO_CREDIT_LABS.map((code) => code.replace(/[-\s]+/g, '').toUpperCase())
+);
+
+/** True when the course code is an official NSU 0.0-credit lab. */
+export function isZeroCreditLab(courseCode: string): boolean {
+  return ZERO_CREDIT_LAB_SET.has(String(courseCode ?? '').replace(/[-\s]+/g, '').toUpperCase());
+}
+
 /**
  * Mirrors the API's NSU credit resolver so lab cards and staged sections always
  * show true NSU credits even if an older backend payload omitted them:
- * labs 1.0 Cr, 498R 1.0 Cr, 499A/499B 1.5 Cr, otherwise the supplied credits.
+ * official co-requisite labs 0.0 Cr, other labs 1.0 Cr, 498R/CSE 299 1.0 Cr,
+ * 499A/499B 1.5 Cr, otherwise the supplied credits.
  */
 export function resolveNsuCredits(courseCode: string, rawCredits?: number): number {
   const compact = String(courseCode ?? '').replace(/[-\s]+/g, '').toUpperCase();
+  if (ZERO_CREDIT_LAB_SET.has(compact)) return 0;
   if (compact.endsWith('498R')) return 1;
   if (/499[AB]$/.test(compact)) return 1.5;
+  if (compact === 'CSE299') return 1;
   if (compact.endsWith('L')) return 1;
   const credits = Number(rawCredits);
   return Number.isFinite(credits) && credits > 0 ? credits : 3;
+}
+
+export interface NsuTuitionSummary {
+  batchCode: string | null;
+  ratePerCredit: number;
+  totalCredits: number;
+  totalTuition: number;
+}
+
+/** Per-credit tuition (BDT): batch < 253 -> 6,500; batch >= 253 -> 8,000. */
+export function resolveTuitionRatePerCredit(studentId: string | null | undefined): number {
+  const id = String(studentId ?? '').trim();
+  if (!/^\d{10}$/.test(id)) return 8000;
+  return Number(id.slice(0, 3)) < 253 ? 6500 : 8000;
+}
+
+export function formatBdt(amount: number): string {
+  return `${Math.round(amount).toLocaleString('en-US')} BDT`;
+}
+
+export function summarizeTuition(
+  studentId: string | null | undefined,
+  lineItems: ReadonlyArray<{ credits: number }>
+): NsuTuitionSummary {
+  const id = String(studentId ?? '').trim();
+  const batchCode = /^\d{10}$/.test(id) ? id.slice(0, 3) : null;
+  const ratePerCredit = resolveTuitionRatePerCredit(studentId);
+  const totalCredits = Number(
+    lineItems
+      .reduce((sum, item) => sum + (Number.isFinite(item.credits) ? Math.max(0, item.credits) : 0), 0)
+      .toFixed(2)
+  );
+  return {
+    batchCode,
+    ratePerCredit,
+    totalCredits,
+    totalTuition: Math.round(totalCredits * ratePerCredit * 100) / 100
+  };
 }
 
 const API_DAY_CODES: Record<string, string> = {

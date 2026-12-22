@@ -6,7 +6,15 @@ import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
-import { api, toCourseSection, resolveNsuCredits, formatTimeRange, EnrichedApiSection } from '@/lib/api';
+import {
+  api,
+  toCourseSection,
+  resolveNsuCredits,
+  resolveTuitionRatePerCredit,
+  formatBdt,
+  formatTimeRange,
+  EnrichedApiSection
+} from '@/lib/api';
 import { CourseSection } from '@/types';
 import { formatNsuSchedule, nsuDayCodes } from '@/lib/schedule-display';
 import {
@@ -123,7 +131,8 @@ export default function StudentSchedulePage() {
     clashes,
     stageSection,
     confirmSchedule,
-    advisingBanner
+    advisingBanner,
+    receipt
   } = useSmartAdvisor();
   const maxCredits = session?.maxCredits ?? student.maxCredits ?? 14;
   const earnedCredits = student.creditsCompleted;
@@ -136,6 +145,22 @@ export default function StudentSchedulePage() {
     : `At your ${maxCredits}-credit semester cap...`;
 
   const [submitting, setSubmitting] = useState(false);
+  const [showSlip, setShowSlip] = useState(false);
+
+  const slipSections = stagedSections.length > 0 ? stagedSections : receipt?.sections ?? [];
+  const slipTransactionId = receipt?.transactionId ?? `#RDS-TXN-271-${student.id}`;
+  const slipRatePerCredit =
+    receipt?.tuition?.ratePerCredit ??
+    session?.tuitionRatePerCredit ??
+    resolveTuitionRatePerCredit(student.id);
+  const slipTotalCredits = receipt?.tuition?.totalCredits ??
+    Number(
+      slipSections
+        .reduce((sum, section) => sum + resolveNsuCredits(section.courseCode, section.credits), 0)
+        .toFixed(2)
+    );
+  const slipTotalTuition =
+    receipt?.tuition?.totalTuition ?? Math.round(slipTotalCredits * slipRatePerCredit * 100) / 100;
 
   // Interactive slot picker state
   const [slotModal, setSlotModal] = useState<{ day: string; slot: SlotDef } | null>(null);
@@ -272,6 +297,16 @@ export default function StudentSchedulePage() {
                   {totalCredits.toFixed(1)} / {maxCredits.toFixed(1)} Cr
                 </div>
               </div>
+
+              <button
+                type="button"
+                disabled={slipSections.length === 0}
+                onClick={() => setShowSlip(true)}
+                className="py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-bold shadow-sm transition-all flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Download / Print Advised Slip &amp; Fee Summary</span>
+              </button>
 
               <button
                 type="button"
@@ -552,7 +587,168 @@ export default function StudentSchedulePage() {
           </div>
         </div>
       )}
+
+      {/* Printable Advised Slip & Fee Summary */}
+      {showSlip && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          onClick={() => setShowSlip(false)}
+        >
+          <div
+            id="advised-slip"
+            className="bg-white rounded-2xl shadow-xl w-[95vw] max-w-4xl max-h-[90vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                  <Printer className="w-4 h-4 text-nsu-teal" />
+                  Advised Slip &amp; Fee Summary
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {student.name} &bull; {student.id} &bull; Spring 2027 &bull; Term 271
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSlip(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Close advised slip"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Student Name</div>
+                  <div className="font-bold text-slate-900 mt-0.5">{student.name}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">10-Digit NSU ID</div>
+                  <div className="font-bold text-slate-900 font-mono tabular-nums mt-0.5">{student.id}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Batch</div>
+                  <div className="font-bold text-slate-900 mt-0.5">
+                    {session?.batchLabel ??
+                      `Batch ${session?.batchCode ?? student.id.slice(0, 3)}`}
+                    {session?.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Program</div>
+                  <div className="font-bold text-slate-900 mt-0.5">
+                    {session?.programName ?? student.program}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Term</div>
+                  <div className="font-bold text-slate-900 mt-0.5">Spring 2027 &bull; Term 271</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Transaction Receipt</div>
+                  <div className="font-bold text-emerald-700 font-mono mt-0.5">{slipTransactionId}</div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-[11px] border-collapse min-w-[820px]">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 uppercase tracking-wider text-[10px]">
+                      <th className="py-2.5 px-3 font-bold">Code</th>
+                      <th className="py-2.5 px-3 font-bold">Title</th>
+                      <th className="py-2.5 px-3 font-bold">Section</th>
+                      <th className="py-2.5 px-3 font-bold">Faculty</th>
+                      <th className="py-2.5 px-3 font-bold">Room</th>
+                      <th className="py-2.5 px-3 font-bold">Days</th>
+                      <th className="py-2.5 px-3 font-bold">Time</th>
+                      <th className="py-2.5 px-3 font-bold text-right">Credits</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {slipSections.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-6 px-3 text-center text-slate-400">
+                          No advised courses yet. Stage sections or confirm your schedule first.
+                        </td>
+                      </tr>
+                    ) : (
+                      slipSections.map((section) => {
+                        const credits = resolveNsuCredits(section.courseCode, section.credits);
+                        return (
+                          <tr key={section.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-900 tabular-nums">
+                              {section.courseCode}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700">{section.courseTitle}</td>
+                            <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700">
+                              {section.sectionNumber}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700">{section.faculty}</td>
+                            <td className="py-2.5 px-3 font-mono text-slate-700">{section.room || 'TBA'}</td>
+                            <td className="py-2.5 px-3 font-mono font-semibold text-slate-800">
+                              {section.days || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-700">{section.timeSlot || 'TBA'}</td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-right text-indigo-700 tabular-nums">
+                              {credits.toFixed(1)}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1.5">
+                <div className="font-bold text-emerald-900 uppercase tracking-wider text-[10px]">
+                  Fee Breakdown
+                </div>
+                <div className="flex items-center justify-between text-emerald-900 font-mono tabular-nums">
+                  <span>
+                    Total Credits &times; Rate per Credit = Total Tuition
+                  </span>
+                  <span className="font-bold">
+                    {slipTotalCredits.toFixed(1)} Cr &times; {formatBdt(slipRatePerCredit)} ={' '}
+                    {formatBdt(slipTotalTuition)}
+                  </span>
+                </div>
+                <div className="text-[10px] text-emerald-800">
+                  Per-credit rate for {slipBatchDisplay(session?.batchCode ?? student.id.slice(0, 3))}:{' '}
+                  {slipRatePerCredit < 8000 ? '6,500 BDT (batch < 253)' : '8,000 BDT (batch ≥ 253)'}.
+                  0.0 Cr labs are billed 0 BDT.
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSlip(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-lg bg-nsu-teal hover:bg-teal-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print / Save as PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </AuthGuard>
   );
+}
+
+function slipBatchDisplay(batchCode: string | undefined): string {
+  return batchCode ? `Batch ${batchCode}` : 'your intake';
 }

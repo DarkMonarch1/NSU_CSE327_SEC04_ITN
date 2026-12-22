@@ -399,6 +399,17 @@ export function GlobalModals() {
               </div>
             </div>
 
+            {modalPayload?.tuition && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
+                <span className="font-semibold">Tuition Fee</span>
+                <span className="font-mono font-bold tabular-nums">
+                  {Number(modalPayload.tuition.totalCredits).toFixed(1)} Cr &times;{' '}
+                  {Number(modalPayload.tuition.ratePerCredit).toLocaleString('en-US')} BDT ={' '}
+                  {Number(modalPayload.tuition.totalTuition).toLocaleString('en-US')} BDT
+                </span>
+              </div>
+            )}
+
             <div className="pt-2 flex items-center justify-between">
               <div className="text-xs text-slate-700 font-bold">
                 Total Enrolled Credits:{' '}

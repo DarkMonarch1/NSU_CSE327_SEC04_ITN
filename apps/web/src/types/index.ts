@@ -150,6 +150,12 @@ export interface ScheduleReceipt {
   cartToken: string;
   timestamp: string;
   totalCredits: number;
+  tuition?: {
+    batchCode: string | null;
+    ratePerCredit: number;
+    totalCredits: number;
+    totalTuition: number;
+  };
   sections: CourseSection[];
   digitalSignature: string;
 }

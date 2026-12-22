@@ -1396,7 +1396,7 @@ export default function StudentDashboardPage() {
                     {session?.batchCode && session.academicSystem && (
                       <div className="text-[10px] font-semibold text-indigo-700">
                         Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
-                        {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                        {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
                         {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                         ({session.standardTotalSemesters} Semesters) • Default {session.defaultSemestersLeft} left
                       </div>

@@ -18,6 +18,7 @@ import {
   ApiError,
   ApiStudentDraftPlan,
   CatalogInfoResponse,
+  isZeroCreditLab,
   toCourseSection
 } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -1288,7 +1289,13 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           const points = NSU_GRADE_POINTS[grade];
           return grade === 'I' || grade === 'W' || (points !== undefined && points < 3.3);
         });
-        if (!counterpartPassed && !hasRetakeAttempt) {
+        // 0.0 Cr co-requisite labs must ALWAYS be paired with their parent
+        // theory in the exact same section (even on a retake). 1.0 Cr labs
+        // only require pairing on the first attempt; a below-B+ retake may
+        // be staged standalone in any section.
+        const zeroCreditLab = isZeroCreditLab(labCode);
+        const requiresPairing = zeroCreditLab || (!counterpartPassed && !hasRetakeAttempt);
+        if (requiresPairing) {
           pairedSection = [...sections, ...Object.values(stagedCache)].find(
             (section) =>
               section.courseCode.trim().toUpperCase() === counterpartCode &&
@@ -1297,7 +1304,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           if (!pairedSection) {
             reportAdvisory(
               'error',
-              `First-time enrollment in ${theoryCode} requires a matching ${labCode} section ${targetSection.sectionNumber}.`
+              zeroCreditLab
+                ? `0.0 Cr lab ${labCode} must always be paired with ${theoryCode} in the same section (${targetSection.sectionNumber}).`
+                : `First-time enrollment in ${theoryCode} requires a matching ${labCode} section ${targetSection.sectionNumber}.`
             );
             return false;
           }
@@ -1421,14 +1430,31 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     ]
   );
 
-  // Unstage section
+  // Unstage section (removes both halves of an auto-paired theory + lab set)
   const unstageSection = useCallback(
     (sectionId: string) => {
-      const nextStagedIds = stagedSectionIds.filter((id) => id !== sectionId);
+      const targetSection = stagedSections.find((s) => s.id === sectionId) ??
+        stagedCache[sectionId] ??
+        sections.find((s) => s.id === sectionId);
+      const removeIds = new Set<string>([sectionId]);
+      if (targetSection) {
+        const targetCode = targetSection.courseCode.trim().toUpperCase();
+        const theoryCode = targetCode.endsWith('L') ? targetCode.slice(0, -1) : targetCode;
+        const labCode = THEORY_LAB_PAIRS[theoryCode];
+        if (labCode) {
+          const counterpartCode = targetCode === theoryCode ? labCode : theoryCode;
+          const counterpart = stagedSections.find(
+            (s) =>
+              s.courseCode.trim().toUpperCase() === counterpartCode &&
+              s.sectionNumber.trim() === targetSection.sectionNumber.trim()
+          );
+          if (counterpart) removeIds.add(counterpart.id);
+        }
+      }
+      const nextStagedIds = stagedSectionIds.filter((id) => !removeIds.has(id));
       setStagedSectionIds(nextStagedIds);
       void saveDraftPlan(nextStagedIds);
 
-      const targetSection = stagedCache[sectionId] ?? sections.find((s) => s.id === sectionId);
       const courseLabel = targetSection
         ? `${targetSection.courseCode}.${targetSection.sectionNumber}`
         : sectionId;
@@ -1436,7 +1462,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
       setAdvisingBanner({
         type: 'warning',
-        message: `Removed ${courseLabel} from your draft plan.`
+        message: removeIds.size > 1
+          ? `Removed ${courseLabel} and its paired theory/lab section from your draft plan.`
+          : `Removed ${courseLabel} from your draft plan.`
       });
 
       if (targetSection) {
@@ -1488,6 +1516,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     },
     [
       stagedSectionIds,
+      stagedSections,
       stagedCache,
       sections,
       student,
@@ -1559,6 +1588,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         cartToken: student.cartToken,
         timestamp: new Date(serverReceipt.issuedAt).toLocaleString(),
         totalCredits: serverReceipt.totalCredits,
+        tuition: serverReceipt.tuition,
         sections: stagedSections,
         digitalSignature: `SHA256:rds-${serverReceipt.transactionId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`
       };
@@ -1664,6 +1694,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           cartToken: student.cartToken,
           timestamp: new Date(serverReceipt.issuedAt).toLocaleString(),
           totalCredits: serverReceipt.totalCredits,
+          tuition: serverReceipt.tuition,
           sections: registeredSections,
           digitalSignature: `SHA256:rds-${serverReceipt.transactionId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()}`
         };
