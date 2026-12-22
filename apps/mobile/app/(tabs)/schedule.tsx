@@ -13,11 +13,18 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   TouchableOpacity,
+  Share,
 } from 'react-native';
 import { Text } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
-import { studentApi, formatTimeRange, resolveNsuCredits } from '@/lib/api';
+import {
+  studentApi,
+  formatTimeRange,
+  resolveNsuCredits,
+  resolveTuitionRatePerCredit,
+  formatBdt,
+} from '@/lib/api';
 import {
   Colors,
   Typography,
@@ -48,6 +55,8 @@ import {
   SlidersHorizontal,
   Trash2,
   BookX,
+  Printer,
+  Share2,
 } from 'lucide-react-native';
 import { CURRENT_TERM, PREFERRED_DAYS_OPTIONS, TIME_WINDOWS } from '@/constants/api';
 import {
@@ -57,10 +66,32 @@ import {
   EnrichedSection,
   PreferredDaysOption,
   TimeWindowOption,
+  RegistrationReceipt,
 } from '@/types/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { formatNsuSchedule, nsuDayCodes } from '@/lib/schedule';
+import { formatNsuSchedule, formatNsuDays, nsuDayCodes } from '@/lib/schedule';
 import { addMobileNotification } from '@/lib/notifications';
+
+const THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
+  'CSE 115': 'CSE 115L', 'CSE 215': 'CSE 215L', 'CSE 225': 'CSE 225L',
+  'CSE 231': 'CSE 231L', 'CSE 311': 'CSE 311L', 'CSE 331': 'CSE 331L',
+  'PHY 107': 'PHY 107L', 'PHY 108': 'PHY 108L', 'CHE 101': 'CHE 101L',
+  'BIO 103': 'BIO 103L', 'EEE 141': 'EEE 141L', 'EEE 211': 'EEE 211L',
+  'EEE 241': 'EEE 241L', 'EEE 311': 'EEE 311L', 'EEE 342': 'EEE 342L',
+  'EEE 362': 'EEE 362L',
+};
+
+interface SlipLine {
+  id: string;
+  courseCode: string;
+  courseTitle: string;
+  sectionNo: string;
+  faculty: string;
+  room: string;
+  days: string;
+  time: string;
+  credits: number;
+}
 
 export default function ScheduleScreen() {
   const { colors: c } = useTheme();
@@ -102,6 +133,8 @@ export default function ScheduleScreen() {
   const [showPreferences, setShowPreferences] = useState(false);
   const [executedSections, setExecutedSections] = useState<EnrichedSection[] | null>(null);
   const [executeError, setExecuteError] = useState<string | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<RegistrationReceipt | null>(null);
+  const [showSlip, setShowSlip] = useState(false);
 
   const isStudent = session?.role === 'student';
 
@@ -186,7 +219,10 @@ export default function ScheduleScreen() {
   });
   const draftSectionIds = draftPlanQuery.data?.sectionIds ?? [];
   const draftSections = draftPlanQuery.data?.sections ?? [];
-  const draftCredits = draftSections.reduce((sum, section) => sum + section.credits, 0);
+  const draftCredits = draftSections.reduce(
+    (sum, section) => sum + resolveNsuCredits(section.courseCode, section.credits),
+    0
+  );
   const saveDraftPlanMutation = useMutation({
     mutationFn: (sectionIds: string[]) => studentApi.saveDraftPlan(sectionIds),
     onSuccess: (plan) => {
@@ -197,6 +233,27 @@ export default function ScheduleScreen() {
       queryClient.invalidateQueries({ queryKey: ['draftPlan', session?.studentId] });
     },
   });
+
+  /** Un-staging either half of a same-section theory/lab pair removes both. */
+  const unstageDraftSection = (sectionId: string) => {
+    const removeIds = new Set<string>([sectionId]);
+    const target = draftSections.find((entry) => entry.id === sectionId);
+    if (target) {
+      const targetCode = target.courseCode.trim().toUpperCase();
+      const theoryCode = targetCode.endsWith('L') ? targetCode.slice(0, -1) : targetCode;
+      const labCode = THEORY_LAB_PAIRS[theoryCode];
+      if (labCode) {
+        const counterpartCode = targetCode === theoryCode ? labCode : theoryCode;
+        const counterpart = draftSections.find(
+          (entry) =>
+            entry.courseCode.trim().toUpperCase() === counterpartCode &&
+            entry.sectionNo.trim() === target.sectionNo.trim()
+        );
+        if (counterpart) removeIds.add(counterpart.id);
+      }
+    }
+    saveDraftPlanMutation.mutate(draftSectionIds.filter((id) => !removeIds.has(id)));
+  };
 
   // Drop / un-enroll mutation
   const dropMutation = useMutation({
@@ -255,6 +312,7 @@ export default function ScheduleScreen() {
     },
     onSuccess: (receipt) => {
       setExecutedSections(receipt.sections);
+      setLastReceipt(receipt);
       setExecuteError(null);
       if (session?.email) {
         void addMobileNotification(session.email, {
@@ -308,6 +366,103 @@ export default function ScheduleScreen() {
 
   const facultyLabel = preferences.preferredFacultyInitials.join(', ');
 
+  const toSlipLine = (section: EnrichedSection): SlipLine => {
+    const meeting = section.meetings?.[0];
+    return {
+      id: section.id,
+      courseCode: section.courseCode,
+      courseTitle: section.courseTitle ?? section.courseCode,
+      sectionNo: section.sectionNo,
+      faculty: section.instructor || 'TBA',
+      room: meeting?.room || 'TBA',
+      days: meeting ? formatNsuDays(meeting.days) : 'TBA',
+      time: meeting
+        ? formatTimeRange(meeting.startMinutes, meeting.endMinutes)
+        : 'TBA',
+      credits: resolveNsuCredits(section.courseCode, section.credits),
+    };
+  };
+
+  const adviceSlipLines: SlipLine[] = draftSections.map((section) => ({
+    id: section.id,
+    courseCode: section.courseCode,
+    courseTitle: section.course?.title ?? section.courseCode,
+    sectionNo: section.sectionNo,
+    faculty: section.section?.instructor || 'TBA',
+    room: section.section?.meetings?.[0]?.room || 'TBA',
+    days: section.section?.meetings?.[0]
+      ? formatNsuDays(section.section.meetings[0].days)
+      : 'TBA',
+    time: section.section?.meetings?.[0]
+      ? formatTimeRange(
+          section.section.meetings[0].startMinutes,
+          section.section.meetings[0].endMinutes
+        )
+      : 'TBA',
+    credits: resolveNsuCredits(
+      section.courseCode,
+      section.course?.credits ?? section.credits
+    ),
+  }));
+  const executedSlipLines: SlipLine[] = (executedSections ?? []).map(toSlipLine);
+  const enrolledSlipLines: SlipLine[] = enrolledSections.map(toSlipLine);
+  const slipLines = executedSections
+    ? executedSlipLines
+    : adviceSlipLines.length > 0
+      ? adviceSlipLines
+      : enrolledSlipLines;
+  const slipTotalCredits = Number(
+    slipLines
+      .reduce((sum, line) => sum + line.credits, 0)
+      .toFixed(2)
+  );
+  const slipRatePerCredit =
+    lastReceipt?.tuition?.ratePerCredit ??
+    session?.tuitionRatePerCredit ??
+    resolveTuitionRatePerCredit(session?.studentId);
+  const slipTotalTuition = Math.round(slipTotalCredits * slipRatePerCredit * 100) / 100;
+  const slipTransactionId =
+    lastReceipt?.transactionId ?? `#RDS-TXN-271-${session?.studentId ?? 'NSU'}`;
+  const slipBatchLabel = session?.batchLabel
+    ? `${session.batchLabel}${session.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}`
+    : `Batch ${session?.batchCode ?? (session?.studentId ?? '').slice(0, 3)}${session?.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}`;
+  const slipProgramLabel = session?.programName ?? session?.programCode ?? 'Undergraduate Program';
+  const slipText = [
+    'SMARTADVISOR NSU — ADVISED SLIP & FEE SUMMARY',
+    `Student Name: ${session?.name ?? 'NSU Student'}`,
+    `10-Digit NSU ID: ${session?.studentId ?? '—'}`,
+    `Batch: ${slipBatchLabel}`,
+    `Program: ${slipProgramLabel}`,
+    'Term: Spring 2027 • Term 271',
+    `Transaction Receipt: ${slipTransactionId}`,
+    '',
+    'COURSES',
+    ...(slipLines.length === 0
+      ? ['No advised courses.']
+      : slipLines.map(
+          (line) =>
+            `${line.courseCode} Sec ${line.sectionNo} — ${line.courseTitle}\n  ${line.faculty} • ${line.room || 'TBA'} • ${line.days} • ${line.time} • ${line.credits.toFixed(1)} Cr`
+        )),
+    '',
+    'FEE BREAKDOWN',
+    `${slipTotalCredits.toFixed(1)} Cr × ${formatBdt(slipRatePerCredit)} = ${formatBdt(slipTotalTuition)}`,
+    `Per-credit rate for Batch ${(session?.studentId ?? session?.batchCode ?? '').slice(0, 3) || '—'}: ${formatBdt(slipRatePerCredit)} (${slipRatePerCredit < 8000 ? 'batch < 253' : 'batch >= 253'}). 0.0 Cr labs are billed 0 BDT.`,
+  ].join('\n');
+
+  const handleShareSlip = async () => {
+    try {
+      await Share.share({
+        title: 'Advised Slip & Fee Summary',
+        message: slipText,
+      });
+    } catch (error) {
+      Alert.alert(
+        'Could Not Share Slip',
+        error instanceof Error ? error.message : 'Please try again.'
+      );
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -333,7 +488,7 @@ export default function ScheduleScreen() {
             <Card style={{ marginBottom: Spacing.md }}>
               <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
                 Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
-                {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
                 {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                 ({session.standardTotalSemesters} Semesters)
               </Text>
@@ -360,6 +515,19 @@ export default function ScheduleScreen() {
               />
             </Card>
           )}
+
+          <TouchableOpacity
+            style={[styles.slipButton, slipLines.length === 0 && { opacity: 0.55 }]}
+            disabled={slipLines.length === 0}
+            onPress={() => setShowSlip(true)}
+            activeOpacity={0.85}
+            accessibilityLabel="Download / Print Advised Slip & Fee Summary"
+          >
+            <Printer size={16} color={c.nsuNavy} />
+            <Text style={styles.slipButtonText}>
+              Download / Print Advised Slip &amp; Fee Summary
+            </Text>
+          </TouchableOpacity>
 
           {/* Enrolled Courses with Drop / Un-Enroll */}
           {enrolledSections.length > 0 && (
@@ -419,9 +587,7 @@ export default function ScheduleScreen() {
                 <TouchableOpacity
                   style={styles.dropButton}
                   disabled={saveDraftPlanMutation.isPending}
-                  onPress={() => saveDraftPlanMutation.mutate(
-                    draftSectionIds.filter((id) => id !== section.id)
-                  )}
+                  onPress={() => unstageDraftSection(section.id)}
                   accessibilityLabel={`Unstage ${section.courseCode}`}
                 >
                   <Trash2 size={14} color={c.error} />
@@ -568,8 +734,123 @@ export default function ScheduleScreen() {
             setShowPreferences(false);
           }}
         />
+
+        <Modal
+          visible={showSlip}
+          onClose={() => setShowSlip(false)}
+          title="Advised Slip & Fee Summary"
+        >
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <Card style={{ marginBottom: Spacing.md }}>
+              <Text style={{ ...Typography.bodyBold, color: c.textPrimary, marginBottom: Spacing.sm }}>
+                Student &amp; Term Details
+              </Text>
+              <SlipDetailRow label="Student Name" value={session?.name ?? 'NSU Student'} />
+              <SlipDetailRow label="10-Digit NSU ID" value={session?.studentId ?? '—'} />
+              <SlipDetailRow label="Batch" value={slipBatchLabel} />
+              <SlipDetailRow label="Program" value={slipProgramLabel} />
+              <SlipDetailRow label="Term" value="Spring 2027 • Term 271" />
+              <SlipDetailRow label="Transaction Receipt" value={slipTransactionId} last />
+            </Card>
+
+            <Card style={{ marginBottom: Spacing.md }}>
+              <Text style={{ ...Typography.bodyBold, color: c.textPrimary, marginBottom: Spacing.sm }}>
+                Advised Courses ({slipLines.length})
+              </Text>
+              {slipLines.length === 0 ? (
+                <Text style={{ ...Typography.caption, color: c.textMuted }}>
+                  No advised courses yet. Stage or register sections first.
+                </Text>
+              ) : (
+                slipLines.map((line) => (
+                  <View key={line.id} style={styles.slipCourseRow}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.slipCourseCode}>
+                        {line.courseCode} • Sec {line.sectionNo}
+                      </Text>
+                      <Text style={styles.slipCourseTitle}>{line.courseTitle}</Text>
+                      <Text style={styles.slipCourseMeta}>
+                        {line.faculty} • {line.room || 'TBA'}
+                      </Text>
+                      <Text style={styles.slipCourseMeta}>
+                        {line.days} • {line.time}
+                      </Text>
+                    </View>
+                    <Text style={styles.slipCourseCredits}>{line.credits.toFixed(1)} Cr</Text>
+                  </View>
+                ))
+              )}
+            </Card>
+
+            <Card style={{ marginBottom: Spacing.md, borderColor: c.success + '55', backgroundColor: c.successBg }}>
+              <Text style={{ ...Typography.bodyBold, color: c.success, marginBottom: Spacing.xs }}>
+                Fee Breakdown
+              </Text>
+              <Text style={{ ...Typography.bodyBold, ...Typography.numericBold, color: c.success }}>
+                {slipTotalCredits.toFixed(1)} Cr × {formatBdt(slipRatePerCredit)} ={' '}
+                {formatBdt(slipTotalTuition)}
+              </Text>
+              <Text style={{ ...Typography.small, color: c.success, marginTop: Spacing.xs }}>
+                Per-credit rate: {formatBdt(slipRatePerCredit)} (
+                {slipRatePerCredit < 8000 ? 'batch < 253' : 'batch >= 253'}). 0.0 Cr labs are billed 0 BDT.
+              </Text>
+            </Card>
+
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md }}>
+              <Button
+                title="Share / Save Slip"
+                variant="secondary"
+                onPress={() => void handleShareSlip()}
+                leftIcon={<Share2 size={16} color="#FFFFFF" />}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Close"
+                variant="outline"
+                onPress={() => setShowSlip(false)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </ScrollView>
+        </Modal>
       </SafeAreaView>
     </KeyboardAvoidingView>
+  );
+}
+
+function SlipDetailRow({
+  label,
+  value,
+  last = false,
+}: {
+  label: string;
+  value: string;
+  last?: boolean;
+}) {
+  const { colors: c } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: Spacing.sm,
+        paddingVertical: 6,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: c.border,
+      }}
+    >
+      <Text style={{ ...Typography.caption, color: c.textSecondary }}>{label}</Text>
+      <Text
+        style={{
+          ...Typography.captionBold,
+          color: c.textPrimary,
+          flexShrink: 1,
+          textAlign: 'right',
+        }}
+      >
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -997,6 +1278,52 @@ function getDaysLabel(value: PreferredDaysOption): string {
 }
 
 const createStyles = (c: ThemeColors) => StyleSheet.create({
+  slipButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.cardBackground,
+    marginBottom: Spacing.md,
+  },
+  slipButtonText: {
+    ...Typography.captionBold,
+    color: c.nsuNavy,
+    flexShrink: 1,
+  },
+  slipCourseRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+  },
+  slipCourseCode: {
+    ...Typography.captionBold,
+    ...Typography.numericBold,
+    color: c.textPrimary,
+  },
+  slipCourseTitle: {
+    ...Typography.small,
+    color: c.textSecondary,
+    marginTop: 2,
+  },
+  slipCourseMeta: {
+    ...Typography.small,
+    color: c.textMuted,
+    marginTop: 1,
+  },
+  slipCourseCredits: {
+    ...Typography.captionBold,
+    ...Typography.numericBold,
+    color: c.indigo,
+  },
   enrolledCard: {
     marginBottom: Spacing.md,
   },

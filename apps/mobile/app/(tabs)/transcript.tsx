@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
+  ActivityIndicator,
 } from 'react-native';
 import { Text } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -449,15 +450,22 @@ export default function TranscriptScreen() {
                   <Text style={styles.importSubtitle}>Import a grade-history PDF into your transcript</Text>
                 </View>
               </View>
-              <Button
-                title={isImporting ? 'Importing...' : 'Upload PDF'}
-                variant="secondary"
-                size="sm"
-                loading={isImporting}
+              <TouchableOpacity
+                style={[styles.uploadButton, isImporting && { opacity: 0.65 }]}
                 disabled={isImporting}
                 onPress={() => void handleRds3Upload()}
-                leftIcon={<Upload size={15} color="#FFFFFF" />}
-              />
+                activeOpacity={0.85}
+                accessibilityLabel="Upload RDS3 PDF"
+              >
+                {isImporting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Upload size={15} color="#FFFFFF" />
+                )}
+                <Text style={styles.uploadButtonText}>
+                  {isImporting ? 'Importing...' : 'Upload RDS3 PDF'}
+                </Text>
+              </TouchableOpacity>
             </View>
           </Card>
 
@@ -493,7 +501,7 @@ export default function TranscriptScreen() {
             <Card style={{ marginBottom: Spacing.md }}>
               <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
                 Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
-                {session.academicSystem} • {session.programYears ?? 4}-Year{' '}
+                {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
                 {programCode === 'PHR' ? 'B.Pharm' : programCode === 'ARCH' ? 'B.Arch' : programCode}{' '}
                 ({session.standardTotalSemesters} Semesters)
               </Text>
@@ -955,9 +963,25 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
   },
   importCopy: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  uploadButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: c.nsuTeal,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  uploadButtonText: {
+    ...Typography.captionBold,
+    color: '#FFFFFF',
+    fontSize: 13,
   },
   importTitle: {
     ...Typography.bodyBold,

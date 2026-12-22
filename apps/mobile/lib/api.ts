@@ -32,6 +32,10 @@ import type {
   FacultySectionsResponse,
   FacultyDepartmentSectionsResponse,
   AdminHealth,
+  AdminAdvisingWindow,
+  AdminStudentAdvisingWindow,
+  AdminStudentAdvisingWindowsResponse,
+  AdminDatabaseTable,
   CatalogInfo,
   AssistantResponse,
   StudentDraftPlanResponse,
@@ -427,6 +431,56 @@ export const adminApi = {
   async getHealth(): Promise<AdminHealth> {
     return request<AdminHealth>(ENDPOINTS.admin.health);
   },
+
+  async getAdvisingWindow(): Promise<AdminAdvisingWindow> {
+    return request<AdminAdvisingWindow>('/api/admin/advising-window');
+  },
+
+  async updateAdvisingWindow(durationMinutes: number): Promise<AdminAdvisingWindow> {
+    return request<AdminAdvisingWindow>('/api/admin/advising-window', {
+      method: 'PUT',
+      body: JSON.stringify({ durationMinutes }),
+    });
+  },
+
+  async getStudentAdvisingWindows(): Promise<AdminStudentAdvisingWindowsResponse> {
+    return request<AdminStudentAdvisingWindowsResponse>('/api/admin/students/advising-windows');
+  },
+
+  async updateStudentAdvisingWindow(
+    email: string,
+    payload: {
+      advisingStartsAt?: string | null;
+      advisingDurationMinutes?: number;
+      resetNow?: boolean;
+    }
+  ): Promise<AdminStudentAdvisingWindow> {
+    return request<AdminStudentAdvisingWindow>(
+      `/api/admin/students/${encodeURIComponent(email)}/advising-window`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async getTable(table: AdminDatabaseTable): Promise<{ rows: Record<string, unknown>[] }> {
+    return request<{ rows: Record<string, unknown>[] }>(`/api/admin/db/${table}`);
+  },
+
+  async patchTableRecord(
+    table: AdminDatabaseTable,
+    id: string,
+    changes: Record<string, unknown>
+  ): Promise<{ row: Record<string, unknown> }> {
+    return request<{ row: Record<string, unknown> }>(
+      `/api/admin/db/${table}/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+      }
+    );
+  },
 };
 
 // SmartAdvisor AI Assistant API
@@ -451,13 +505,67 @@ export function formatTimeRange(startMinutes: number, endMinutes: number): strin
   return `${format(startMinutes)} - ${format(endMinutes)}`;
 }
 
+/** Official NSU 0.0-credit co-requisite labs. */
+export const NSU_ZERO_CREDIT_LABS: readonly string[] = Object.freeze([
+  'CSE 225L',
+  'CSE 231L',
+  'CSE 311L',
+  'CSE 331L',
+  'EEE 211L',
+  'EEE 241L',
+  'EEE 311L',
+  'EEE 342L',
+  'EEE 362L',
+]);
+
+const ZERO_CREDIT_LAB_SET: ReadonlySet<string> = new Set(
+  NSU_ZERO_CREDIT_LABS.map((code) => code.replace(/[-\s]+/g, '').toUpperCase())
+);
+
+export function isZeroCreditLab(courseCode: string): boolean {
+  return ZERO_CREDIT_LAB_SET.has(String(courseCode ?? '').replace(/[-\s]+/g, '').toUpperCase());
+}
+
 export function resolveNsuCredits(courseCode: string, rawCredits?: number): number {
   const compact = String(courseCode ?? '').replace(/[-\s]+/g, '').toUpperCase();
+  if (ZERO_CREDIT_LAB_SET.has(compact)) return 0;
   if (compact.endsWith('498R')) return 1;
   if (/499[AB]$/.test(compact)) return 1.5;
+  if (compact === 'CSE299') return 1;
   if (compact.endsWith('L')) return 1;
   const credits = Number(rawCredits);
   return Number.isFinite(credits) && credits > 0 ? credits : 3;
+}
+
+/** Per-credit tuition (BDT): batch < 253 -> 6,500; batch >= 253 -> 8,000. */
+export function resolveTuitionRatePerCredit(studentId: string | null | undefined): number {
+  const id = String(studentId ?? '').trim();
+  if (!/^\d{10}$/.test(id)) return 8000;
+  return Number(id.slice(0, 3)) < 253 ? 6500 : 8000;
+}
+
+export function formatBdt(amount: number): string {
+  return `${Math.round(amount).toLocaleString('en-US')} BDT`;
+}
+
+export function summarizeTuition(
+  studentId: string | null | undefined,
+  lineItems: ReadonlyArray<{ credits: number }>
+): { batchCode: string | null; ratePerCredit: number; totalCredits: number; totalTuition: number } {
+  const id = String(studentId ?? '').trim();
+  const batchCode = /^\d{10}$/.test(id) ? id.slice(0, 3) : null;
+  const ratePerCredit = resolveTuitionRatePerCredit(studentId);
+  const totalCredits = Number(
+    lineItems
+      .reduce((sum, item) => sum + (Number.isFinite(item.credits) ? Math.max(0, item.credits) : 0), 0)
+      .toFixed(2)
+  );
+  return {
+    batchCode,
+    ratePerCredit,
+    totalCredits,
+    totalTuition: Math.round(totalCredits * ratePerCredit * 100) / 100,
+  };
 }
 
 export function getDepartmentDisplayName(department: string): string {

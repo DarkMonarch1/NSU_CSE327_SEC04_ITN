@@ -94,6 +94,8 @@ export interface AuthSession {
   batchLabel?: string;
   batchTerm?: 'Spring' | 'Summer' | 'Fall';
   academicSystem?: 'Bi-Semester' | 'Tri-Semester';
+  academicSystemLabel?: string;
+  biSemestersCompleted?: number;
   programYears?: 4 | 5;
   semestersElapsed?: number;
   standardTotalSemesters?: number;
@@ -101,6 +103,7 @@ export interface AuthSession {
   remainingCredits?: number;
   targetSemestersLeft?: number;
   targetSemestersRemaining?: number;
+  tuitionRatePerCredit?: number;
   advisingStartsAt?: string | null;
   advisingDurationMinutes?: number;
   advisingWindowResetAt?: string | null;
@@ -299,11 +302,19 @@ export interface RegistrationRequest {
   sectionIds: string[];
 }
 
+export interface NsuTuitionSummary {
+  batchCode: string | null;
+  ratePerCredit: number;
+  totalCredits: number;
+  totalTuition: number;
+}
+
 export interface RegistrationReceipt {
   transactionId: string;
   studentId: string;
   termCode: string;
   totalCredits: number;
+  tuition?: NsuTuitionSummary;
   sections: EnrichedSection[];
   issuedAt: string;
 }
@@ -368,6 +379,31 @@ export interface AdminHealth {
   catalogInfo: CatalogInfo;
   services: string[];
 }
+
+export interface AdminAdvisingWindow {
+  durationMinutes: number;
+  updatedAt: string;
+}
+
+export interface AdminStudentAdvisingWindow {
+  email: string;
+  name: string | null;
+  studentId: string;
+  programCode: string | null;
+  advisingStartsAt: string | null;
+  advisingDurationMinutes: number;
+  advisingWindowResetAt: string | null;
+  targetGraduationSemesters: number | null;
+  updatedAt?: string | null;
+  status: 'Scheduled' | 'Active' | 'Expired';
+}
+
+export interface AdminStudentAdvisingWindowsResponse {
+  students: AdminStudentAdvisingWindow[];
+  globalDurationMinutes: number;
+}
+
+export type AdminDatabaseTable = 'users' | 'courses' | 'sections' | 'seat_requests';
 
 export interface AssistantResponse {
   answer: string;

@@ -21,6 +21,7 @@ import {
   catalogApi,
   studentApi,
   resolveNsuCredits,
+  isZeroCreditLab,
   formatTimeRange,
   getDepartmentDisplayName,
 } from '@/lib/api';
@@ -231,36 +232,159 @@ export default function CatalogScreen() {
     return () => clearTimeout(timer);
   }, [quoteDate]);
 
-  const toggleDraftSection = (section: EnrichedSection) => {
-    if (draftSectionIds.includes(section.id)) {
-      saveDraftPlanMutation.mutate(draftSectionIds.filter((id) => id !== section.id));
-      return;
-    }
-    const sameCourseIds = new Set(
-      (draftPlan?.sections ?? [])
-        .filter((entry) => entry.courseCode.trim().toUpperCase() === section.courseCode.trim().toUpperCase())
-        .map((entry) => entry.id)
-    );
-    const replacementIds = draftSectionIds.filter((id) => !sameCourseIds.has(id));
-    const replacementCredits = (draftPlan?.sections ?? [])
-      .filter((entry) => !sameCourseIds.has(entry.id))
-      .reduce((sum, entry) => sum + entry.credits, 0);
-    const sectionCredits = resolveNsuCredits(section.courseCode, section.credits);
-    if (replacementCredits + sectionCredits > maxCredits) {
-      Alert.alert(
-        'Credit Cap Reached',
-        `This staged plan would total ${(replacementCredits + sectionCredits).toFixed(1)} / ${maxCredits}.0 credits.`
-      );
-      return;
-    }
-    const nextIds = [...replacementIds, section.id];
-    saveDraftPlanMutation.mutate(nextIds);
-  };
   const passedCourseCodes = new Set(
     transcript
       .filter((course) => !['F', 'I', 'W'].includes(course.grade.trim().toUpperCase()))
       .map((course) => course.code.trim().toUpperCase())
   );
+
+  const hasBelowBPriorAttempt = (courseCodes: ReadonlyArray<string>): boolean => {
+    const targets = new Set(courseCodes.map((code) => code.trim().toUpperCase()));
+    return transcript.some((course) => {
+      if (!targets.has(course.code.trim().toUpperCase())) return false;
+      const grade = course.grade.trim().toUpperCase();
+      const points: Record<string, number> = {
+        A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2,
+        'C-': 1.7, 'D+': 1.3, D: 1, F: 0,
+      };
+      return grade === 'I' || grade === 'W' || (points[grade] !== undefined && points[grade] < 3.3);
+    });
+  };
+
+  /** Un-staging either half of a same-section theory/lab pair removes both. */
+  const unstageDraftSection = (sectionId: string) => {
+    const removeIds = new Set<string>([sectionId]);
+    const target = (draftPlan?.sections ?? []).find((entry) => entry.id === sectionId);
+    if (target) {
+      const pair = theoryLabPair(target.courseCode);
+      if (pair) {
+        const [theory, lab] = pair;
+        const targetCode = target.courseCode.trim().toUpperCase();
+        const counterpart = targetCode === theory ? lab : theory;
+        const partner = (draftPlan?.sections ?? []).find(
+          (entry) =>
+            entry.courseCode.trim().toUpperCase() === counterpart &&
+            entry.sectionNo.trim() === target.sectionNo.trim()
+        );
+        if (partner) removeIds.add(partner.id);
+      }
+    }
+    saveDraftPlanMutation.mutate(draftSectionIds.filter((id) => !removeIds.has(id)));
+  };
+
+  const findMatchingPartner = async (
+    section: EnrichedSection,
+    counterpart: string
+  ): Promise<{ id: string; courseCode: string; sectionNo: string; credits: number } | null> => {
+    const inDraft = (draftPlan?.sections ?? []).find(
+      (entry) =>
+        entry.courseCode.trim().toUpperCase() === counterpart &&
+        entry.sectionNo.trim() === section.sectionNo.trim()
+    );
+    if (inDraft) {
+      return {
+        id: inDraft.id,
+        courseCode: inDraft.courseCode,
+        sectionNo: inDraft.sectionNo,
+        credits: inDraft.credits,
+      };
+    }
+    const inCatalog = sections.find(
+      (candidate) =>
+        candidate.courseCode.trim().toUpperCase() === counterpart &&
+        candidate.sectionNo.trim() === section.sectionNo.trim()
+    );
+    if (inCatalog) {
+      return {
+        id: inCatalog.id,
+        courseCode: inCatalog.courseCode,
+        sectionNo: inCatalog.sectionNo,
+        credits: resolveNsuCredits(inCatalog.courseCode, inCatalog.credits),
+      };
+    }
+    const result = await catalogApi.getSections({
+      term: CURRENT_TERM,
+      search: counterpart,
+      page: 1,
+      limit: 500,
+    });
+    const found = result.items.find(
+      (candidate) =>
+        candidate.courseCode.trim().toUpperCase() === counterpart &&
+        candidate.sectionNo.trim() === section.sectionNo.trim()
+    );
+    return found
+      ? {
+          id: found.id,
+          courseCode: found.courseCode,
+          sectionNo: found.sectionNo,
+          credits: resolveNsuCredits(found.courseCode, found.credits),
+        }
+      : null;
+  };
+
+  const toggleDraftSection = async (section: EnrichedSection) => {
+    if (draftSectionIds.includes(section.id)) {
+      unstageDraftSection(section.id);
+      return;
+    }
+    const targetCode = section.courseCode.trim().toUpperCase();
+    const pair = theoryLabPair(targetCode);
+    let partner: { id: string; courseCode: string; sectionNo: string; credits: number } | null = null;
+    if (pair) {
+      const [theory, lab] = pair;
+      const counterpart = targetCode === theory ? lab : theory;
+      const zeroCreditLab = isZeroCreditLab(lab);
+      const completedCounterpart = passedCourseCodes.has(counterpart);
+      const retakeAttempt = hasBelowBPriorAttempt([targetCode, counterpart]);
+      // 0.0 Cr labs always pair same-section (even on retake); 1.0 Cr labs
+      // only require pairing on the first attempt.
+      const requiresPairing = zeroCreditLab || (!completedCounterpart && !retakeAttempt);
+      if (requiresPairing) {
+        partner = await findMatchingPartner(section, counterpart);
+        if (!partner) {
+          Alert.alert(
+            'Matching Section Unavailable',
+            zeroCreditLab
+              ? `0.0 Cr lab ${lab} must always be taken together with ${theory} in the same section (${section.sectionNo.trim()}).`
+              : `First-time enrollment in ${theory} requires ${lab} in the same section (${section.sectionNo.trim()}).`
+          );
+          return;
+        }
+      }
+    }
+
+    const partnerAlreadyStaged = Boolean(partner && draftSectionIds.includes(partner.id));
+    const removeCodes = new Set<string>([targetCode]);
+    if (partner && !partnerAlreadyStaged) removeCodes.add(partner.courseCode.trim().toUpperCase());
+    const remainingIds = draftSectionIds.filter((id) => {
+      if (id === section.id) return false;
+      const entry = (draftPlan?.sections ?? []).find((candidate) => candidate.id === id);
+      if (!entry) return true;
+      return !removeCodes.has(entry.courseCode.trim().toUpperCase());
+    });
+    const baseCredits = (draftPlan?.sections ?? [])
+      .filter((entry) => remainingIds.includes(entry.id))
+      .reduce((sum, entry) => sum + entry.credits, 0);
+    const sectionCredits = resolveNsuCredits(section.courseCode, section.credits);
+    const partnerCredits =
+      partner && !partnerAlreadyStaged
+        ? resolveNsuCredits(partner.courseCode, partner.credits)
+        : 0;
+    if (baseCredits + sectionCredits + partnerCredits > maxCredits) {
+      Alert.alert(
+        'Credit Cap Reached',
+        `This staged plan would total ${(baseCredits + sectionCredits + partnerCredits).toFixed(1)} / ${maxCredits}.0 credits.`
+      );
+      return;
+    }
+    const nextIds = [
+      ...remainingIds,
+      section.id,
+      ...(partner && !partnerAlreadyStaged ? [partner.id] : []),
+    ];
+    saveDraftPlanMutation.mutate(nextIds);
+  };
 
   const dropMutation = useMutation({
     mutationFn: (section: EnrichedSection) => studentApi.dropSection(section.id),
@@ -375,20 +499,16 @@ export default function CatalogScreen() {
     const pair = theoryLabPair(section.courseCode);
     if (pair) {
       const [theory, lab] = pair;
-      const counterpart = section.courseCode.trim().toUpperCase() === theory ? lab : theory;
+      const targetCode = section.courseCode.trim().toUpperCase();
+      const counterpart = targetCode === theory ? lab : theory;
+      const zeroCreditLab = isZeroCreditLab(lab);
       const completedCounterpart = passedCourseCodes.has(counterpart);
-      const hasRetakeAttempt = transcript.some((course) => {
-        const code = course.code.trim().toUpperCase();
-        if (code !== section.courseCode.trim().toUpperCase() && code !== counterpart) return false;
-        const grade = course.grade.trim().toUpperCase();
-        const points: Record<string, number> = {
-          A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2,
-          'C-': 1.7, 'D+': 1.3, D: 1, F: 0,
-        };
-        return grade === 'I' || grade === 'W' || (points[grade] !== undefined && points[grade] < 3.3);
-      });
+      const hasRetakeAttempt = hasBelowBPriorAttempt([targetCode, counterpart]);
+      // 0.0 Cr labs must always be paired with the parent theory in the exact
+      // same section (even on retake). 1.0 Cr lab retakes may be standalone.
+      const requiresPairing = zeroCreditLab || (!completedCounterpart && !hasRetakeAttempt);
 
-      if (!completedCounterpart && !hasRetakeAttempt) {
+      if (requiresPairing) {
         let partner = sections.find(
           (candidate) =>
             candidate.courseCode.trim().toUpperCase() === counterpart &&
@@ -409,13 +529,17 @@ export default function CatalogScreen() {
         }
         if (!partner) {
           Alert.alert(
-            'Matching Lab Section Unavailable',
-            `First-time enrollment in ${theory} requires ${lab} in the same section (${section.sectionNo}).`
+            'Matching Section Unavailable',
+            zeroCreditLab
+              ? `0.0 Cr lab ${lab} must always be taken together with ${theory} in the same section (${section.sectionNo}).`
+              : `First-time enrollment in ${theory} requires ${lab} in the same section (${section.sectionNo}).`
           );
           return;
         }
-        registrationSections = [section, partner];
-        pairedNotice = `Auto-paired ${counterpart} Sec ${partner.sectionNo} with ${section.courseCode} Sec ${section.sectionNo}.\n`;
+        if (!enrolledSections.some((enrollment) => enrollment.id === partner!.id)) {
+          registrationSections = [section, partner];
+          pairedNotice = `Auto-paired ${counterpart} Sec ${partner.sectionNo} with ${section.courseCode} Sec ${section.sectionNo}.\n`;
+        }
       }
     }
 
@@ -537,9 +661,7 @@ export default function CatalogScreen() {
                   <TouchableOpacity
                     style={styles.enrolledDropButton}
                     disabled={saveDraftPlanMutation.isPending}
-                    onPress={() => saveDraftPlanMutation.mutate(
-                      draftSectionIds.filter((id) => id !== section.id)
-                    )}
+                    onPress={() => unstageDraftSection(section.id)}
                     accessibilityLabel={`Unstage ${section.courseCode}`}
                   >
                     <X size={12} color={c.error} />
@@ -1018,12 +1140,16 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     gap: Spacing.sm,
   },
   filterPill: {
+    minHeight: 38,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     borderRadius: BorderRadius.full,
     backgroundColor: c.cardBackground,
     borderWidth: 1,
     borderColor: c.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
   },
   filterPillActive: {
     backgroundColor: c.nsuNavy,
