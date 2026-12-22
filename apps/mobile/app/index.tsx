@@ -8,6 +8,7 @@ import { Redirect } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { LoadingSpinner } from '@/components/UI';
+import { landingHrefForRole } from '@/lib/landing';
 
 export default function Index() {
   const { session, isReady } = useAuth();
@@ -28,5 +29,5 @@ export default function Index() {
     );
   }
 
-  return <Redirect href={session ? '/(tabs)/catalog' : '/login'} />;
+  return <Redirect href={session ? landingHrefForRole(session.role) : '/login'} />;
 }

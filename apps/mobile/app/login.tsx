@@ -47,6 +47,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { QUICK_SIGN_IN_TOKENS } from '@/constants/api';
+import { landingHrefForRole } from '@/lib/landing';
 import { NsuProgram } from '@/types/api';
 
 const QUICK_ACCOUNTS = [
@@ -148,7 +149,7 @@ export default function LoginScreen() {
   // Auto-redirect if already logged in (unless completing profile setup)
   useEffect(() => {
     if (isReady && session && !showProfileForm) {
-      router.replace('/(tabs)/catalog');
+      router.replace(landingHrefForRole(session.role));
     }
   }, [isReady, session, showProfileForm, router]);
 
@@ -220,7 +221,7 @@ export default function LoginScreen() {
       if (newSession.role === 'student' && !NSU_STUDENT_ID_REGEX.test(newSession.studentId)) {
         setShowProfileForm(true);
       } else {
-        router.replace('/(tabs)/catalog');
+        router.replace(landingHrefForRole(newSession.role));
       }
     } catch (error: any) {
       setOtpError(error.message ?? 'Invalid code. Please try again.');
@@ -240,7 +241,7 @@ export default function LoginScreen() {
       };
       await authApi.setStoredSession(enrichedSession);
       login(enrichedSession);
-      router.replace('/(tabs)/catalog');
+      router.replace(landingHrefForRole(enrichedSession.role));
     } catch (error: any) {
       await authApi.logout();
       Alert.alert(
@@ -271,6 +272,7 @@ export default function LoginScreen() {
       await updateProfile(studentId, name);
       setShowProfileForm(false);
       router.replace('/(tabs)/catalog');
+
     } catch (error: any) {
       setProfileError(error.message ?? 'Failed to save profile. Please try again.');
     } finally {
@@ -280,7 +282,7 @@ export default function LoginScreen() {
 
   const handleSkipProfile = () => {
     setShowProfileForm(false);
-    router.replace('/(tabs)/catalog');
+    router.replace(landingHrefForRole(session?.role));
   };
 
   if (!isReady) {

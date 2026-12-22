@@ -45,9 +45,22 @@ import {
   Bell,
   Trash2,
   RotateCcw,
+  Inbox,
+  ShieldAlert,
+  Timer,
+  Database,
 } from 'lucide-react-native';
 
-type TabName = 'catalog' | 'schedule' | 'transcript' | 'faculty' | 'admin';
+type TabName =
+  | 'catalog'
+  | 'schedule'
+  | 'transcript'
+  | 'faculty'
+  | 'seat-requests'
+  | 'exceptions'
+  | 'admin'
+  | 'timers'
+  | 'db';
 
 const NAV_ITEMS: {
   name: TabName;
@@ -63,7 +76,7 @@ const NAV_ITEMS: {
     label: 'Course Radar',
     subtitle: 'Browse sections & enroll',
     icon: BookOpen,
-    roles: ['student', 'faculty', 'admin'],
+    roles: ['student'],
   },
   {
     name: 'schedule',
@@ -71,7 +84,7 @@ const NAV_ITEMS: {
     label: 'Auto-Advisor',
     subtitle: 'Plans & weekly schedule',
     icon: CalendarDays,
-    roles: ['student', 'faculty', 'admin'],
+    roles: ['student'],
   },
   {
     name: 'transcript',
@@ -79,22 +92,54 @@ const NAV_ITEMS: {
     label: 'Transcript',
     subtitle: 'Completed courses & program',
     icon: FileCheck2,
-    roles: ['student', 'faculty', 'admin'],
+    roles: ['student'],
   },
   {
     name: 'faculty',
     href: '/(tabs)/faculty',
-    label: 'My Sections',
-    subtitle: 'Attendance & seat requests',
+    label: 'My & Dept Courses',
+    subtitle: 'Sections & room-aware capacity',
     icon: Users,
+    roles: ['faculty'],
+  },
+  {
+    name: 'seat-requests',
+    href: '/(tabs)/seat-requests',
+    label: 'Seat Requests',
+    subtitle: 'ITN 1-click approve & auto-enroll',
+    icon: Inbox,
+    roles: ['faculty'],
+  },
+  {
+    name: 'exceptions',
+    href: '/(tabs)/exceptions',
+    label: 'Exceptions',
+    subtitle: 'Approve / Reject / In-Person queue',
+    icon: ShieldAlert,
     roles: ['faculty'],
   },
   {
     name: 'admin',
     href: '/(tabs)/admin',
-    label: 'Admin',
+    label: 'System Health',
     subtitle: 'Health & integrations',
     icon: ShieldCheck,
+    roles: ['admin'],
+  },
+  {
+    name: 'timers',
+    href: '/(tabs)/timers',
+    label: 'Student Timers',
+    subtitle: 'Advising schedule, reset & credit cap',
+    icon: Timer,
+    roles: ['admin'],
+  },
+  {
+    name: 'db',
+    href: '/(tabs)/db',
+    label: 'DB Quick-Edit',
+    subtitle: 'Users, courses, sections & requests',
+    icon: Database,
     roles: ['admin'],
   },
 ];
@@ -293,6 +338,7 @@ export default function TabsLayout() {
           name="catalog"
           options={{
             title: 'Course Radar',
+            href: role === 'student' ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <BookOpen size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
             ),
@@ -302,6 +348,7 @@ export default function TabsLayout() {
           name="schedule"
           options={{
             title: 'Auto-Advisor',
+            href: role === 'student' ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <CalendarDays size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
             ),
@@ -311,6 +358,7 @@ export default function TabsLayout() {
           name="transcript"
           options={{
             title: 'Transcript',
+            href: role === 'student' ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <FileCheck2 size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
             ),
@@ -319,7 +367,7 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="faculty"
           options={{
-            title: 'My Sections',
+            title: 'My & Dept Courses',
             href: isFacultyRole ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <Users size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
@@ -327,12 +375,52 @@ export default function TabsLayout() {
           }}
         />
         <Tabs.Screen
+          name="seat-requests"
+          options={{
+            title: 'Seat Requests',
+            href: isFacultyRole ? undefined : null,
+            tabBarIcon: ({ color, focused }) => (
+              <Inbox size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="exceptions"
+          options={{
+            title: 'Exceptions',
+            href: isFacultyRole ? undefined : null,
+            tabBarIcon: ({ color, focused }) => (
+              <ShieldAlert size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+            ),
+          }}
+        />
+        <Tabs.Screen
           name="admin"
           options={{
-            title: 'Admin',
+            title: 'System Health',
             href: role === 'admin' ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <ShieldCheck size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="timers"
+          options={{
+            title: 'Student Timers',
+            href: role === 'admin' ? undefined : null,
+            tabBarIcon: ({ color, focused }) => (
+              <Timer size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="db"
+          options={{
+            title: 'DB Quick-Edit',
+            href: role === 'admin' ? undefined : null,
+            tabBarIcon: ({ color, focused }) => (
+              <Database size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
             ),
           }}
         />
