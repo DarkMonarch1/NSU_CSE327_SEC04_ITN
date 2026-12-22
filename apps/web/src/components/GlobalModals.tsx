@@ -400,13 +400,53 @@ export function GlobalModals() {
             </div>
 
             {modalPayload?.tuition && (
-              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
-                <span className="font-semibold">Tuition Fee</span>
-                <span className="font-mono font-bold tabular-nums">
-                  {Number(modalPayload.tuition.totalCredits).toFixed(1)} Cr &times;{' '}
-                  {Number(modalPayload.tuition.ratePerCredit).toLocaleString('en-US')} BDT ={' '}
-                  {Number(modalPayload.tuition.totalTuition).toLocaleString('en-US')} BDT
-                </span>
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold">Tuition Fee (Billable Credits)</span>
+                  <span className="font-mono font-bold tabular-nums">
+                    {Number(
+                      modalPayload.tuition.billableCredits ?? modalPayload.tuition.totalCredits
+                    ).toFixed(1)}{' '}
+                    Cr &times; {Number(modalPayload.tuition.ratePerCredit).toLocaleString('en-US')}{' '}
+                    BDT ={' '}
+                    {Number(
+                      modalPayload.tuition.tuitionSubtotal ?? modalPayload.tuition.totalTuition
+                    ).toLocaleString('en-US')}{' '}
+                    BDT
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-[11px]">
+                  <span>Academic Credits (degree / cap)</span>
+                  <span className="font-mono tabular-nums">
+                    {Number(
+                      modalPayload.tuition.academicCredits ?? modalPayload.tuition.totalCredits
+                    ).toFixed(1)}{' '}
+                    Cr
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-[11px]">
+                  <span>
+                    Fixed Semester Fees (Computer Lab 3,500 + Library 2,500 + Student Activity
+                    3,500)
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {Number(modalPayload.tuition.fixedFeeSubtotal ?? 9500).toLocaleString('en-US')}{' '}
+                    BDT
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-1 border-t border-emerald-200 font-bold">
+                  <span>Total Semester Payable</span>
+                  <span className="font-mono tabular-nums">
+                    {Number(
+                      modalPayload.tuition.grandTotal ??
+                        Number(
+                          modalPayload.tuition.tuitionSubtotal ??
+                            modalPayload.tuition.totalTuition
+                        ) + 9500
+                    ).toLocaleString('en-US')}{' '}
+                    BDT
+                  </span>
+                </div>
               </div>
             )}
 

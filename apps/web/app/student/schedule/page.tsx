@@ -11,6 +11,8 @@ import {
   toCourseSection,
   resolveNsuCredits,
   resolveTuitionRatePerCredit,
+  resolveBillableCredits,
+  NSU_FIXED_SEMESTER_FEES,
   formatBdt,
   formatTimeRange,
   EnrichedApiSection
@@ -153,14 +155,24 @@ export default function StudentSchedulePage() {
     receipt?.tuition?.ratePerCredit ??
     session?.tuitionRatePerCredit ??
     resolveTuitionRatePerCredit(student.id);
-  const slipTotalCredits = receipt?.tuition?.totalCredits ??
-    Number(
-      slipSections
-        .reduce((sum, section) => sum + resolveNsuCredits(section.courseCode, section.credits), 0)
-        .toFixed(2)
-    );
-  const slipTotalTuition =
-    receipt?.tuition?.totalTuition ?? Math.round(slipTotalCredits * slipRatePerCredit * 100) / 100;
+  const slipAcademicCredits = Number(
+    slipSections
+      .reduce((sum, section) => sum + resolveNsuCredits(section.courseCode, section.credits), 0)
+      .toFixed(2)
+  );
+  const slipBillableCredits = Number(
+    slipSections
+      .reduce(
+        (sum, section) =>
+          sum + resolveBillableCredits(resolveNsuCredits(section.courseCode, section.credits)),
+        0
+      )
+      .toFixed(2)
+  );
+  const slipTuitionSubtotal = Math.round(slipBillableCredits * slipRatePerCredit * 100) / 100;
+  const slipFixedFees = NSU_FIXED_SEMESTER_FEES;
+  const slipFixedFeeSubtotal = slipFixedFees.subtotal;
+  const slipGrandTotal = Math.round((slipTuitionSubtotal + slipFixedFeeSubtotal) * 100) / 100;
 
   // Interactive slot picker state
   const [slotModal, setSlotModal] = useState<{ day: string; slot: SlotDef } | null>(null);
@@ -693,7 +705,12 @@ export default function StudentSchedulePage() {
                             </td>
                             <td className="py-2.5 px-3 font-mono text-slate-700">{section.timeSlot || 'TBA'}</td>
                             <td className="py-2.5 px-3 font-mono font-bold text-right text-indigo-700 tabular-nums">
-                              {credits.toFixed(1)}
+                              <div>{credits.toFixed(1)}</div>
+                              {credits === 0 && (
+                                <div className="text-[9px] font-semibold text-amber-700 whitespace-nowrap">
+                                  Billed as 1.0 Cr Lab*
+                                </div>
+                              )}
                             </td>
                           </tr>
                         );
@@ -703,23 +720,55 @@ export default function StudentSchedulePage() {
                 </table>
               </div>
 
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1.5">
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-2">
                 <div className="font-bold text-emerald-900 uppercase tracking-wider text-[10px]">
                   Fee Breakdown
                 </div>
-                <div className="flex items-center justify-between text-emerald-900 font-mono tabular-nums">
+                <div className="flex items-center justify-between gap-3 text-emerald-900 font-mono tabular-nums">
+                  <span>Academic Credits (toward degree &amp; cap)</span>
+                  <span className="font-bold">{slipAcademicCredits.toFixed(1)} Cr</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-emerald-900 font-mono tabular-nums">
                   <span>
-                    Total Credits &times; Rate per Credit = Total Tuition
+                    Billable Credits &times; Rate ({formatBdt(slipRatePerCredit)})
                   </span>
                   <span className="font-bold">
-                    {slipTotalCredits.toFixed(1)} Cr &times; {formatBdt(slipRatePerCredit)} ={' '}
-                    {formatBdt(slipTotalTuition)}
+                    {slipBillableCredits.toFixed(1)} Cr &times; {formatBdt(slipRatePerCredit)} ={' '}
+                    {formatBdt(slipTuitionSubtotal)}
+                  </span>
+                </div>
+                <div className="h-px bg-emerald-200" />
+                <div className="font-bold text-emerald-900 uppercase tracking-wider text-[10px]">
+                  Mandatory Fixed Semester Fees
+                </div>
+                <div className="flex items-center justify-between gap-3 text-emerald-900 font-mono tabular-nums">
+                  <span>Computer Lab Fee</span>
+                  <span>{formatBdt(slipFixedFees.computerLabFee)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-emerald-900 font-mono tabular-nums">
+                  <span>Library Fee</span>
+                  <span>{formatBdt(slipFixedFees.libraryFee)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-emerald-900 font-mono tabular-nums">
+                  <span>Student Activity Fee</span>
+                  <span>{formatBdt(slipFixedFees.studentActivityFee)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-emerald-900 font-mono font-bold tabular-nums">
+                  <span>Fixed Semester Fee Subtotal</span>
+                  <span>{formatBdt(slipFixedFeeSubtotal)}</span>
+                </div>
+                <div className="h-px bg-emerald-200" />
+                <div className="flex items-center justify-between gap-3 text-emerald-950 font-bold">
+                  <span>Total Semester Payable (Grand Total)</span>
+                  <span className="font-mono tabular-nums text-sm">
+                    {formatBdt(slipGrandTotal)}
                   </span>
                 </div>
                 <div className="text-[10px] text-emerald-800">
+                  * 0.0 Cr labs stay 0.0 academic credit but are billed as 1.0 Cr lab for tuition.
                   Per-credit rate for {slipBatchDisplay(session?.batchCode ?? student.id.slice(0, 3))}:{' '}
                   {slipRatePerCredit < 8000 ? '6,500 BDT (batch < 253)' : '8,000 BDT (batch ≥ 253)'}.
-                  0.0 Cr labs are billed 0 BDT.
+                  Fixed Semester Fees: 3,500 + 2,500 + 3,500 = 9,500 BDT.
                 </div>
               </div>
             </div>

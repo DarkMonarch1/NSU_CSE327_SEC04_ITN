@@ -786,10 +786,33 @@ export function resolveNsuCredits(courseCode: string, rawCredits?: number): numb
   return Number.isFinite(credits) && credits > 0 ? credits : 3;
 }
 
+export interface NsuFixedSemesterFees {
+  computerLabFee: number;
+  libraryFee: number;
+  studentActivityFee: number;
+  subtotal: number;
+}
+
+/** Mandatory NSU fixed semester fees (BDT). */
+export const NSU_FIXED_SEMESTER_FEES: NsuFixedSemesterFees = Object.freeze({
+  computerLabFee: 3500,
+  libraryFee: 2500,
+  studentActivityFee: 3500,
+  subtotal: 9500
+});
+
 export interface NsuTuitionSummary {
   batchCode: string | null;
   ratePerCredit: number;
+  academicCredits: number;
+  billableCredits: number;
+  tuitionSubtotal: number;
+  fixedFees: NsuFixedSemesterFees;
+  fixedFeeSubtotal: number;
+  grandTotal: number;
+  /** @deprecated alias of academicCredits for older payloads. */
   totalCredits: number;
+  /** @deprecated alias of tuitionSubtotal for older payloads. */
   totalTuition: number;
 }
 
@@ -798,6 +821,12 @@ export function resolveTuitionRatePerCredit(studentId: string | null | undefined
   const id = String(studentId ?? '').trim();
   if (!/^\d{10}$/.test(id)) return 8000;
   return Number(id.slice(0, 3)) < 253 ? 6500 : 8000;
+}
+
+/** 0.0 Cr labs bill as 1.0 credit; all other courses bill their academic credits. */
+export function resolveBillableCredits(academicCredits: number): number {
+  const normalized = Number.isFinite(academicCredits) ? Math.max(0, academicCredits) : 0;
+  return normalized === 0 ? 1 : normalized;
 }
 
 export function formatBdt(amount: number): string {
@@ -811,16 +840,30 @@ export function summarizeTuition(
   const id = String(studentId ?? '').trim();
   const batchCode = /^\d{10}$/.test(id) ? id.slice(0, 3) : null;
   const ratePerCredit = resolveTuitionRatePerCredit(studentId);
-  const totalCredits = Number(
-    lineItems
-      .reduce((sum, item) => sum + (Number.isFinite(item.credits) ? Math.max(0, item.credits) : 0), 0)
-      .toFixed(2)
-  );
+  let academicCredits = 0;
+  let billableCredits = 0;
+  for (const item of lineItems) {
+    const academic = Number.isFinite(item.credits) ? Math.max(0, item.credits) : 0;
+    academicCredits += academic;
+    billableCredits += resolveBillableCredits(academic);
+  }
+  const roundedAcademic = Number(academicCredits.toFixed(2));
+  const roundedBillable = Number(billableCredits.toFixed(2));
+  const tuitionSubtotal = Math.round(roundedBillable * ratePerCredit * 100) / 100;
+  const fixedFees = NSU_FIXED_SEMESTER_FEES;
+  const fixedFeeSubtotal = fixedFees.subtotal;
+  const grandTotal = Math.round((tuitionSubtotal + fixedFeeSubtotal) * 100) / 100;
   return {
     batchCode,
     ratePerCredit,
-    totalCredits,
-    totalTuition: Math.round(totalCredits * ratePerCredit * 100) / 100
+    academicCredits: roundedAcademic,
+    billableCredits: roundedBillable,
+    tuitionSubtotal,
+    fixedFees,
+    fixedFeeSubtotal,
+    grandTotal,
+    totalCredits: roundedAcademic,
+    totalTuition: tuitionSubtotal
   };
 }
 

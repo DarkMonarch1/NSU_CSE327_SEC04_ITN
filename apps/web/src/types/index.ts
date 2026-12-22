@@ -153,6 +153,17 @@ export interface ScheduleReceipt {
   tuition?: {
     batchCode: string | null;
     ratePerCredit: number;
+    academicCredits: number;
+    billableCredits: number;
+    tuitionSubtotal: number;
+    fixedFees: {
+      computerLabFee: number;
+      libraryFee: number;
+      studentActivityFee: number;
+      subtotal: number;
+    };
+    fixedFeeSubtotal: number;
+    grandTotal: number;
     totalCredits: number;
     totalTuition: number;
   };
