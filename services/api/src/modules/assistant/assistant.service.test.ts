@@ -264,6 +264,7 @@ describe('SmartAdvisor assistant deterministic fallback', () => {
     expect(tuition.source).toBe('fallback');
     expect(tuition.answer).toContain('6,500 BDT');
     expect(tuition.answer).toContain('8,000 BDT');
+    expect(tuition.answer).toContain('9,500 BDT');
 
     const batch = await service.ask({
       session: studentSession,
