@@ -151,7 +151,10 @@ describe('graduation target profile preference', () => {
     expect(savedProfile.body.session.targetSemestersLeft).toBe(4);
     expect(savedProfile.body.session.targetSemestersRemaining).toBe(4);
     expect(savedProfile.body.session.batchLabel).toBe('Batch 241 • Spring 2024');
-    expect(savedProfile.body.session.academicSystem).toBe('Bi-Semester');
+    expect(savedProfile.body.session.academicSystem).toBe('Tri-Semester');
+    expect(savedProfile.body.session.academicSystemLabel).toBe(
+      'Tri-Semester (2 Bi-Sem + Tri-Sem)'
+    );
     expect(savedProfile.body.session.programYears).toBe(4);
 
     const currentSession = await request(app)

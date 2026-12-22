@@ -88,6 +88,11 @@ describe('SmartAdvisor assistant guardrail', () => {
     expect(isOnTopicQuestion('How do I request a full seat?')).toBe(true);
     expect(isOnTopicQuestion('What are NSU lab & 499 credits?')).toBe(true);
     expect(isOnTopicQuestion('How do I upload my RDS3 PDF?')).toBe(true);
+    expect(isOnTopicQuestion('can I not edit the database tables from phone?')).toBe(true);
+    expect(isOnTopicQuestion('What is the tuition fee for batch 241?')).toBe(true);
+    expect(isOnTopicQuestion('What is the batch timeline for 241?')).toBe(true);
+    expect(isOnTopicQuestion('How do student timers work for admin?')).toBe(true);
+    expect(isOnTopicQuestion('What tabs do faculty and chairman get on mobile?')).toBe(true);
     expect(isOnTopicQuestion('Explain quantum entanglement')).toBe(false);
   });
 });
@@ -235,6 +240,47 @@ describe('SmartAdvisor assistant deterministic fallback', () => {
     expect(result.answer).toContain('3.64');
     expect(result.answer).toContain('96');
     expect(result.answer).toContain('Senior');
+  });
+
+  it('answers database quick-edit-from-phone questions accurately', async () => {
+    const result = await service.ask({
+      session: facultySession,
+      message: 'can I not edit the database tables from phone?'
+    });
+    expect(result.source).toBe('fallback');
+    expect(result.answer).toContain('Web Admin Hub');
+    expect(result.answer).toContain('Mobile DB Quick-Edit tab');
+    expect(result.answer).toContain('users');
+    expect(result.answer).toContain('courses');
+    expect(result.answer).toContain('sections');
+    expect(result.answer).toContain('seat_requests');
+  });
+
+  it('answers tuition, batch timeline and mobile role-tab questions', async () => {
+    const tuition = await service.ask({
+      session: studentSession,
+      message: 'How much is the tuition fee per credit?'
+    });
+    expect(tuition.source).toBe('fallback');
+    expect(tuition.answer).toContain('6,500 BDT');
+    expect(tuition.answer).toContain('8,000 BDT');
+
+    const batch = await service.ask({
+      session: studentSession,
+      message: 'How does the 241 batch timeline work?'
+    });
+    expect(batch.source).toBe('fallback');
+    expect(batch.answer).toContain('Bi-Semester');
+    expect(batch.answer).toContain('Tri-Semester');
+
+    const tabs = await service.ask({
+      session: facultySession,
+      message: 'What tabs do faculty and chairman get on mobile?'
+    });
+    expect(tabs.source).toBe('fallback');
+    expect(tabs.answer).toContain('My & Dept Courses');
+    expect(tabs.answer).toContain('Seat Requests');
+    expect(tabs.answer).toContain('Exceptions');
   });
 
   it('rejects a blank message with a ValidationError', async () => {

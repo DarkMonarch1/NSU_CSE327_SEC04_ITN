@@ -241,12 +241,37 @@ describe('NSU program curriculum pools', () => {
 });
 
 describe('NSU credit resolver', () => {
-  it('resolves labs, 498R and 499A/499B credits', () => {
-    expect(resolveNsuCredits('CSE 215L', 3)).toBe(1);
-    expect(resolveNsuCredits('CSE 225L', 3)).toBe(1);
-    expect(resolveNsuCredits('CSE 231L', 3)).toBe(1);
-    expect(resolveNsuCredits('EEE 141L')).toBe(1);
+  it('resolves 0.0 Cr co-requisite labs as zero credits', () => {
+    for (const code of [
+      'CSE 225L',
+      'CSE 231L',
+      'CSE 311L',
+      'CSE 331L',
+      'EEE 211L',
+      'EEE 241L',
+      'EEE 311L',
+      'EEE 342L',
+      'EEE 362L'
+    ]) {
+      expect(resolveNsuCredits(code, 3), code).toBe(0);
+      expect(resolveNsuCredits(code), code).toBe(0);
+    }
+  });
+
+  it('resolves 1.0 Cr labs, 498R, CSE 299 and 499A/499B credits', () => {
+    for (const code of [
+      'CSE 115L',
+      'CSE 215L',
+      'PHY 107L',
+      'PHY 108L',
+      'CHE 101L',
+      'BIO 103L',
+      'EEE 141L'
+    ]) {
+      expect(resolveNsuCredits(code, 3), code).toBe(1);
+    }
     expect(resolveNsuCredits('CSE 498R', 3)).toBe(1);
+    expect(resolveNsuCredits('CSE 299', 3)).toBe(1);
     expect(resolveNsuCredits('CSE 499A', 3)).toBe(1.5);
     expect(resolveNsuCredits('CSE 499B', 3)).toBe(1.5);
   });

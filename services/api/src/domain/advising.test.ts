@@ -193,15 +193,57 @@ describe('evaluateSelection', () => {
     expect(findings.map((finding) => finding.code)).not.toContain('COREQUISITE_SECTION_MISMATCH');
   });
 
-  it('allows a standalone lab retake after a below-B+ prior attempt', () => {
+  it('allows a standalone 1.0 Cr lab retake after a below-B+ prior attempt', () => {
     const findings = evaluateSelection(
-      record({ completedCourses: [{ code: 'CSE 311L', grade: 'B' }] }),
+      record({ completedCourses: [{ code: 'CSE 115L', grade: 'B' }] }),
       [],
-      { section: section({ courseCode: 'CSE 311L', sectionNo: '04' }), credits: 1 },
-      course({ code: 'CSE 311L', prerequisiteCodes: [] })
+      { section: section({ courseCode: 'CSE 115L', sectionNo: '04' }), credits: 1 },
+      course({ code: 'CSE 115L', prerequisiteCodes: [] })
     );
 
     expect(findings.map((finding) => finding.code)).not.toContain('COREQUISITE_MISSING');
+  });
+
+  it('requires a 0.0 Cr lab retake to pair with its parent theory in the same section', () => {
+    const retakeRecord = record({ completedCourses: [{ code: 'CSE 225L', grade: 'B' }] });
+    const labCourse = course({ code: 'CSE 225L', prerequisiteCodes: [] });
+
+    const standalone = evaluateSelection(
+      retakeRecord,
+      [],
+      { section: section({ courseCode: 'CSE 225L', sectionNo: '04' }), credits: 0 },
+      labCourse
+    );
+    expect(standalone.map((finding) => finding.code)).toContain('COREQUISITE_MISSING');
+
+    const mismatchedTheory = {
+      section: section({ courseCode: 'CSE 225', sectionNo: '05', id: 'CSE225-05' }),
+      credits: 3
+    };
+    const mismatch = evaluateSelection(
+      retakeRecord,
+      [],
+      { section: section({ courseCode: 'CSE 225L', sectionNo: '04' }), credits: 0 },
+      labCourse,
+      DEFAULT_ADVISING_POLICY,
+      [mismatchedTheory]
+    );
+    expect(mismatch.map((finding) => finding.code)).toContain('COREQUISITE_SECTION_MISMATCH');
+
+    const matchedTheory = {
+      section: section({ courseCode: 'CSE 225', sectionNo: '04', id: 'CSE225-04' }),
+      credits: 3
+    };
+    const paired = evaluateSelection(
+      retakeRecord,
+      [],
+      { section: section({ courseCode: 'CSE 225L', sectionNo: '04' }), credits: 0 },
+      labCourse,
+      DEFAULT_ADVISING_POLICY,
+      [matchedTheory]
+    );
+    expect(paired.map((finding) => finding.code)).not.toContain('COREQUISITE_MISSING');
+    expect(paired.map((finding) => finding.code)).not.toContain('COREQUISITE_SECTION_MISMATCH');
   });
 
   it('returns no findings for a clean, eligible selection', () => {

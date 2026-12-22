@@ -110,9 +110,20 @@ const DOMAIN_PATTERNS: readonly RegExp[] = [
   /\b(schedules?|timetables?|auto[\s-]?advisor|advisors?|advising|recommendations?|plans?|planner|milestone|minimize\s+gaps)\b/i,
   /\b(seats?|capacity|enroll(?:ed|ment)?|register(?:ed|ation)?|drop|un-enroll|waitlist)\b/i,
   /\b(degrees?|programs?|graduation|standing|freshman|sophomore|junior|senior)\b/i,
-  /\b(faculty|admin|itn|intisar|naheen|approval|approve|reject|escalations?)\b/i,
+  /\b(faculty|admin|administrator|itn|intisar|naheen|approval|approve|reject|escalations?)\b/i,
   /\b(labs?|499a|499b|499|498r|498|research|thesis|capstone)\b/i,
-  /\b(full\s+seat|in-person|email|upload|pdf|mobile|apk|ipa|android|ios)\b/i
+  /\b(full\s+seat|in-person|email|upload|pdf|mobile|apk|ipa|android|ios)\b/i,
+  // SmartAdvisor web/mobile app, database quick-edit, admin/faculty tooling,
+  // tuition/batch/lab/retake, and registration vocabulary.
+  /\b(database|databases|db|tables?|quick[\s-]?edit|backoffice|back[\s-]?office)\b/i,
+  /\b(edit|update|modify|delete|view|browse|manage)\b/i,
+  /\b(phone|phones|mobile\s+app|app|web|website|portal|browser|login|sign\s?in|dashboard)\b/i,
+  /\b(admin\s+\w+|system\s+health|student\s+timers?|advising\s+timers?|advising\s+window|credit\s+limit|override)\b/i,
+  /\b(chairman|chair|dept\s+courses|department\s+courses|my\s+sections?|exceptions?|in[\s-]?person|seat\s+requests?)\b/i,
+  /\b(tuition|fees?|bdt|taka|per[\s-]?credit|payment|cost)\b/i,
+  /\b(batch|batches|bi[\s-]?sem(?:ester)?|tri[\s-]?sem(?:ester)?|intake)\b/i,
+  /\b(retake|retaking|repeat|waiver|withdraw|transcript|upload|pdf|export|print|slip)\b/i,
+  /\b(pair|paired|pairing|same\s+section|standalone|0\.0\s*cr|1\.0\s*cr|zero[\s-]?credit)\b/i
 ];
 
 const COURSE_CODE_PATTERN = /\b([A-Za-z]{2,4})\s?-?\s?(\d{3}[A-Za-z]?)\b/g;
@@ -122,10 +133,14 @@ const FEATURE_KNOWLEDGE = [
   'RDS4 Term 271 Course Radar lists the live offered sections, seats, prerequisites and department tabs.',
   'Completed Courses supports transcript logging plus NSU RDS3 Grade History PDF upload, which parses (COURSE_CODE, GRADE) pairs and merges them into the saved transcript.',
   'NSU program auto-detection resolves 18 NSU programs from the last two digits of the 10-digit student ID and attaches programCode/programName to the session.',
-  'NSU credit rules: lab courses (code ending in L) are 1.0 Cr, 498R is 1.0 Cr, and 499A/499B are 1.5 Cr each; other courses default to 3.0 Cr.',
+  'NSU credit rules: CSE 225L, CSE 231L, CSE 311L, CSE 331L and EEE 211L/241L/311L/342L/362L are official 0.0 Cr co-requisite labs; CSE 115L, CSE 215L, PHY 107L, PHY 108L, CHE 101L, BIO 103L, EEE 141L, CSE 498R and CSE 299 are 1.0 Cr; 499A/499B are 1.5 Cr each; other courses default to 3.0 Cr.',
+  'Lab pairing rules: first-time attempts must pair theory + lab (CSE 115+115L, 215+215L, 225+225L, 231+231L, 311+311L, 331+331L, PHY 107+107L, 108+108L, CHE 101+101L, BIO 103+103L, EEE 141+141L) in the exact same section — staging one auto-pairs the other and un-staging removes both. On retake (< B+), 0.0 Cr labs (CSE 225L/231L/311L/331L) must STILL be taken with their parent theory in the same section; 1.0 Cr labs (CSE 115L, 215L, PHY 107L, 108L, CHE 101L, BIO 103L, EEE 141L) may be retaken standalone or in a different section.',
+  'NSU tuition is computed per credit from the first 3 digits (batch code) of the 10-digit student ID: batch < 253 (241, 242, 251, 252) is 6,500 BDT/credit; batch >= 253 (253, 261, 271) is 8,000 BDT/credit. 0.0 Cr labs are billed 0 BDT. A printable/downloadable Advised Slip & Fee Summary is available after advising confirmation on the web Schedule page and the mobile Schedule tab.',
+  'NSU batch timeline: Tri-Semester through 231 (Spring 2023), Bi-Semester for 232 (Fall 2023), 241 (Spring 2024) and 242 (Fall 2024), then Tri-Semester again from 251 (Spring 2025: 251, 252, 253, 261, 262, 263, 271). 232–242 batches are labeled Tri-Semester (2 Bi-Sem + Tri-Sem) against a 12-semester (4-year) or 15-semester (5-year B.Pharm/B.Arch) total.',
   'The Dual-Algorithm Auto-Advisor generates two plans: Milestone First (unlocks downstream prerequisites) and Minimize Gaps (least idle time). It excludes completed/enrolled courses, pairs theory+lab from the same section, enforces the prerequisite DAG, gates 400-level capstone/research (498R/499A/499B) until earned credits >= 90, honors preference weights, target credits 9/12/15/18, and day codes Sun/Tue (ST), Mon/Wed (MW), Thu/Sat (RA).',
   'Full-section seat requests are routed exclusively to course supervisor Intisar Tahmid Naheen [ITN] at intisar.naheen@northsouth.edu with 1-click email approval and an in-app approval queue; approval auto-enrolls the student. Faculty also have room-aware seat expansion up to the physical room limit.',
-  'The mobile companion ships as Android .apk and iOS .ipa builds and shares the same API, programCode-aware advisor, and drop/un-enroll actions.'
+  'Mobile companion apps ship as Android .apk and iOS .ipa builds and use role-specific bottom tabs: Student (Course Radar, Auto-Advisor, Transcript), Faculty/Chairman (My & Dept Courses with room-aware capacity expansion, Seat Requests with ITN 1-click approve & auto-enroll, Exceptions with Approve/Reject/In-Person queue), and Admin (System Health, Student Timers with per-student advising schedule, timer reset and credit limit override, and DB Quick-Edit with inline view & edit for users, courses, sections and seat_requests).',
+  'Admin accounts can view and edit users, courses, sections, and seat_requests directly from both the Web Admin Hub and the Mobile DB Quick-Edit tab (GET /api/admin/db/:table, PATCH /api/admin/db/:table/:id), and manage Student Timers via /api/admin/students/advising-windows.'
 ].join(' ');
 
 function isOffTopic(message: string): boolean {
@@ -532,6 +547,43 @@ export class AssistantService {
       body =
         'SmartAdvisor\'s Auto-Advisor generates Term 271 schedules with two algorithms: Milestone First (prioritizes courses that unlock the most downstream prerequisites) and Minimize Gaps (prioritizes a compact weekly timetable with the least idle time). It excludes courses you already completed or are enrolled in, pairs theory + lab only from the same section, enforces the strict prerequisite DAG, and gates 400-level capstone/research courses (498R/499A/499B) until you have at least 90 earned credits. Your prerequisite/gap/preference weight sliders, target credit options (9/12/15/18 Cr), and day patterns Sun/Tue (ST), Mon/Wed (MW), Thu/Sat (RA) directly affect plan scoring.';
     } else if (
+      includesAny(
+        'database',
+        'databases',
+        'db quick',
+        'db table',
+        'quick-edit',
+        'quick edit',
+        'seat_requests',
+        'edit the database',
+        'edit database',
+        'from phone',
+        'from my phone'
+      )
+    ) {
+      body =
+        'Yes — you can. Admin accounts can now view and edit users, courses, sections, and seat_requests directly from both the Web Admin Hub and the Mobile DB Quick-Edit tab (backed by GET /api/admin/db/:table and PATCH /api/admin/db/:table/:id), so you no longer need a desktop to make inline database edits. Student and Faculty accounts cannot edit database tables — they only see their own role-specific tabs.';
+    } else if (
+      includesAny('student timer', 'student timers', 'advising timer', 'advising window', 'timer reset', 'credit limit override', 'timer')
+    ) {
+      body =
+        'Admins manage per-student advising schedules from the Mobile Student Timers tab (or the Web Admin Hub): set each student\'s advising start time and duration, reset the timer instantly, and override that student\'s credit limit. This uses GET /api/admin/students/advising-windows and PUT /api/admin/students/:email/advising-window (advisingStartsAt, advisingDurationMinutes, resetNow).';
+    } else if (
+      includesAny('chairman', 'dept courses', 'department courses', 'my & dept', 'my sections', 'faculty tab', 'faculty tabs', 'exceptions', 'in-person queue')
+    ) {
+      body =
+        'Faculty and Chairman accounts get dedicated mobile tabs: My & Dept Courses (room-aware capacity expansion up to the physical room limit), Seat Requests (ITN 1-click approve & auto-enroll), and Exceptions (Approve / Reject / In-Person queue). Student-only tabs (Course Radar, Auto-Advisor, Transcript) are hidden for these roles.';
+    } else if (
+      includesAny('tuition', 'fee', 'fees', 'bdt', 'taka', 'per credit', 'per-credit', 'fee slip', 'advised slip')
+    ) {
+      body =
+        'NSU tuition is billed per credit by batch (first 3 digits of your 10-digit NSU ID): batch < 253 (e.g. 241, 242, 251, 252) is 6,500 BDT/credit; batch >= 253 (e.g. 253, 261, 271) is 8,000 BDT/credit. 0.0 Cr labs (CSE 225L, 231L, 311L, 331L) are billed 0 BDT. After confirming advising on the Web Schedule page or Mobile Schedule tab, use "Download / Print Advised Slip & Fee Summary" to get the printable slip with your courses, transaction receipt and total tuition.';
+    } else if (
+      includesAny('bi-sem', 'bi sem', 'tri-sem', 'tri sem', 'batch', 'batches', 'intake')
+    ) {
+      body =
+        'NSU switched from Tri-Semester to Bi-Semester for 232 (Fall 2023), 241 (Spring 2024) and 242 (Fall 2024), then returned to Tri-Semester from 251 (Spring 2025: 251, 252, 253, 261, 262, 263, 271). A 241 batch student has completed 2 Bi-Semesters (241, 242) and then continues through the Tri-Semester sequence against a 12-semester (4-year) or 15-semester (5-year B.Pharm/B.Arch) total; 232–242 batches are labeled Tri-Semester (2 Bi-Sem + Tri-Sem).';
+    } else if (
       includesAny('full seat', 'seat request', 'request a seat', 'section is full', 'section full', 'waitlist', 'capacity expansion', 'expand capacity')
     ) {
       body =
@@ -545,7 +597,7 @@ export class AssistantService {
       includesAny('lab', '499', '498r', 'credit rule', 'credits rule', 'how many credits', 'credit', 'credits')
     ) {
       body =
-        'NSU credit rules in SmartAdvisor: lab courses (course codes ending in L) are 1.0 Cr, 498R research/project is 1.0 Cr, and 499A/499B thesis/research are 1.5 Cr each. All other courses default to 3.0 Cr. 400-level capstone/research courses require at least 90 earned credits.';
+        'NSU credit rules in SmartAdvisor: CSE 225L, CSE 231L, CSE 311L, CSE 331L (plus EEE 211L, 241L, 311L, 342L, 362L) are 0.0 Cr co-requisite labs. CSE 115L, CSE 215L, PHY 107L, PHY 108L, CHE 101L, BIO 103L, EEE 141L, CSE 498R (research/project) and CSE 299 (Junior Design) are 1.0 Cr. 499A/499B (thesis/capstone) are 1.5 Cr each. All other courses default to 3.0 Cr. 0.0 Cr labs must always be taken with their parent theory in the same section — even on retake; 1.0 Cr labs may be retaken standalone below B+. 400-level capstone/research courses require at least 90 earned credits.';
       if (snapshot.profileLine.includes('Role: student')) {
         const earnedMatch = snapshot.profileLine.match(/Earned credits: ([0-9.]+)/);
         const programMatch = snapshot.profileLine.match(/Program: ([^|]+)\|/);

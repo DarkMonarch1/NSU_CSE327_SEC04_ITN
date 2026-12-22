@@ -37,6 +37,7 @@ import {
   resolveProgram
 } from './domain/nsu-programs';
 import { decodeNsuBatch, realisticSemestersNeeded, recommendedCreditsPerSemester } from './domain/nsu-batch';
+import { resolveTuitionRatePerCredit } from './domain/nsu-tuition';
 import { extractRds3CourseGrades } from './modules/student/rds3-parser';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import {
@@ -73,6 +74,7 @@ async function programInfoFor(
     requiredCredits: program.requiredCredits,
     customMaxCredits: customMaxCredits ?? null,
     maxCredits,
+    tuitionRatePerCredit: resolveTuitionRatePerCredit(studentId),
     ...(batch ?? {}),
     ...(targetSemestersLeft !== undefined
       ? {

@@ -1,6 +1,7 @@
 import { Section, Course } from '../../domain/types';
 import { evaluateSelection, isAddable, PlacedCourse, resolveMaxCredits } from '../../domain/advising';
 import { applyPrerequisiteChains, withResolvedNsuCredits } from '../../domain/nsu-programs';
+import { NsuTuitionSummary, summarizeTuition } from '../../domain/nsu-tuition';
 import {
   CourseRepository,
   SectionRepository,
@@ -40,6 +41,7 @@ export interface RegistrationReceipt {
   studentId: string;
   termCode: string;
   totalCredits: number;
+  tuition?: NsuTuitionSummary;
   sections: SectionView[];
   issuedAt: string;
 }
@@ -225,11 +227,17 @@ export class RegistrationService {
       issuedAt
     });
 
+    const tuition = summarizeTuition(
+      request.studentId,
+      placed.map((entry) => ({ credits: entry.credits }))
+    );
+
     return {
       transactionId,
       studentId: request.studentId,
       termCode: request.termCode,
       totalCredits,
+      tuition,
       sections: finalSections.map((r) => toSectionView(r.section)),
       issuedAt
     };
@@ -403,9 +411,13 @@ export class RegistrationService {
       const course = await this.courses.findCourse(section.courseCode);
       if (!course) throw new NotFoundError(`Course ${section.courseCode} not found.`);
 
-      // Merge the NSU registry prerequisite chain so registration enforces the
-      // same requirements the catalog and advisor display.
-      out.push({ section, course: applyPrerequisiteChains([course])[0] });
+      // Merge the NSU registry prerequisite chain and resolve official NSU
+      // credits so registration enforces the same requirements and bills the
+      // same credits the catalog and advisor display (e.g. 0.0 Cr labs).
+      out.push({
+        section,
+        course: withResolvedNsuCredits(applyPrerequisiteChains([course])[0])
+      });
     }
 
     return out;

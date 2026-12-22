@@ -1,5 +1,6 @@
 import { Course, Section, availableSeats, isFull } from './types';
 import { findClashes, ScheduledSection, TimePolicy } from './schedule';
+import { isZeroCreditLab } from './nsu-programs';
 import type { StoredAcademicRecord } from '../ports';
 
 /** Grades and waivers that satisfy prerequisites or count as completed. */
@@ -209,31 +210,40 @@ export function evaluateSelection(
   const pair = pairForCourse(course.code);
   if (pair) {
     const [theory, lab] = pair;
-    const counterpart = course.code.trim().toUpperCase() === theory ? lab : theory;
-    const counterpartPassed = completedCourseCodes(record).has(counterpart);
+    const normalizedCode = course.code.trim().toUpperCase();
+    const counterpart = normalizedCode === theory ? lab : theory;
+    const counterpartPassed = passed.has(counterpart);
     const retakeAttempt = record.completedCourses.some(
       (completed) =>
-        (completed.code.trim().toUpperCase() === course.code.trim().toUpperCase() ||
+        (completed.code.trim().toUpperCase() === normalizedCode ||
           completed.code.trim().toUpperCase() === counterpart) &&
         isRetakeEligibleGrade(completed.grade)
     );
-    if (!counterpartPassed && !retakeAttempt) {
+    // 0.0 Cr co-requisite labs must ALWAYS be paired with their parent theory
+    // in the exact same section — even on a retake. 1.0 Cr labs only require
+    // pairing on the first attempt; a below-B+ retake may be standalone.
+    const zeroCreditLab = isZeroCreditLab(lab);
+    const requiresPairing = zeroCreditLab || (!counterpartPassed && !retakeAttempt);
+    if (requiresPairing) {
       const selectedCounterpart = coRequisitePlan.find(
         (placed) => placed.section.courseCode.trim().toUpperCase() === counterpart
       );
+      const message = zeroCreditLab
+        ? `0.0 Cr lab ${lab} must always be taken together with ${theory} in the same section (${section.sectionNo}).`
+        : `First-time enrollment in ${theory} requires pairing with ${lab} in the same section (${section.sectionNo}).`;
       if (!selectedCounterpart) {
         findings.push({
           code: 'COREQUISITE_MISSING',
           severity: 'blocking',
           courseCode: course.code,
-          message: `First-time enrollment in ${theory} requires pairing with ${lab} in the same section (${section.sectionNo}).`
+          message
         });
       } else if (sectionNumberOf(selectedCounterpart.section) !== sectionNumberOf(section)) {
         findings.push({
           code: 'COREQUISITE_SECTION_MISMATCH',
           severity: 'blocking',
           courseCode: course.code,
-          message: `First-time enrollment in ${theory} requires pairing with ${lab} in the same section (${section.sectionNo}).`
+          message
         });
       }
     }

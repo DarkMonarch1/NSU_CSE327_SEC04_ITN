@@ -417,19 +417,63 @@ export function isCourseInProgramCurriculum(
 }
 
 /**
+ * Official NSU 0.0-credit co-requisite labs.
+ *
+ * These labs carry zero credit but are mandatory co-requisites of their parent
+ * theory course and must always be taken together with it in the same section
+ * (including on a retake).
+ */
+export const NSU_ZERO_CREDIT_LABS: readonly string[] = Object.freeze([
+  'CSE 225L',
+  'CSE 231L',
+  'CSE 311L',
+  'CSE 331L',
+  'EEE 211L',
+  'EEE 241L',
+  'EEE 311L',
+  'EEE 342L',
+  'EEE 362L'
+]);
+
+/** Official NSU 1.0-credit labs (may be retaken standalone below B+). */
+export const NSU_ONE_CREDIT_LABS: readonly string[] = Object.freeze([
+  'CSE 115L',
+  'CSE 215L',
+  'PHY 107L',
+  'PHY 108L',
+  'CHE 101L',
+  'BIO 103L',
+  'EEE 141L'
+]);
+
+const ZERO_CREDIT_LAB_SET: ReadonlySet<string> = new Set(
+  NSU_ZERO_CREDIT_LABS.map((code) => normalizeCourseCode(code))
+);
+
+/** True when the course code is an official NSU 0.0-credit lab. */
+export function isZeroCreditLab(courseCode: string): boolean {
+  return ZERO_CREDIT_LAB_SET.has(normalizeCourseCode(courseCode));
+}
+
+/**
  * NSU credit resolver.
  *
  * RDS4 exports do not carry reliable credit values, so NSU rules are applied
  * centrally:
- *  - Labs (course code ending in `L`) are 1.0 Cr.
- *  - Research/project `498R` is 1.0 Cr.
+ *  - Official co-requisite labs `CSE 225L/231L/311L/331L` and
+ *    `EEE 211L/241L/311L/342L/362L` are 0.0 Cr.
+ *  - Labs `CSE 115L`, `CSE 215L`, `PHY 107L`, `PHY 108L`, `CHE 101L`,
+ *    `BIO 103L`, `EEE 141L` and any other lab (`*L`) are 1.0 Cr.
+ *  - Research/project `498R` and Junior Design `CSE 299` are 1.0 Cr.
  *  - Thesis `499A` / `499B` are 1.5 Cr each.
  *  - Everything else keeps its supplied credits (defaulting to 3.0 Cr).
  */
 export function resolveNsuCredits(courseCode: string, rawCredits?: number): number {
   const code = normalizeCourseCode(courseCode);
+  if (ZERO_CREDIT_LAB_SET.has(code)) return 0;
   if (code.endsWith('498R')) return 1;
   if (/499[AB]$/.test(code)) return 1.5;
+  if (code === 'CSE 299') return 1;
   if (code.endsWith('L')) return 1;
   const credits = Number(rawCredits);
   return Number.isFinite(credits) && credits > 0 ? credits : 3;

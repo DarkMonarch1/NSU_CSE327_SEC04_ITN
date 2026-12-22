@@ -249,11 +249,17 @@ describe('RegistrationService', () => {
     const receipt = await registration.register({
       studentId: '2412159042',
       termCode: SEED_TERM,
-      sectionIds: ['CSE327-01', 'CSE311L-02']
+      sectionIds: ['CSE327-01', 'MAT361-04']
     });
 
-    expect(receipt.totalCredits).toBe(4);
+    expect(receipt.totalCredits).toBe(6);
     expect(receipt.sections).toHaveLength(2);
+    expect(receipt.tuition).toMatchObject({
+      batchCode: '241',
+      ratePerCredit: 6500,
+      totalCredits: 6,
+      totalTuition: 39000
+    });
   });
 });
 
