@@ -161,10 +161,15 @@ export function SmartAdvisorAssistant() {
         totalCr += cr;
       }
 
+      const note =
+        totalCr < targetCredits
+          ? `\n\nSuggestion: Only ${totalCr} Cr matched from currently loaded sections. Open Course Radar to load more courses or use Auto-Advisor (Student → Schedule) for a full ${targetCredits} Cr plan.`
+          : '';
       const answer =
         picked.length > 0
           ? `Draft Schedule (${totalCr} Cr):\n` +
-            picked.map((s) => `• ${s.courseCode}-${s.sectionNumber}: ${s.days} ${s.timeSlot} (${s.capacity - s.enrolled} open)`).join('\n')
+            picked.map((s) => `• ${s.courseCode}-${s.sectionNumber}: ${s.days} ${s.timeSlot} (${s.capacity - s.enrolled} open)`).join('\n') +
+            note
           : 'Could not build a matching draft schedule from the currently loaded sections. Try loading more courses on Course Radar or using Auto-Advisor.';
       setMessages((previous) => [...previous, { id: `assistant-${Date.now()}`, role: 'assistant', content: answer }]);
       setSending(false);
