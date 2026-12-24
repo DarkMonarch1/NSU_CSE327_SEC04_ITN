@@ -1009,6 +1009,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const nextCapacity = payload.capacity;
       const nextMaxRoom = typeof payload.maxRoomCapacity === 'number' ? payload.maxRoomCapacity : undefined;
       const nextEnrolled = typeof payload.enrolled === 'number' ? payload.enrolled : undefined;
+      const targetSec = stagedCache[sectionId] ?? sections.find((s) => s.id === sectionId);
+      const secLabel = targetSec ? `${targetSec.courseCode} (Sec ${targetSec.sectionNumber})` : sectionId;
+      const capacityIncreased = targetSec ? nextCapacity > targetSec.capacity : true;
+
       setSections((prev) =>
         prev.map((sec) =>
           sec.id === sectionId
@@ -1034,9 +1038,21 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           }
         };
       });
+
+      if (capacityIncreased) {
+        const msg = `Seats increased in ${secLabel} (new capacity: ${nextCapacity}).`;
+        addNotification({
+          title: 'Seat Capacity Increased',
+          message: msg,
+          type: 'info'
+        });
+        pushToast(msg, 'info');
+      }
     } else {
       const delta = Number(payload?.delta ?? 0);
       if (sectionId && delta !== 0) {
+        const targetSec = stagedCache[sectionId] ?? sections.find((s) => s.id === sectionId);
+        const secLabel = targetSec ? `${targetSec.courseCode} (Sec ${targetSec.sectionNumber})` : sectionId;
         setSections((prev) =>
           prev.map((sec) =>
             sec.id === sectionId
@@ -1055,6 +1071,16 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
             }
           };
         });
+        if (delta < 0) {
+          const freed = Math.abs(delta);
+          const msg = `${freed} seat${freed > 1 ? 's' : ''} opened up in ${secLabel} (student dropped).`;
+          addNotification({
+            title: 'Seat Available',
+            message: msg,
+            type: 'info'
+          });
+          pushToast(msg, 'info');
+        }
       }
     }
 
@@ -1062,7 +1088,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       setSeatRequestRevision((rev) => rev + 1);
     }
     setCatalogRevision((rev) => rev + 1);
-  }, [session?.studentId, session?.token, applyDraftPlan, pushToast]);
+  }, [session?.studentId, session?.token, applyDraftPlan, pushToast, addNotification, sections, stagedCache]);
 
   const { connected: sseConnected } = useRealtimeSync(handleSeatEvent);
 
