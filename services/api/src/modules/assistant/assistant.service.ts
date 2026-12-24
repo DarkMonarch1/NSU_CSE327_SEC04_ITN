@@ -622,6 +622,11 @@ export class AssistantService {
         body += ` Your live profile shows ${earned} earned credits${programMatch ? ` in ${programMatch[1].trim()}` : ''}${required ? ` (${Math.max(0, required - earned)} Cr remaining toward ${required} Cr)` : ''}.`;
       }
     } else if (
+      includesAny('cgpa calculator', 'credit calculator', 'saved mode', 'manual mode')
+    ) {
+      body =
+        'Open Student → CGPA Calculator (or the CGPA Calc tab on mobile). Saved Mode automatically loads your earned credits and current CGPA from your saved transcript so you can project upcoming semester grades, while Manual Mode lets you add or remove custom courses with credits, grades, and retake toggles.';
+    } else if (
       includesAny('cgpa', 'gpa', 'my grade', 'standing', 'earned credit', 'completed course', 'my profile', 'my transcript', 'my credits')
     ) {
       body =
