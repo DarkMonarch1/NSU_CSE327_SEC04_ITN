@@ -660,6 +660,26 @@ export class AssistantService {
       body =
         'IT / Admin tools in SmartAdvisor NSU: use System Health to monitor API, database, and RDS worker status; Student Timers to configure batch-wise advising windows (e.g. 231, 241, 251) and credit-limit overrides; and DB Quick-Edit to inspect or update courses, sections, and user records.';
     } else if (
+      includesAny('retake', 'repeat', 'probation', 'warning', 'dean', 'honors', 'waiver', 'transfer credit')
+    ) {
+      body =
+        'NSU Academic Policies: Retaking a course replaces the previous grade in CGPA calculation (1.0 Cr labs can be retaken standalone below B+; 0.0 Cr labs must be taken with their parent theory). Academic probation applies if CGPA drops below 2.00. Waivers/transfer credits count toward degree credits without affecting CGPA.';
+    } else if (
+      includesAny('499a', '499b', '498r', '299', 'capstone', 'thesis', 'junior design', 'research')
+    ) {
+      body =
+        'NSU Capstone & Design Rules: CSE 299 (Junior Design) is 1.0 Cr. CSE 498R (Research/Project) is 1.0 Cr, and CSE 499A/499B (Senior Design/Thesis) are 1.5 Cr each. All 400-level capstone/research courses require at least 90 earned credits.';
+    } else if (
+      includesAny('scholarship', 'financial aid', 'installment', 'payment', 'late fee', 'advised slip', 'receipt')
+    ) {
+      body =
+        'Tuition & Financial Info: Tuition is billed per billable credit (6,500 BDT/Cr for batch < 253; 8,000 BDT/Cr for batch >= 253) plus 9,500 BDT fixed semester fees. After confirming advising, download your Advised Slip & Fee Summary from the Schedule page/tab.';
+    } else if (
+      includesAny('section swap', 'change section', 'waitlist', 'office hour', 'grade submission', 'rds4', 'sync')
+    ) {
+      body =
+        'Section & Sync Info: To switch sections, drop the current section on Schedule and enroll in the new one via Course Radar. Faculty can manage section capacity and seat requests from the Faculty Hub, and IT/Admin can monitor RDS4 sync and system health from the Admin Hub.';
+    } else if (
       includesAny('drop', 'un-enroll', 'unenroll', 'register', 'registration', 'enroll')
     ) {
       body =
