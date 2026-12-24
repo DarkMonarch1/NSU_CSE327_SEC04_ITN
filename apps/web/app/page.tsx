@@ -343,7 +343,9 @@ export default function LoginPage() {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={profileStudentId}
+                  autoComplete="off"
+                  name="nsu-student-id"
+                  value={/^\d+$/.test(profileStudentId) ? profileStudentId : ''}
                   onChange={(e) =>
                     setProfileStudentId(e.target.value.replace(/\D/g, '').slice(0, 10))
                   }
