@@ -331,7 +331,7 @@ export default function LoginPage() {
                   onChange={(e) => setProfileName(e.target.value)}
                   required
                   maxLength={80}
-                  placeholder="e.g. Jihanur Rahman Ratul"
+                  placeholder="A-Z"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
                 />
               </div>
@@ -349,7 +349,7 @@ export default function LoginPage() {
                   }
                   required
                   maxLength={10}
-                  placeholder="2412159042"
+                  placeholder="1-9"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
