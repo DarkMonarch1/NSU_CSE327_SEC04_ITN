@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calculator, Plus, Trash2 } from 'lucide-react';
 import { useSmartAdvisor } from '../../../src/store/smartAdvisorStore';
-import { calculateEarnedCredits } from '../../../src/lib/api';
+import { resolveNsuCredits } from '../../../src/lib/api';
 
 interface CourseRow {
   grade: string;
@@ -42,14 +42,18 @@ export default function CgpaCalculatorPage() {
       earnedCredits?: number;
       creditsEarned?: number;
       totalCredits?: number;
-      completedCourses?: Parameters<typeof calculateEarnedCredits>[0];
+      completedCourses?: { code?: string; grade?: string; credits?: number }[];
     };
     const hasCompleted = Array.isArray(s.completedCourses) && s.completedCourses.length > 0;
     if (typeof s.cgpa === 'number') {
       setPrevCgpa(s.cgpa.toFixed(2));
     }
     const creditsVal = hasCompleted
-      ? calculateEarnedCredits(s.completedCourses!)
+      ? s.completedCourses!.reduce((sum, c) => {
+          const g = (c.grade ?? '').toUpperCase();
+          if (g === 'F' || g === 'W' || g === 'I' || g === 'R') return sum;
+          return sum + resolveNsuCredits(c.code ?? '', c.credits);
+        }, 0)
       : (s.earnedCredits ?? s.creditsEarned ?? s.totalCredits);
     if (typeof creditsVal === 'number' && creditsVal > 0) {
       setPrevCredits(String(creditsVal));
