@@ -332,6 +332,51 @@ export default function StudentSchedulePage() {
             </div>
           </div>
 
+          {/* Final Exam Clash Checker (NSU Slot 1,3,5 & Slot 2,4,6 Rule) */}
+          {(() => {
+            const getSlot = (timeStr?: string): number | null => {
+              if (!timeStr) return null;
+              const t = timeStr.toUpperCase();
+              if (t.includes('8:00')) return 1;
+              if (t.includes('9:40')) return 2;
+              if (t.includes('11:20')) return 3;
+              if (t.includes('1:00') || t.includes('13:00')) return 4;
+              if (t.includes('2:40') || t.includes('14:40')) return 5;
+              if (t.includes('4:20') || t.includes('16:20')) return 6;
+              return null;
+            };
+            const groups: Record<string, string[]> = {};
+            stagedSections.forEach((sec) => {
+              const slot = getSlot(sec.timeSlot ?? (sec as { startTime?: string }).startTime);
+              if (!slot) return;
+              const examGroup = slot % 2 === 1 ? 'Slots 1, 3, 5' : 'Slots 2, 4, 6';
+              const dayKey = Array.isArray(sec.days) ? sec.days.join('/') : (sec.days || 'Scheduled');
+              const key = `${dayKey}::${examGroup}`;
+              groups[key] = groups[key] ?? [];
+              groups[key].push(`${sec.courseCode} (Slot ${slot})`);
+            });
+            const sameDayWarnings = Object.entries(groups).filter(([, list]) => list.length > 1);
+            return sameDayWarnings.length > 0 ? (
+              <div className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 dark:border-red-700 dark:bg-red-950/40 dark:text-red-200">
+                <div className="text-sm font-bold">Final Exam Same-Day Alert</div>
+                <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5">
+                  {sameDayWarnings.map(([key, list]) => {
+                    const [dayLabel] = key.split('::');
+                    return (
+                      <li key={key}>
+                        <span className="font-semibold">{dayLabel}:</span> {list.join(', ')} fall on the same final exam day.
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : stagedSections.length > 0 ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+                ✓ Final Exam Clash Checker: No same-day final exam conflicts (Slot 1,3,5 / Slot 2,4,6 rule).
+              </div>
+            ) : null;
+          })()}
+
           {/* Contact Hours & Campus Transition Telemetry Card */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center gap-3">
