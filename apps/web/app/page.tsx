@@ -699,19 +699,41 @@ export default function LoginPage() {
                 <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
                   OTP Code
                 </label>
-                <div className="relative">
-                  <div className="absolute left-3 top-2.5 text-slate-400">
-                    <Code className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="text"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    required
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-2xl font-mono text-center focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all tracking-widest"
-                    placeholder="000000"
-                    maxLength={6}
-                  />
+                <div className="flex items-center justify-center gap-2">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <input
+                      key={idx}
+                      id={`otp-box-${idx}`}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={code[idx] ?? ''}
+                      onChange={(e) => {
+                        const digit = e.target.value.replace(/\D/g, '').slice(-1);
+                        const next = code.split('');
+                        next[idx] = digit;
+                        setCode(next.join('').slice(0, 6));
+                        if (digit && idx < 5) {
+                          document.getElementById(`otp-box-${idx + 1}`)?.focus();
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Backspace' && !code[idx] && idx > 0) {
+                          document.getElementById(`otp-box-${idx - 1}`)?.focus();
+                        }
+                      }}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+                        if (pasted) {
+                          e.preventDefault();
+                          setCode(pasted);
+                          const focusIdx = Math.min(pasted.length, 5);
+                          document.getElementById(`otp-box-${focusIdx}`)?.focus();
+                        }
+                      }}
+                      className="h-12 w-11 rounded-xl border border-slate-200 bg-slate-50 text-center font-mono text-xl font-bold text-slate-900 focus:border-nsu-teal focus:bg-white focus:outline-none focus:ring-2 focus:ring-nsu-teal dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:bg-slate-950"
+                    />
+                  ))}
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1 text-center">
                   Enter the 6-digit code from {`${emailLocalPart.trim().toLowerCase()}@northsouth.edu`}

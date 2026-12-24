@@ -49,6 +49,8 @@ import {
   ShieldAlert,
   Timer,
   Database,
+  Calculator,
+  GitBranch,
 } from 'lucide-react-native';
 
 type TabName =
@@ -361,6 +363,26 @@ export default function TabsLayout() {
             href: role === 'student' ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <FileCheck2 size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="cgpa"
+          options={{
+            title: 'CGPA Calc',
+            href: role === 'student' ? undefined : null,
+            tabBarIcon: ({ color, focused }) => (
+              <Calculator size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="roadmap"
+          options={{
+            title: 'Roadmap',
+            href: role === 'student' ? undefined : null,
+            tabBarIcon: ({ color, focused }) => (
+              <GitBranch size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
             ),
           }}
         />
