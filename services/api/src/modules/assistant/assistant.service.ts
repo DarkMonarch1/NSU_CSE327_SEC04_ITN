@@ -675,7 +675,7 @@ export class AssistantService {
       body =
         'Tuition & Financial Info: Tuition is billed per billable credit (6,500 BDT/Cr for batch < 253; 8,000 BDT/Cr for batch >= 253) plus 9,500 BDT fixed semester fees. After confirming advising, download your Advised Slip & Fee Summary from the Schedule page/tab.';
     } else if (
-      includesAny('section swap', 'change section', 'waitlist', 'office hour', 'grade submission', 'rds4', 'sync')
+      includesAny('swap', 'change section', 'waitlist', 'office hour', 'grade submission', 'rds4', 'sync')
     ) {
       body =
         'Section & Sync Info: To switch sections, drop the current section on Schedule and enroll in the new one via Course Radar. Faculty can manage section capacity and seat requests from the Faculty Hub, and IT/Admin can monitor RDS4 sync and system health from the Admin Hub.';
