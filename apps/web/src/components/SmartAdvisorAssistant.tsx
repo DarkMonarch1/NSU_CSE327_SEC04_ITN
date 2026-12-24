@@ -149,7 +149,7 @@ export function SmartAdvisorAssistant() {
         const daySlotKey = `${sDays}::${sec.timeSlot}`;
         if (usedDaySlots.has(daySlotKey)) continue;
         if (avoidSameFinal && slot) {
-          const examKey = `${sDays}::${slot % 2 === 1 ? 'odd' : 'even'}`;
+          const examKey = `${sDays}::${slot}`;
           if (usedExamGroups.has(examKey)) continue;
           usedExamGroups.add(examKey);
         }
