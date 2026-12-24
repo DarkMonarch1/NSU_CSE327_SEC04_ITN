@@ -640,6 +640,16 @@ export class AssistantService {
       body =
         'Your Weekly Schedule page includes a Final Exam Clash Checker that automatically detects overlapping final exam slots across your enrolled courses, plus an Offline Cached Schedule (powered by Service Worker on web and AsyncStorage on mobile) so you can view your routine even without internet.';
     } else if (
+      includesAny('faculty', 'dept course', 'my course', 'room capacity', 'exception', 'approve', 'reject')
+    ) {
+      body =
+        'Faculty tools in SmartAdvisor NSU: open My & Dept Courses to view your assigned sections, room capacity, and enrollment counts; open Seat Requests to Approve or Reject incoming full-seat requests; and open Exceptions to review prerequisite or credit-limit exception requests.';
+    } else if (
+      includesAny('system health', 'timer', 'advising window', 'override', 'db quick', 'quick-edit', 'troubleshoot', 'otp')
+    ) {
+      body =
+        'IT / Admin tools in SmartAdvisor NSU: use System Health to monitor API, database, and RDS worker status; Student Timers to configure batch-wise advising windows (e.g. 231, 241, 251) and credit-limit overrides; and DB Quick-Edit to inspect or update courses, sections, and user records.';
+    } else if (
       includesAny('drop', 'un-enroll', 'unenroll', 'register', 'registration', 'enroll')
     ) {
       body =
