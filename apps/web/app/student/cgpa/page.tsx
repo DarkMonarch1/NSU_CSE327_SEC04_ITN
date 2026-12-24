@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calculator, Plus, Trash2 } from 'lucide-react';
 import { useSmartAdvisor } from '../../../src/store/smartAdvisorStore';
-import { calculateEarnedCredits, calculateCgpa } from '../../../src/lib/api';
+import { calculateEarnedCredits } from '../../../src/lib/api';
 
 interface CourseRow {
   grade: string;
@@ -45,9 +45,8 @@ export default function CgpaCalculatorPage() {
       completedCourses?: Parameters<typeof calculateEarnedCredits>[0];
     };
     const hasCompleted = Array.isArray(s.completedCourses) && s.completedCourses.length > 0;
-    const cgpaVal = hasCompleted ? calculateCgpa(s.completedCourses!) : s.cgpa;
-    if (typeof cgpaVal === 'number') {
-      setPrevCgpa(cgpaVal.toFixed(2));
+    if (typeof s.cgpa === 'number') {
+      setPrevCgpa(s.cgpa.toFixed(2));
     }
     const creditsVal = hasCompleted
       ? calculateEarnedCredits(s.completedCourses!)
