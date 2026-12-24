@@ -13,6 +13,8 @@ import {
   Activity,
   LogOut,
   CalendarDays,
+  Calculator,
+  GitBranch,
   BookOpen,
   FileCheck2,
   Sliders,
@@ -31,7 +33,9 @@ const ROLE_LINKS: Record<
 > = {
   student: [
     { label: 'Course Radar', href: '/student/dashboard', icon: BookOpen },
-    { label: 'Weekly Schedule', href: '/student/schedule', icon: CalendarDays }
+    { label: 'Weekly Schedule', href: '/student/schedule', icon: CalendarDays },
+    { label: 'CGPA', href: '/student/cgpa', icon: Calculator },
+    { label: 'Roadmap', href: '/student/roadmap', icon: GitBranch }
   ],
   faculty: [
     { label: 'Exceptions Queue', href: '/faculty/exceptions', icon: FileCheck2 },
