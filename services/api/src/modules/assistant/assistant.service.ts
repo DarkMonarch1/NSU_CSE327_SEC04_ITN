@@ -627,7 +627,7 @@ export class AssistantService {
       body =
         'Open Student → CGPA Calculator (or the CGPA Calc tab on mobile). Saved Mode automatically loads your earned credits and current CGPA from your saved transcript so you can project upcoming semester grades, while Manual Mode lets you add or remove custom courses with credits, grades, and retake toggles.';
     } else if (
-      includesAny('cgpa', 'gpa', 'my grade', 'standing', 'earned credit', 'completed course', 'my profile', 'my transcript', 'my credits')
+      includesAny('cgpa', 'my cg', 'gpa', 'my grade', 'standing', 'earned credit', 'completed course', 'my profile', 'my transcript', 'my credits')
     ) {
       body =
         'NSU uses a 4.00 CGPA scale (A=4.0, A-=3.7, B+=3.3, B=3.0, B-=2.7, C+=2.3, C=2.0, D=1.0, F=0.0). F earns no credit and counts as 0.0 quality points; P earns credit but is excluded from CGPA. Earned credits count every non-F course. For 400-level capstone/research (498R/499A/499B), you need at least 90 earned credits.';
