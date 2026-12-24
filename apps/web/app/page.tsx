@@ -178,7 +178,7 @@ export default function LoginPage() {
       if (rawGrace) {
         const parsed = JSON.parse(rawGrace) as { email?: string; token?: string; expiresAt?: number };
         if (parsed.email === normalizedEmail && parsed.token && typeof parsed.expiresAt === 'number' && Date.now() < parsed.expiresAt) {
-          const restored = await loginWithToken(parsed.token, rememberDevice);
+          const restored = await loginWithToken(parsed.token);
           if (restored.role === 'student') return;
           router.push(homeRouteForRole(restored.role));
           return;
