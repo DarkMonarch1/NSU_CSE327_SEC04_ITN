@@ -541,6 +541,22 @@ export class AssistantService {
             .join('\n')}`
         : '';
 
+    if (
+      snapshot.profileLine.includes('Role: student') &&
+      includesAny('what is my cg', 'my cgpa', 'my completed credit', 'my earned credit', 'my credit')
+    ) {
+      const earnedMatch = snapshot.profileLine.match(/Earned credits: ([0-9.]+)/);
+      const cgpaMatch = snapshot.profileLine.match(/CGPA: ([0-9.]+)/);
+      const standingMatch = snapshot.profileLine.match(/Standing: ([^\s]+)/);
+      const requiredMatch = snapshot.profileLine.match(/\((\d+) Cr required\)/);
+      const earned = earnedMatch ? Number(earnedMatch[1]) : 0;
+      const cgpa = cgpaMatch ? cgpaMatch[1] : '0.00';
+      const standing = standingMatch ? standingMatch[1] : 'Freshman';
+      const required = requiredMatch ? Number(requiredMatch[1]) : 130;
+      const remaining = Math.max(0, required - earned);
+      return `Your current CGPA is ${cgpa} | Completed/Earned Credits: ${earned} / ${required} Cr (${remaining} Cr remaining) | Standing: ${standing}.`;
+    }
+
     let body: string;
 
     if (
