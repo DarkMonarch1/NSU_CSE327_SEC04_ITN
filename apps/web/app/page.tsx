@@ -174,6 +174,20 @@ export default function LoginPage() {
       return;
     }
     try {
+      const rawGrace = typeof window !== 'undefined' ? window.localStorage.getItem('smartadvisor.grace_session') : null;
+      if (rawGrace) {
+        const parsed = JSON.parse(rawGrace) as { email?: string; token?: string; expiresAt?: number };
+        if (parsed.email === normalizedEmail && parsed.token && typeof parsed.expiresAt === 'number' && Date.now() < parsed.expiresAt) {
+          const restored = await loginWithToken(parsed.token, rememberDevice);
+          if (restored.role === 'student') return;
+          router.push(homeRouteForRole(restored.role));
+          return;
+        }
+      }
+    } catch {
+      // Fall through to normal OTP request
+    }
+    try {
       const result = await requestOtp(normalizedEmail);
       setRequestId(result.requestId);
       setDevCodeHint(result.demoCode ?? null);
@@ -194,12 +208,23 @@ export default function LoginPage() {
     try {
       profileReviewTokenRef.current = null;
       setProfileReviewComplete(false);
+      const verifiedEmail = `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`;
       const verifiedSession = await verifyOtp(
-        `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`,
+        verifiedEmail,
         requestId,
         code,
         rememberDevice
       );
+      if (typeof window !== 'undefined' && verifiedSession?.token) {
+        window.localStorage.setItem(
+          'smartadvisor.grace_session',
+          JSON.stringify({
+            email: verifiedEmail,
+            token: verifiedSession.token,
+            expiresAt: Date.now() + 30 * 60 * 1000,
+          })
+        );
+      }
       if (verifiedSession.role === 'student') return;
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
