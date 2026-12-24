@@ -106,7 +106,7 @@ const DOMAIN_PATTERNS: readonly RegExp[] = [
   /\b(term\s*271|spring\s*2027|271)\b/i,
   /\b(courses?|sections?|lectures?|classes|syllabus|curriculum)\b/i,
   /\b(prereqs?|prerequisites?|pre-requisite|co-requisite)\b/i,
-  /\b(credits?|cr|cgpa|gpa|grades?|transcripts?|rds3|rds4)\b/i,
+  /\b(credits?|cr|cg|cgpa|gpa|grades?|transcripts?|rds3|rds4)\b/i,
   /\b(schedules?|timetables?|auto[\s-]?advisor|advisors?|advising|recommendations?|plans?|planner|milestone|minimize\s+gaps)\b/i,
   /\b(seats?|capacity|enroll(?:ed|ment)?|register(?:ed|ation)?|drop|un-enroll|waitlist)\b/i,
   /\b(degrees?|programs?|graduation|standing|freshman|sophomore|junior|senior)\b/i,
