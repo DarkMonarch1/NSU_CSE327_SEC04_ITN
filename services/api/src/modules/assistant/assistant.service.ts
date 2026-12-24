@@ -640,6 +640,11 @@ export class AssistantService {
         body += ` (${snapshot.profileLine})`;
       }
     } else if (
+      includesAny('draft schedule', 'baniye', 'credit er jonno', 'sokal 8', '8 am', '8:00', 'mw te')
+    ) {
+      body =
+        'To generate a custom schedule (e.g., 14 credits, avoiding MW, skipping 8:00 AM, and avoiding same-day final exam clashes), open Student → Schedule (Auto-Advisor). Set Target Credits to your desired total (e.g. 14), uncheck MW and 8:00 AM in your preferences, and run Auto-Advisor — the built-in Final Exam Clash Checker will verify there are no overlapping finals.';
+    } else if (
       includesAny('clash', 'final exam', 'offline', 'cache')
     ) {
       body =
