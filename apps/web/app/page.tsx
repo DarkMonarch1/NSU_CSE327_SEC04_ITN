@@ -328,7 +328,7 @@ export default function LoginPage() {
                 <input
                   type="text"
                   value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
+                  onChange={(e) => setProfileName(e.target.value.replace(/[^a-zA-Z\s]/g, ''))}
                   required
                   maxLength={80}
                   placeholder="A-Z"
