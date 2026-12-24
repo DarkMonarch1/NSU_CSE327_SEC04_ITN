@@ -627,6 +627,19 @@ export class AssistantService {
       body =
         'NSU uses a 4.00 CGPA scale (A=4.0, A-=3.7, B+=3.3, B=3.0, B-=2.7, C+=2.3, C=2.0, D=1.0, F=0.0). F earns no credit and counts as 0.0 quality points; P earns credit but is excluded from CGPA. Earned credits count every non-F course. For 400-level capstone/research (498R/499A/499B), you need at least 90 earned credits.';
     } else if (
+      includesAny('take next', 'next course', 'should i take', 'recommend', 'available course', 'roadmap')
+    ) {
+      body =
+        'To see which courses you can take next, open Student → Prerequisite Roadmap (or the Roadmap tab on mobile) — it marks every course as Completed, Available (prerequisites met), or Locked (missing prerequisites). You can also run Auto-Advisor (Milestone First or Minimize Gaps) to generate a clash-free Term 271 schedule tailored to your remaining credits.';
+      if (snapshot.profileLine.includes('Role: student')) {
+        body += ` (${snapshot.profileLine})`;
+      }
+    } else if (
+      includesAny('clash', 'final exam', 'offline', 'cache')
+    ) {
+      body =
+        'Your Weekly Schedule page includes a Final Exam Clash Checker that automatically detects overlapping final exam slots across your enrolled courses, plus an Offline Cached Schedule (powered by Service Worker on web and AsyncStorage on mobile) so you can view your routine even without internet.';
+    } else if (
       includesAny('drop', 'un-enroll', 'unenroll', 'register', 'registration', 'enroll')
     ) {
       body =
