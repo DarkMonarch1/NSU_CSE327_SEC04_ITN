@@ -46,9 +46,16 @@ export function createApp(options: CreateAppOptions = {}) {
   return app;
 }
 
-export async function createAppAsync(options: CreateAppOptions = {}) {
+export async function createAppWithServices(options: CreateAppOptions = {}) {
   const services = options.services ?? (await createContainer());
-  return createApp({ services });
+  const app = createApp({ services });
+  return { app, services };
 }
 
-export const appPromise = createAppAsync();
+export async function createAppAsync(options: CreateAppOptions = {}) {
+  const { app } = await createAppWithServices(options);
+  return app;
+}
+
+export const runtimePromise = createAppWithServices();
+export const appPromise = runtimePromise.then((runtime) => runtime.app);
