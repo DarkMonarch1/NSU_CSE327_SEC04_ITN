@@ -2,11 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useSmartAdvisor } from '@/store/smartAdvisorStore';
 import { useMobileNav } from '@/components/MobileNavContext';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { BrandLogo } from '@/components/brand/BrandLogo';
+import {
+  isAnimatedPortalRoute,
+  resolveDashboardVariant,
+} from '@/lib/dashboard-variant';
 import {
   GraduationCap,
   Users,
@@ -47,6 +52,7 @@ const ROLE_LINKS: Record<
 export function AppNavbar() {
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { session, isLoggedIn, logout } = useAuth();
   const {
     notifications,
@@ -78,6 +84,16 @@ export function AppNavbar() {
   if (isAuthPage && !isLoggedIn) {
     return null;
   }
+
+  // Hide legacy navbar on all Animated Crest portal routes unless viewing Classic
+  const activeDashboardView = resolveDashboardVariant(searchParams);
+  if (isAnimatedPortalRoute(pathname) && activeDashboardView !== 'classic') {
+    return null;
+  }
+
+  const isExplicitClassicView = searchParams.get('view') === 'classic';
+  const withClassicView = (href: string) =>
+    isExplicitClassicView ? `${href}?view=classic` : href;
 
   const handleLogout = () => {
     logout();
@@ -113,18 +129,16 @@ export function AppNavbar() {
           <Link
             href={
               roleGroup === 'faculty'
-                ? '/faculty/exceptions'
+                ? withClassicView('/faculty/exceptions')
                 : roleGroup === 'admin'
-                ? '/admin/health'
+                ? withClassicView('/admin/health')
                 : roleGroup === 'student'
-                ? '/student/dashboard'
+                ? withClassicView('/student/dashboard')
                 : '/'
             }
             className="flex items-center gap-2 font-bold tracking-tight text-white hover:text-teal-200 transition-colors shrink-0 min-w-0"
           >
-            <div className="w-5 h-5 rounded bg-nsu-teal flex items-center justify-center text-white font-black text-xs shadow-sm shrink-0">
-              S
-            </div>
+            <BrandLogo size={24} tone="light" />
             <span className="font-heading font-semibold truncate max-w-[130px] sm:max-w-none">SmartAdvisor NSU</span>
           </Link>
 
@@ -138,7 +152,7 @@ export function AppNavbar() {
                   return (
                     <Link
                       key={item.href}
-                      href={item.href}
+                      href={withClassicView(item.href)}
                       className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 whitespace-nowrap ${
                         active
                           ? 'bg-nsu-teal text-white shadow-sm font-semibold'

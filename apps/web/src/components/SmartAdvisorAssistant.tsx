@@ -1,9 +1,13 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
+import {
+  isAnimatedPortalRoute,
+  resolveDashboardVariant,
+} from '@/lib/dashboard-variant';
 import { Bot, Loader2, MessageCircle, Minus, Send, Sparkles, X } from 'lucide-react';
 
 const STARTER_PROMPTS_BY_ROLE = {
@@ -42,6 +46,7 @@ const WELCOME_MESSAGES = {
 export function SmartAdvisorAssistant() {
   const { session, isLoggedIn } = useAuth();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
   const [compact, setCompact] = useState(true);
   const [input, setInput] = useState('');
@@ -60,7 +65,16 @@ export function SmartAdvisorAssistant() {
   const starterPrompts = STARTER_PROMPTS_BY_ROLE[role];
   const welcomeMessage = WELCOME_MESSAGES[role];
 
-  const hidden = !isLoggedIn || !token || pathname === '/' || pathname === '/login';
+  const activeDashboardView = resolveDashboardVariant(searchParams);
+  const isPortalNonClassic =
+    isAnimatedPortalRoute(pathname) && activeDashboardView !== 'classic';
+  const hidden =
+    !isLoggedIn ||
+    !token ||
+    pathname === '/' ||
+    pathname === '/login' ||
+    searchParams.get('embed') === '1' ||
+    isPortalNonClassic;
 
   useEffect(() => {
     setMessages((previous) => previous.length === 1 && previous[0].id === 'assistant-welcome'
