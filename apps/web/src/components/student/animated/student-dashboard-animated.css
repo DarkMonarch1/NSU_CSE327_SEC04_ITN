@@ -1,0 +1,3409 @@
+/* ==========================================================================
+   SmartAdvisor NSU — Fluid Animated Crest Dashboard
+   Palette strictly derived from approved Login Screen:
+     Light = Ivory Crest (#FAF9F6 / #061742 Navy / #C59B27 Gold)
+     Dark  = Sapphire Crest (#020817 / #07132E / #F6F3EB Ivory / #E5BE5C Gold)
+   Layout & Motion sculpted after the Jk Mahbub Dashboard Video.
+   Min font-size: 13px (0.8125rem) · Zero text-transform: uppercase.
+   ========================================================================== */
+
+html.crest-no-transitions *,
+html.crest-no-transitions *::before,
+html.crest-no-transitions *::after {
+  transition: none !important;
+}
+
+.crest-dash {
+  --v5-font-display: var(--font-v5-display), 'Instrument Sans', system-ui, -apple-system, sans-serif;
+  --v5-font-body: var(--font-v5-body), 'Source Sans 3', system-ui, -apple-system, sans-serif;
+
+  /* Ivory Crest (Light) */
+  --c-outer: #F3F1EC;
+  --c-shell: #FAF9F6;
+  --c-card: #FFFFFF;
+  --c-pocket: #EFECE5;
+  --c-hover: #E7E3D9;
+  --c-border: rgba(6, 23, 66, 0.085);
+  --c-border-strong: rgba(6, 23, 66, 0.14);
+
+  --c-ink: #061742;
+  --c-ink-contrast: #FAF9F6;
+  --c-text: #061742;
+  --c-text-2: #43506B;
+  --c-text-3: #64708A;
+
+  --c-gold: #C59B27;
+  --c-gold-soft: rgba(197, 155, 39, 0.14);
+  --c-gold-text: #7A5C0C;
+
+  --c-pearl-champagne: linear-gradient(145deg, #FEFBF2 0%, #EFE2BF 52%, #F9F3E3 100%);
+  --c-pearl-ivory: linear-gradient(145deg, #FFFFFF 0%, #ECEEF6 54%, #F9F8F4 100%);
+  --c-pearl-navy: linear-gradient(145deg, #102D73 0%, #061742 62%, #0A225A 100%);
+
+  /* Strictly Ivory Crest semantic tones — zero off-theme green */
+  --c-ok-bg: #FAF2DC;     --c-ok-tx: #6F5309;
+  --c-warn-bg: #F8ECE8;   --c-warn-tx: #7C3A2C;
+  --c-bad-bg: #F9EAE7;    --c-bad-tx: #8E2B20;
+  --c-info-bg: #E9EEF8;   --c-info-tx: #061742;
+
+  --c-shadow-card: 0 1px 2px rgba(6, 23, 66, 0.03), 0 14px 36px rgba(6, 23, 66, 0.06);
+  --c-shadow-card-hover: 0 4px 10px rgba(6, 23, 66, 0.05), 0 18px 42px rgba(6, 23, 66, 0.09);
+  --c-shadow-deck: 0 20px 38px rgba(6, 23, 66, 0.16);
+
+  /* Map shared V5 modal/drawer tokens directly to Ivory Crest (zero green/orange) */
+  --v5-canvas: var(--c-outer);
+  --v5-surface: var(--c-card);
+  --v5-tile: var(--c-pocket);
+  --v5-hover: var(--c-hover);
+  --v5-divider: var(--c-border);
+  --v5-text-primary: var(--c-text);
+  --v5-text-secondary: var(--c-text-2);
+  --v5-text-tertiary: var(--c-text-3);
+  --v5-azure: var(--c-ink);
+  --v5-azure-hover: #0B2565;
+  --v5-azure-tint: var(--c-gold-soft);
+  --v5-azure-tint-tx: var(--c-ink);
+  --v5-sky: #061742;     --v5-sky-track: #E9EEF8;     --v5-sky-tx: #061742;
+  --v5-leaf: #C59B27;    --v5-leaf-track: #FAF2DC;    --v5-leaf-tx: #6F5309;
+  --v5-apricot: #7C3A2C; --v5-apricot-track: #F8ECE8; --v5-apricot-tx: #7C3A2C;
+  --v5-coral: #8E2B20;   --v5-coral-track: #F9EAE7;   --v5-coral-tx: #8E2B20;
+  --v5-card-border: 1px solid var(--c-border);
+  --v5-ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  font-family: var(--v5-font-body);
+  font-size: 16px;
+  color: var(--c-text);
+  background: var(--c-outer);
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+html.dark .crest-dash {
+  /* Sapphire Crest (Dark) */
+  --c-outer: #020817;
+  --c-shell: #07132E;
+  --c-card: #0C1B3A;
+  --c-pocket: #11244A;
+  --c-hover: #18305E;
+  --c-border: rgba(246, 243, 235, 0.1);
+  --c-border-strong: rgba(246, 243, 235, 0.18);
+
+  --c-ink: #F6F3EB;
+  --c-ink-contrast: #061742;
+  --c-text: #F6F3EB;
+  --c-text-2: #B7C4DC;
+  --c-text-3: #8D9FC0;
+
+  --c-gold: #E5BE5C;
+  --c-gold-soft: rgba(229, 190, 92, 0.16);
+  --c-gold-text: #F1D384;
+
+  --c-pearl-champagne: linear-gradient(145deg, #2E2614 0%, #4D3D1B 52%, #241D10 100%);
+  --c-pearl-ivory: linear-gradient(145deg, #14274E 0%, #0D1C3A 55%, #1B3362 100%);
+  --c-pearl-navy: linear-gradient(145deg, #234587 0%, #0F234B 100%);
+
+  /* Strictly Sapphire Crest semantic tones — zero off-theme green */
+  --c-ok-bg: rgba(229, 190, 92, 0.16);   --c-ok-tx: #F4D582;
+  --c-warn-bg: rgba(196, 128, 92, 0.18); --c-warn-tx: #F4C4A8;
+  --c-bad-bg: rgba(196, 86, 72, 0.2);    --c-bad-tx: #F4ACA3;
+  --c-info-bg: rgba(246, 243, 235, 0.1); --c-info-tx: #F6F3EB;
+
+  --c-shadow-card: 0 12px 32px rgba(0, 0, 0, 0.36);
+  --c-shadow-card-hover: 0 18px 42px rgba(0, 0, 0, 0.48);
+  --c-shadow-deck: 0 22px 42px rgba(0, 0, 0, 0.55);
+
+  --v5-azure: #F6F3EB;
+  --v5-azure-hover: #FFFFFF;
+  --v5-azure-tint: rgba(229, 190, 92, 0.16);
+  --v5-azure-tint-tx: #F4D582;
+  --v5-sky: #E5BE5C;     --v5-sky-track: rgba(229, 190, 92, 0.14);   --v5-sky-tx: #F4D582;
+  --v5-leaf: #E5BE5C;    --v5-leaf-track: rgba(229, 190, 92, 0.16);  --v5-leaf-tx: #F4D582;
+  --v5-apricot: #D18868; --v5-apricot-track: rgba(196, 128, 92, 0.18); --v5-apricot-tx: #F4C4A8;
+  --v5-coral: #DC7468;   --v5-coral-track: rgba(196, 86, 72, 0.2);   --v5-coral-tx: #F4ACA3;
+}
+
+.crest-tabular { font-variant-numeric: tabular-nums; }
+.crest-subtle { font-size: 0.8125rem; color: var(--c-text-2); margin: 0; line-height: 1.38; }
+
+/* ================= SLIM FLOATING LEFT ICON RAIL ================= */
+.crest-rail {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 28px;
+  box-shadow: var(--c-shadow-card);
+  padding: 16px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  position: sticky;
+  top: 14px;
+  height: calc(100vh - 28px);
+  max-height: 900px;
+  z-index: 20;
+}
+
+.crest-rail-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.crest-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.crest-rail-btn {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--c-text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+.crest-rail-btn:hover { background: var(--c-pocket); color: var(--c-text); }
+.crest-rail-btn.active { color: var(--c-ink-contrast); }
+
+.crest-rail-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--c-ink);
+  z-index: 0;
+}
+
+.crest-rail-ic {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+}
+
+.crest-rail-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: var(--c-gold);
+  color: #061742;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+  border: 2px solid var(--c-card);
+  z-index: 2;
+}
+
+.crest-rail-avatar {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--c-text);
+  padding: 4px;
+}
+
+.crest-avatar-disc {
+  width: 42px;
+  height: 42px;
+  border-radius: 9999px;
+  background: var(--c-pearl-champagne);
+  border: 1px solid var(--c-border-strong);
+  color: var(--c-text);
+  font-family: var(--v5-font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.crest-avatar-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--c-text-2);
+  max-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crest-rail-divider {
+  width: 28px;
+  height: 1px;
+  background: var(--c-border);
+}
+
+/* Mobile Header + Drawer */
+.crest-mobile-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
+}
+
+.crest-mobile-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 8, 23, 0.56);
+  backdrop-filter: blur(4px);
+  z-index: 88;
+  display: flex;
+}
+
+.crest-mobile-drawer {
+  width: min(286px, 86vw);
+  height: 100%;
+  background: var(--c-card);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.crest-mob-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: none;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: var(--v5-font-body);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.crest-mob-link.active { background: var(--c-ink); color: var(--c-ink-contrast); }
+
+/* ================= MAIN SHELL & SCULPTED NOTCH HEADER ================= */
+.crest-shell {
+  background: var(--c-shell);
+  border: 1px solid var(--c-border);
+  border-radius: 30px;
+  box-shadow: var(--c-shadow-card);
+  padding: 14px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.crest-header {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(200px, 400px) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.crest-header > :first-child {
+  justify-self: start;
+}
+.crest-header > .crest-head-actions {
+  justify-self: end;
+}
+
+.crest-seg-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: var(--c-pocket);
+  border: 1px solid var(--c-border);
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+.crest-seg-tab {
+  position: relative;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: var(--v5-font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.crest-seg-tab.active { color: var(--c-ink-contrast); }
+
+.crest-seg-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--c-ink);
+  z-index: 0;
+}
+.crest-seg-pill.gold {
+  background: var(--c-gold);
+}
+.crest-seg-tab.active:has(.crest-seg-pill.gold) {
+  color: #061742;
+}
+.crest-seg-lbl { position: relative; z-index: 1; }
+
+/* Honest Real-Time WebSocket / SSE Connection Pill */
+.crest-live-pill {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border);
+  background: var(--c-card);
+  color: var(--c-text-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.crest-live-pill.connected {
+  background: var(--c-gold-soft);
+  border-color: rgba(197, 155, 39, 0.32);
+  color: var(--c-gold-text);
+}
+.crest-live-pill.offline {
+  background: var(--c-warn-bg);
+  border-color: rgba(124, 58, 44, 0.24);
+  color: var(--c-warn-tx);
+}
+.crest-offline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--c-warn-tx);
+  flex-shrink: 0;
+}
+.crest-live-dot-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.crest-live-pill.connected .crest-live-dot-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--c-gold);
+  opacity: 0;
+  animation: crest-ws-pulse 2.6s cubic-bezier(0.2, 0, 0, 1) infinite;
+  pointer-events: none;
+}
+@keyframes crest-ws-pulse {
+  0% { transform: scale(0.75); opacity: 0.65; }
+  70% { transform: scale(1.45); opacity: 0; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+/* Sculpted curved search notch matching video 0:00 / 0:02 */
+.crest-search-notch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 400px;
+  justify-self: center;
+  background: var(--c-ink);
+  color: var(--c-ink-contrast);
+  height: 46px;
+  border-radius: 9999px;
+  padding: 0 12px 0 8px;
+  box-shadow: 0 10px 24px rgba(6, 23, 66, 0.16);
+}
+
+html.dark .crest-search-notch {
+  background: #102348;
+  color: #F6F3EB;
+  border: 1px solid var(--c-border-strong);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.crest-search-ic-disc {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: var(--c-card);
+  color: var(--c-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.crest-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: var(--v5-font-body);
+  font-size: 0.9375rem;
+  padding: 0 12px;
+  outline: none;
+}
+.crest-search-input::placeholder { color: inherit; opacity: 0.68; }
+
+.crest-search-kbd {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  flex-shrink: 0;
+}
+
+.crest-search-clear {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.crest-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crest-pill-dark,
+.crest-pill-soft,
+.crest-pill-gold {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  font-family: var(--v5-font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  border: none;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out;
+}
+
+.crest-pill-dark {
+  background: var(--c-ink);
+  color: var(--c-ink-contrast);
+}
+.crest-pill-dark:disabled {
+  background: var(--c-pocket);
+  color: var(--c-text-3);
+  cursor: not-allowed;
+}
+
+.crest-pill-soft {
+  background: var(--c-card);
+  color: var(--c-text);
+  border: 1px solid var(--c-border);
+}
+.crest-pill-soft:hover { background: var(--c-pocket); }
+
+.crest-pill-gold {
+  background: var(--c-gold);
+  color: #061742;
+}
+.crest-pill-gold:disabled {
+  background: var(--c-pocket);
+  color: var(--c-text-3);
+  cursor: not-allowed;
+}
+
+.crest-circle-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border);
+  background: var(--c-card);
+  color: var(--c-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+.crest-circle-btn:hover { background: var(--c-ink); color: var(--c-ink-contrast); }
+.crest-circle-btn.dark { background: var(--c-ink); color: var(--c-ink-contrast); border-color: transparent; }
+
+.crest-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.crest-card-title {
+  font-family: var(--v5-font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--c-text);
+  margin: 0;
+}
+
+.crest-text-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--c-text);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--c-gold);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.crest-nsu-seal {
+  height: 17px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+html.dark .crest-nsu-seal {
+  filter: brightness(1.16) drop-shadow(0 0 2px rgba(255, 255, 255, 0.35));
+}
+
+/* ================= BANNERS ================= */
+.crest-banner {
+  padding: 10px 16px;
+  border-radius: 16px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.crest-banner.success { background: var(--c-ok-bg); color: var(--c-ok-tx); }
+.crest-banner.warning { background: var(--c-warn-bg); color: var(--c-warn-tx); }
+.crest-banner.error   { background: var(--c-bad-bg); color: var(--c-bad-tx); }
+.crest-banner.info    { background: var(--c-info-bg); color: var(--c-info-tx); }
+
+/* ================= OVERVIEW BENTO GRID ================= */
+.crest-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.crest-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Hero Card (Advising Strength + Fanned Course Deck + 4 Metrics) */
+.crest-hero-card {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 20px 22px 18px;
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+  transition: box-shadow 220ms ease-out, border-color 220ms ease-out;
+}
+html.dark .crest-hero-card {
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(246, 243, 235, 0.08);
+}
+.crest-hero-card:hover {
+  box-shadow: var(--c-shadow-card-hover), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html.dark .crest-hero-card:hover {
+  box-shadow: var(--c-shadow-card-hover), inset 0 1px 0 rgba(246, 243, 235, 0.11);
+}
+
+.crest-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.crest-hero-top > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.crest-hero-title {
+  font-family: var(--v5-font-display);
+  font-size: clamp(1.75rem, 2.3vw, 2.25rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  margin: 0;
+  color: var(--c-text);
+}
+
+.crest-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 0.875rem;
+  color: var(--c-text-2);
+}
+
+.crest-meta-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--c-border-strong);
+}
+
+.crest-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Fanned Course Deck */
+.crest-deck-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.crest-deck-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  color: var(--c-text-2);
+}
+
+.crest-deck-stage {
+  position: relative;
+  height: 224px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 50% 10%, rgba(197, 155, 39, 0.09) 0%, transparent 56%),
+    linear-gradient(180deg, transparent 0%, var(--c-pocket) 100%);
+  padding-top: 6px;
+  perspective: 1100px;
+}
+
+.crest-fan-card {
+  position: absolute;
+  width: 268px;
+  height: 176px;
+  border-radius: 22px;
+  padding: 15px 16px;
+  border: 1px solid var(--c-border-strong);
+  box-shadow: var(--c-shadow-deck), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+  transform-style: preserve-3d;
+}
+
+.crest-fan-sheen {
+  position: absolute;
+  inset: -40% -20%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 65%
+  );
+  transform: translateX(-55%);
+  transition: transform 650ms cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: none;
+}
+.crest-fan-card:hover .crest-fan-sheen {
+  transform: translateX(55%);
+}
+html.dark .crest-fan-sheen {
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(229, 190, 92, 0.16) 50%,
+    transparent 65%
+  );
+}
+
+.crest-fan-card.champagne { background: var(--c-pearl-champagne); color: var(--c-text); }
+.crest-fan-card.ivory     { background: var(--c-pearl-ivory); color: var(--c-text); }
+.crest-fan-card.navy      { background: var(--c-pearl-navy); color: #F6F3EB; border-color: rgba(229, 190, 92, 0.35); }
+
+.crest-fan-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.crest-fan-code {
+  font-family: var(--v5-font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.crest-fan-sec {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(6, 23, 66, 0.08);
+}
+.crest-fan-card.navy .crest-fan-sec {
+  background: rgba(246, 243, 235, 0.16);
+  color: #F6F3EB;
+}
+
+.crest-fan-cr {
+  font-size: 0.8125rem;
+  opacity: 0.8;
+  margin-top: 2px;
+}
+
+.crest-fan-watermark {
+  height: 22px;
+  width: auto;
+  opacity: 0.82;
+}
+.crest-fan-card.navy .crest-fan-watermark,
+html.dark .crest-fan-watermark {
+  filter: brightness(1.4) drop-shadow(0 0 2px rgba(255, 255, 255, 0.35));
+}
+
+.crest-fan-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.crest-fan-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.crest-fan-meta {
+  font-size: 0.8125rem;
+  opacity: 0.88;
+  min-width: 0;
+}
+
+.crest-fan-sched {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crest-fan-faculty {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.78;
+}
+
+.crest-fan-act {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: none;
+  background: #061742;
+  color: #FAF9F6;
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.crest-fan-card.navy .crest-fan-act {
+  background: #F6F3EB;
+  color: #061742;
+}
+.crest-fan-act.staged {
+  background: var(--c-gold);
+  color: #061742;
+}
+
+.crest-deck-pocket {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+  background: linear-gradient(180deg, rgba(250, 249, 246, 0.25) 0%, var(--c-card) 92%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 12;
+  pointer-events: none;
+}
+html.dark .crest-deck-pocket {
+  border-top-color: rgba(229, 190, 92, 0.18);
+  background: linear-gradient(180deg, rgba(12, 27, 58, 0.28) 0%, var(--c-card) 92%);
+}
+
+.crest-deck-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.crest-deck-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--c-border-strong);
+  cursor: pointer;
+  padding: 0;
+  transition: width 200ms ease-out, background-color 180ms ease-out;
+}
+.crest-deck-dot.active {
+  width: 22px;
+  background: var(--c-ink);
+}
+
+.crest-deck-empty {
+  border-radius: 18px;
+  background: var(--c-pocket);
+  padding: 28px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+/* 4 Hairline Metrics Strip */
+.crest-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-border);
+}
+
+.crest-metric-cell {
+  border-right: 1px solid var(--c-border);
+  padding-right: 10px;
+  min-width: 0;
+}
+.crest-metric-cell:last-child { border-right: none; padding-right: 0; }
+
+.crest-metric-lbl {
+  font-size: 0.8125rem;
+  color: var(--c-text-2);
+}
+
+.crest-metric-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.crest-metric-val {
+  font-family: var(--v5-font-display);
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--c-text);
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.crest-metric-val.warn { color: var(--c-bad-tx); }
+
+/* Animated Hero Micro Sparkline Bars (Jk Mahbub 0:04) */
+.crest-micro-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.crest-micro-bar {
+  width: 3px;
+  border-radius: 9999px;
+  background: var(--c-border-strong);
+}
+.crest-micro-bars.tone-navy .crest-micro-bar.lit {
+  background: var(--c-ink);
+}
+html.dark .crest-micro-bars.tone-navy .crest-micro-bar.lit {
+  background: var(--c-gold);
+}
+.crest-micro-bars.tone-gold .crest-micro-bar.lit {
+  background: var(--c-gold);
+}
+.crest-micro-bars.tone-warn .crest-micro-bar.lit {
+  background: var(--c-bad-tx);
+}
+
+/* Bottom Trio (Tuition | CGPA Gauge | Pace + Completed) */
+.crest-trio {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.24fr) minmax(0, 0.98fr);
+  gap: 14px;
+}
+
+.crest-mini-card,
+.crest-gauge-card {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 24px;
+  padding: 16px;
+  box-shadow: var(--c-shadow-card);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.crest-micro-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.crest-big-num {
+  font-family: var(--v5-font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--c-text);
+  line-height: 1.1;
+}
+
+.crest-cap-bar {
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--c-pocket);
+  overflow: hidden;
+}
+.crest-cap-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--c-gold);
+}
+
+/* Radial CGPA Gauge */
+.crest-status-badge {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--c-pocket);
+  color: var(--c-text);
+  white-space: nowrap;
+}
+.crest-status-badge.gold {
+  background: var(--c-gold-soft);
+  color: var(--c-gold-text);
+}
+
+.crest-gauge-card .crest-card-title {
+  font-size: 0.96875rem;
+  white-space: nowrap;
+}
+
+.crest-gauge-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 240px;
+  margin: 0 auto;
+}
+
+.crest-gauge-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.crest-gauge-tick {
+  stroke: var(--c-border-strong);
+}
+.crest-gauge-tick.active {
+  stroke: var(--c-ink);
+}
+.crest-gauge-tick.tip {
+  stroke: var(--c-gold);
+  filter: drop-shadow(0 0 4px rgba(197, 155, 39, 0.55));
+}
+html.dark .crest-gauge-tick.active {
+  stroke: var(--c-gold);
+}
+html.dark .crest-gauge-tick.tip {
+  stroke: #F6F3EB;
+  filter: drop-shadow(0 0 5px rgba(229, 190, 92, 0.7));
+}
+
+.crest-gauge-readout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 24px;
+  text-align: center;
+}
+
+.crest-gauge-num {
+  font-family: var(--v5-font-display);
+  font-size: 2.35rem;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  color: var(--c-text);
+}
+
+.crest-gauge-bounds {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 18px;
+  font-size: 0.8125rem;
+  color: var(--c-text-3);
+  margin-top: 2px;
+}
+
+.crest-gauge-foot {
+  font-size: 0.8125rem;
+  color: var(--c-text-2);
+  text-align: center;
+  margin: 0;
+}
+
+/* Tactile - 4 + Stepper */
+.crest-stepper-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crest-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--c-pocket);
+  border-radius: 9999px;
+  padding: 3px;
+}
+
+.crest-step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--c-card);
+  color: var(--c-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.crest-step-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.crest-step-num-box {
+  width: 28px;
+  height: 24px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.crest-step-num {
+  font-family: var(--v5-font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--c-text);
+}
+
+.crest-save-pill {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--c-ink);
+  color: var(--c-ink-contrast);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.crest-save-pill:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* ================= RIGHT COLUMN (WAVE CHART + METER + PILLS) ================= */
+.crest-wave-card,
+.crest-meter-card,
+.crest-radar-card {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 18px 20px;
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 220ms ease-out, box-shadow 220ms ease-out;
+}
+html.dark .crest-wave-card,
+html.dark .crest-meter-card,
+html.dark .crest-radar-card {
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(246, 243, 235, 0.08);
+}
+.crest-wave-card:hover,
+.crest-meter-card:hover,
+.crest-radar-card:hover {
+  box-shadow: var(--c-shadow-card-hover), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html.dark .crest-wave-card:hover,
+html.dark .crest-meter-card:hover,
+html.dark .crest-radar-card:hover {
+  box-shadow: var(--c-shadow-card-hover), inset 0 1px 0 rgba(246, 243, 235, 0.11);
+}
+
+.crest-wave-card.is-projected {
+  border-color: rgba(197, 155, 39, 0.34);
+}
+
+.crest-wave-mode-chip {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: var(--c-gold-soft);
+  color: var(--c-gold-text);
+  white-space: nowrap;
+}
+
+.crest-wave-callout-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  min-height: 28px;
+}
+
+.crest-wave-callout-slot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.crest-callout-pill {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--c-ink);
+  color: var(--c-ink-contrast);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.crest-callout-pill.projected {
+  background: var(--c-gold);
+  color: #061742;
+}
+.crest-callout-delta {
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.crest-wave-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.crest-wave-group {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+}
+
+.crest-wave-bars {
+  height: 114px;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.crest-wave-bar {
+  position: relative;
+  flex: 1;
+  border-radius: 9999px;
+  background: var(--c-border-strong);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  transition: background-color 200ms ease-out;
+}
+.crest-wave-bar.active {
+  background: var(--c-ink);
+}
+.crest-wave-bar.projected.active:not(.has-delta) {
+  background: linear-gradient(180deg, var(--c-gold) 0%, var(--c-ink) 100%);
+}
+.crest-wave-bar.projected.active.has-delta {
+  background: var(--c-ink);
+}
+html.dark .crest-wave-bar.active {
+  background: var(--c-gold);
+}
+html.dark .crest-wave-bar.projected.active:not(.has-delta) {
+  background: linear-gradient(180deg, #F6F3EB 0%, var(--c-gold) 100%);
+}
+html.dark .crest-wave-bar.projected.active.has-delta {
+  background: var(--c-gold);
+}
+
+.crest-wave-bar-delta {
+  width: 100%;
+  background: var(--c-gold);
+  border-bottom: 1.5px solid var(--c-card);
+  border-radius: 9999px 9999px 2px 2px;
+  flex-shrink: 0;
+}
+html.dark .crest-wave-bar-delta {
+  background: #F6F3EB;
+  border-bottom-color: var(--c-card);
+}
+
+.crest-wave-delta-inline {
+  color: var(--c-gold-text);
+  font-weight: 700;
+}
+
+.crest-wave-lbl {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+.crest-wave-group.is-selected .crest-wave-lbl { color: var(--c-text); }
+
+.crest-wave-val {
+  font-size: 0.8125rem;
+  color: var(--c-text-3);
+}
+
+/* Segmented Horizontal Tick Meter */
+.crest-meter-top {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.crest-tick-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  height: 24px;
+}
+
+.crest-tick-bar {
+  flex: 1;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--c-border-strong);
+}
+.crest-tick-bar.filled { background: var(--c-ink); }
+.crest-tick-bar.staged { background: var(--c-gold); }
+html.dark .crest-tick-bar.filled { background: var(--c-gold); }
+html.dark .crest-tick-bar.staged { background: #F6F3EB; }
+
+/* Sculpted Pearlescent Pill Rows (Overview Radar) */
+.crest-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.crest-pill-tab {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.crest-pill-tab.active { color: var(--c-ink-contrast); }
+
+.crest-pill-tab-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--c-ink);
+  z-index: 0;
+}
+
+.crest-pill-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crest-course-pill {
+  border-radius: 9999px;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--c-border);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.crest-course-pill.champagne { background: var(--c-pearl-champagne); color: var(--c-text); }
+.crest-course-pill.ivory     { background: var(--c-pearl-ivory); color: var(--c-text); }
+.crest-course-pill.navy      { background: var(--c-pearl-navy); color: #F6F3EB; border-color: rgba(229, 190, 92, 0.28); }
+
+.crest-pill-monogram {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  background: rgba(6, 23, 66, 0.08);
+  color: var(--c-text);
+  font-family: var(--v5-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.crest-course-pill.navy .crest-pill-monogram {
+  background: rgba(246, 243, 235, 0.16);
+  color: #F6F3EB;
+}
+
+.crest-pill-code {
+  font-family: var(--v5-font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.crest-pill-sub {
+  font-size: 0.8125rem;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crest-pill-seats {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.crest-stage-btn {
+  border: none;
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+.crest-stage-btn.circle {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+}
+.crest-stage-btn.pill {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9999px;
+}
+.crest-stage-btn.open { background: var(--c-ink); color: var(--c-ink-contrast); }
+.crest-course-pill.navy .crest-stage-btn.open { background: #F6F3EB; color: #061742; }
+.crest-stage-btn.staged { background: var(--c-gold); color: #061742; }
+.crest-stage-btn.full { background: var(--c-bad-bg); color: var(--c-bad-tx); }
+.crest-stage-btn.pending { background: var(--c-warn-bg); color: var(--c-warn-tx); cursor: default; }
+.crest-stage-btn.approved { background: var(--c-ok-bg); color: var(--c-ok-tx); cursor: default; }
+.crest-stage-btn.archived { background: var(--c-pocket); color: var(--c-text-3); cursor: default; }
+.crest-stage-inner { display: inline-flex; align-items: center; gap: 5px; }
+
+/* Pagination Bar */
+.crest-page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  color: var(--c-text-2);
+}
+
+.crest-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.crest-page-btn {
+  position: relative;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.crest-page-btn.active { color: var(--c-ink-contrast); }
+.crest-page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.crest-page-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--c-ink);
+  z-index: 0;
+}
+
+/* ================= FULL CATALOG EXPLORER MODE ================= */
+.crest-explorer {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 20px;
+  box-shadow: var(--c-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.crest-dept-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.crest-dept-btn {
+  position: relative;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border);
+  background: var(--c-pocket);
+  color: var(--c-text-2);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.crest-dept-btn.active { color: var(--c-ink-contrast); border-color: transparent; }
+
+.crest-catalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.crest-catalog-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 136px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--c-pocket);
+  border: 1px solid transparent;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.crest-catalog-row:hover { border-color: var(--c-border-strong); background: var(--c-card); }
+
+.crest-state-chip {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+.crest-state-chip.passed   { background: var(--c-ok-bg); color: var(--c-ok-tx); }
+.crest-state-chip.retake   { background: var(--c-warn-bg); color: var(--c-warn-tx); }
+.crest-state-chip.locked   { background: var(--c-info-bg); color: var(--c-info-tx); }
+.crest-state-chip.archived { background: var(--c-hover); color: var(--c-text-2); }
+
+.crest-seat-track {
+  width: 64px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--c-hover);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.crest-seat-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--c-ink);
+}
+html.dark .crest-seat-fill { background: var(--c-gold); }
+.crest-seat-fill.low { background: var(--c-gold); }
+
+/* Dark/Light Contrast & Native Floating Sheet Overrides for shared V5 Drawers & Modals */
+.crest-dash .v5-btn-primary,
+.crest-dash .v5-chat-bubble.user {
+  color: var(--c-ink-contrast);
+}
+
+.crest-dash .v5-btn-primary {
+  box-shadow: 0 6px 16px rgba(6, 23, 66, 0.16);
+}
+
+.crest-dash .v5-drawer-backdrop {
+  padding: 12px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.crest-dash .v5-drawer {
+  border-radius: 28px;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-shell);
+  box-shadow: -16px 0 48px rgba(2, 8, 23, 0.32);
+  overflow: hidden;
+}
+
+.crest-dash .v5-drawer-head,
+.crest-dash .v5-drawer-foot {
+  background: var(--c-card);
+}
+
+.crest-dash .v5-drawer-icon {
+  border-radius: 9999px;
+  border: 1px solid rgba(197, 155, 39, 0.28);
+  background: var(--c-gold-soft);
+  color: var(--c-gold-text);
+}
+
+.crest-dash .v5-drawer-icon.coral {
+  border-color: rgba(142, 43, 32, 0.28);
+  background: var(--c-bad-bg);
+  color: var(--c-bad-tx);
+}
+
+.crest-dash .v5-modal {
+  border-radius: 26px;
+  border: 1px solid var(--c-border-strong);
+}
+
+.crest-status-badge.ok {
+  background: var(--c-ok-bg);
+  color: var(--c-ok-tx);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.crest-status-badge.warn {
+  background: var(--c-warn-bg);
+  color: var(--c-warn-tx);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.crest-status-badge.bad {
+  background: var(--c-bad-bg);
+  color: var(--c-bad-tx);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.crest-gauge-chips {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.crest-course-pill.clickable,
+.crest-catalog-row.clickable {
+  cursor: pointer;
+}
+
+.crest-course-pill.clickable:hover {
+  border-color: var(--c-border-strong);
+  transform: translateY(-1px);
+  transition: transform 140ms ease-out, border-color 140ms ease-out;
+}
+
+/* ================= ADVISING CLEARANCE VIEW ================= */
+.crest-clearance-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.crest-clearance-top {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.crest-clearance-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.crest-clearance-card {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 24px;
+  padding: 18px 20px;
+  box-shadow: var(--c-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.crest-clearance-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.crest-clearance-icon.ok,
+.crest-clearance-icon.gold {
+  background: var(--c-gold-soft);
+  border-color: rgba(197, 155, 39, 0.28);
+  color: var(--c-gold-text);
+}
+.crest-clearance-icon.info {
+  background: var(--c-info-bg);
+  color: var(--c-info-tx);
+}
+
+/* ================= NATIVE ANIMATED CREST MY SELECTION SHEET ================= */
+.crest-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 8, 23, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px;
+  z-index: 92;
+}
+
+.crest-sheet {
+  width: min(540px, 100%);
+  height: 100%;
+  border-radius: 28px;
+  background: var(--c-shell);
+  border: 1px solid var(--c-border-strong);
+  color: var(--c-text);
+  box-shadow: -16px 0 48px rgba(2, 8, 23, 0.32);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.crest-sheet-head {
+  padding: 18px 22px;
+  background: var(--c-card);
+  border-bottom: 1px solid var(--c-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.crest-sheet-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 9999px;
+  background: var(--c-gold-soft);
+  border: 1px solid rgba(197, 155, 39, 0.3);
+  color: var(--c-gold-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.crest-sheet-title {
+  font-family: var(--v5-font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0;
+  color: var(--c-text);
+}
+
+.crest-sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.crest-sheet-meter-card {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 22px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--c-shadow-card);
+}
+
+.crest-sheet-credit-readout {
+  font-family: var(--v5-font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--c-text);
+  margin-top: 2px;
+}
+
+.crest-sheet-credit-cap {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+.crest-sheet-empty {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 24px;
+  padding: 32px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.crest-sheet-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  background: var(--c-gold-soft);
+  border: 1px solid rgba(197, 155, 39, 0.3);
+  color: var(--c-gold-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.crest-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crest-sheet-card {
+  border-radius: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: transform 150ms ease-out, border-color 150ms ease-out;
+}
+.crest-sheet-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--c-border-strong);
+}
+.crest-sheet-card.champagne { background: var(--c-pearl-champagne); color: var(--c-text); }
+.crest-sheet-card.ivory     { background: var(--c-pearl-ivory); color: var(--c-text); }
+.crest-sheet-card.navy      { background: var(--c-pearl-navy); color: #F6F3EB; border-color: rgba(229, 190, 92, 0.3); }
+.crest-sheet-card.clash     { background: var(--c-bad-bg); color: var(--c-bad-tx); border-color: rgba(142, 43, 32, 0.35); }
+
+.crest-sheet-card-mono {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: rgba(6, 23, 66, 0.08);
+  color: inherit;
+  font-family: var(--v5-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.crest-sheet-card.navy .crest-sheet-card-mono {
+  background: rgba(246, 243, 235, 0.16);
+}
+
+.crest-sheet-sec-chip,
+.crest-sheet-cr-chip {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(6, 23, 66, 0.08);
+}
+.crest-sheet-cr-chip {
+  background: var(--c-gold-soft);
+  color: var(--c-gold-text);
+}
+.crest-sheet-card.navy .crest-sheet-sec-chip {
+  background: rgba(246, 243, 235, 0.16);
+  color: #F6F3EB;
+}
+.crest-sheet-card.navy .crest-sheet-cr-chip {
+  background: rgba(229, 190, 92, 0.22);
+  color: #F5DA92;
+}
+
+.crest-sheet-card-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-top: 3px;
+  line-height: 1.3;
+}
+.crest-sheet-card-meta {
+  font-size: 0.8125rem;
+  opacity: 0.78;
+  margin-top: 2px;
+}
+
+.crest-sheet-remove {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(6, 23, 66, 0.08);
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+.crest-sheet-card.navy .crest-sheet-remove {
+  background: rgba(246, 243, 235, 0.15);
+}
+.crest-sheet-remove:hover {
+  background: var(--c-bad-bg);
+  color: var(--c-bad-tx);
+}
+
+.crest-sheet-foot {
+  padding: 16px 22px 20px;
+  background: var(--c-card);
+  border-top: 1px solid var(--c-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.crest-sheet-payable-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.crest-sheet-payable-val {
+  font-family: var(--v5-font-display);
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--c-text);
+}
+
+.crest-sheet-cta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .crest-sheet-backdrop {
+    padding: 0;
+  }
+  .crest-sheet {
+    border-radius: 0;
+    width: 100%;
+  }
+  .crest-sheet-cta-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.crest-clearance-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crest-clearance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--c-pocket);
+  flex-wrap: wrap;
+}
+
+.crest-token-chip {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  color: var(--c-text);
+  white-space: nowrap;
+}
+
+.crest-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-card);
+  color: var(--c-text);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.crest-inline-btn:hover { background: var(--c-hover); }
+
+.crest-clearance-cap-box {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--c-pocket);
+}
+
+.crest-clearance-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.crest-clearance-timer {
+  font-family: var(--v5-font-display);
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--c-text);
+  line-height: 1.05;
+}
+.crest-clearance-timer.expired { color: var(--c-bad-tx); }
+
+.crest-clearance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.crest-clearance-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--c-pocket);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.crest-clearance-item:hover {
+  background: var(--c-card);
+  border-color: var(--c-border-strong);
+}
+.crest-clearance-item.static { cursor: default; }
+.crest-clearance-item.static:hover {
+  background: var(--c-pocket);
+  border-color: transparent;
+}
+
+.crest-drop-btn,
+.crest-drop-confirm {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: none;
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.crest-drop-btn {
+  background: var(--c-bad-bg);
+  color: var(--c-bad-tx);
+}
+.crest-drop-confirm {
+  background: #B91C1C;
+  color: #FFFFFF;
+}
+.crest-drop-btn:disabled,
+.crest-drop-confirm:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ================= WEEKLY SCHEDULE STUDIO ================= */
+.crest-sched-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.crest-sched-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.crest-sched-hero {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 18px 20px 16px;
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 13px;
+  min-width: 0;
+}
+html.dark .crest-sched-hero {
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(246, 243, 235, 0.08);
+}
+
+.crest-sched-hero-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.crest-sched-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.crest-sched-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 7-Day Visual Weekly Rhythm Equalizer */
+.crest-rhythm-panel {
+  border-radius: 20px;
+  background: linear-gradient(180deg, var(--c-shell) 0%, var(--c-pocket) 100%);
+  border: 1px solid var(--c-border);
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crest-rhythm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.crest-rhythm-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.crest-rhythm-day {
+  border: 1px solid transparent;
+  background: var(--c-card);
+  border-radius: 14px;
+  padding: 8px 6px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--c-text-2);
+  transition: border-color 150ms ease-out, transform 150ms ease-out, background-color 150ms ease-out;
+}
+.crest-rhythm-day:hover {
+  border-color: var(--c-border-strong);
+  transform: translateY(-1px);
+}
+.crest-rhythm-day.is-focused {
+  border-color: var(--c-gold);
+  background: var(--c-pearl-champagne);
+  color: var(--c-text);
+}
+.crest-rhythm-day.has-classes .crest-rhythm-day-lbl {
+  color: var(--c-text);
+  font-weight: 700;
+}
+
+.crest-rhythm-bars {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.crest-rhythm-pip {
+  height: 5px;
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--c-pocket);
+  transition: background-color 180ms ease-out, opacity 180ms ease-out;
+}
+.crest-rhythm-pip.staged {
+  background: var(--c-ink);
+}
+html.dark .crest-rhythm-pip.staged {
+  background: #F6F3EB;
+}
+.crest-rhythm-pip.enrolled {
+  background: var(--c-gold);
+}
+html.dark .crest-rhythm-pip.enrolled {
+  background: var(--c-gold);
+}
+.crest-rhythm-pip.clash {
+  background: var(--c-bad-tx);
+}
+
+.crest-rhythm-day-lbl {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.crest-sched-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-border);
+}
+
+.crest-sched-metric-btn {
+  border: none;
+  background: transparent;
+  padding: 0 12px 0 0;
+  border-right: 1px solid var(--c-border);
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  min-width: 0;
+}
+.crest-sched-metric-btn:hover .crest-metric-lbl {
+  color: var(--c-text);
+}
+
+/* Confirmed Enrollments Card (Right Top Bento) */
+.crest-sched-enroll {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 20px;
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+html.dark .crest-sched-enroll {
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(246, 243, 235, 0.08);
+}
+
+.crest-sched-empty-art {
+  flex: 1;
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(197, 155, 39, 0.1) 0%, transparent 64%),
+    var(--c-pocket);
+  border: 1px solid var(--c-border);
+  padding: 22px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.crest-sched-enroll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 236px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.crest-enroll-pill {
+  border-radius: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 140ms ease-out, border-color 140ms ease-out;
+}
+.crest-enroll-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--c-border-strong);
+}
+.crest-enroll-pill.champagne { background: var(--c-pearl-champagne); color: var(--c-text); }
+.crest-enroll-pill.ivory     { background: var(--c-pearl-ivory); color: var(--c-text); }
+.crest-enroll-pill.navy      { background: var(--c-pearl-navy); color: #F6F3EB; border-color: rgba(229, 190, 92, 0.3); }
+
+/* Sculptural 7-Day Timetable Studio */
+.crest-timetable-card {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  box-shadow: var(--c-shadow-card);
+  overflow: hidden;
+  min-width: 0;
+  width: 100%;
+}
+
+.crest-timetable-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-card);
+}
+
+.crest-timetable-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  color: var(--c-text-2);
+}
+
+.crest-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crest-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+}
+.crest-legend-dot.staged { background: var(--c-ink); }
+html.dark .crest-legend-dot.staged { background: #F6F3EB; }
+.crest-legend-dot.enrolled { background: var(--c-gold); }
+html.dark .crest-legend-dot.enrolled { background: var(--c-gold); }
+.crest-legend-dot.clash { background: var(--c-bad-tx); }
+
+.crest-timetable-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.crest-timetable-table {
+  width: 100%;
+  min-width: 960px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.crest-timetable-table thead th {
+  padding: 13px 10px;
+  font-family: var(--v5-font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--c-text);
+  background: var(--c-shell);
+  border-bottom: 1px solid var(--c-border);
+  border-right: 1px solid var(--c-border);
+  text-align: center;
+}
+.crest-timetable-table thead th:last-child {
+  border-right: none;
+}
+.crest-timetable-table thead th.is-focused {
+  background: var(--c-gold-soft);
+  color: var(--c-gold-text);
+}
+
+.crest-timetable-table th.crest-time-col,
+.crest-timetable-table td.crest-time-col {
+  position: sticky;
+  left: 0;
+  width: 120px;
+  z-index: 12;
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--c-card);
+  border-right: 1px solid var(--c-border);
+}
+.crest-timetable-table thead th.crest-time-col {
+  z-index: 20;
+  background: var(--c-shell);
+  color: var(--c-text-2);
+}
+
+.crest-time-start {
+  font-family: var(--v5-font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--c-text);
+  line-height: 1.2;
+}
+.crest-time-end {
+  font-size: 0.8125rem;
+  color: var(--c-text-3);
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+.crest-timetable-table tbody tr {
+  border-bottom: 1px solid var(--c-border);
+}
+.crest-timetable-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.crest-timetable-cell {
+  padding: 7px;
+  vertical-align: top;
+  border-right: 1px solid var(--c-border);
+  background: transparent;
+  transition: background-color 140ms ease-out;
+}
+.crest-timetable-cell:last-child {
+  border-right: none;
+}
+.crest-timetable-cell.is-focused {
+  background: rgba(197, 155, 39, 0.05);
+}
+html.dark .crest-timetable-cell.is-focused {
+  background: rgba(229, 190, 92, 0.06);
+}
+
+.crest-empty-slot {
+  width: 100%;
+  min-height: 62px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--c-text-3);
+  font-family: var(--v5-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+}
+.crest-empty-slot-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--c-border-strong);
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+.crest-empty-slot-cta {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  background: var(--c-card);
+  border: 1px solid rgba(197, 155, 39, 0.42);
+  color: var(--c-text);
+  box-shadow: 0 4px 12px rgba(6, 23, 66, 0.08);
+}
+.crest-empty-slot:hover,
+.crest-empty-slot:focus-visible {
+  background: var(--c-shell);
+  border-color: rgba(197, 155, 39, 0.34);
+  outline: none;
+}
+.crest-empty-slot:hover .crest-empty-slot-dot,
+.crest-empty-slot:focus-visible .crest-empty-slot-dot {
+  display: none;
+}
+.crest-empty-slot:hover .crest-empty-slot-cta,
+.crest-empty-slot:focus-visible .crest-empty-slot-cta {
+  display: inline-flex;
+}
+
+/* Mini Pearlescent Course Card inside Timetable */
+.crest-slot-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.crest-slot-card {
+  position: relative;
+  min-height: 64px;
+  border-radius: 15px;
+  padding: 9px 10px;
+  border: 1px solid var(--c-border-strong);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(6, 23, 66, 0.07);
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+}
+.crest-slot-card.is-compact {
+  min-height: 58px;
+  padding: 8px 9px;
+  gap: 3px;
+}
+.crest-slot-enrolled-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: var(--c-gold);
+  box-shadow: 0 0 0 2px rgba(197, 155, 39, 0.24);
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.crest-slot-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(6, 23, 66, 0.13);
+}
+.crest-slot-card.champagne { background: var(--c-pearl-champagne); color: var(--c-text); }
+.crest-slot-card.ivory     { background: var(--c-pearl-ivory); color: var(--c-text); }
+.crest-slot-card.navy      { background: var(--c-pearl-navy); color: #F6F3EB; border-color: rgba(229, 190, 92, 0.34); }
+.crest-slot-card.clash     { background: var(--c-bad-bg); color: var(--c-bad-tx); border-color: rgba(142, 43, 32, 0.48); }
+.crest-slot-card.is-enrolled {
+  box-shadow: inset 0 0 0 1.5px var(--c-gold), 0 6px 18px rgba(6, 23, 66, 0.07);
+}
+
+.crest-slot-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.crest-slot-code {
+  font-family: var(--v5-font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.crest-slot-sec {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: rgba(6, 23, 66, 0.09);
+}
+.crest-slot-card.navy .crest-slot-sec {
+  background: rgba(246, 243, 235, 0.16);
+  color: #F6F3EB;
+}
+
+.crest-slot-remove {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(6, 23, 66, 0.09);
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+.crest-slot-card.navy .crest-slot-remove {
+  background: rgba(246, 243, 235, 0.18);
+}
+.crest-slot-remove:hover {
+  background: var(--c-bad-bg);
+  color: var(--c-bad-tx);
+}
+
+.crest-slot-faculty {
+  font-size: 0.8125rem;
+  opacity: 0.86;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crest-slot-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8125rem;
+  opacity: 0.88;
+}
+
+/* ================= COMPLETED COURSES STUDIO ================= */
+.crest-comp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.crest-comp-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1.05fr) minmax(0, 0.9fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.crest-comp-hero,
+.crest-comp-gpa,
+.crest-comp-pace {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 20px 22px;
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+html.dark .crest-comp-hero,
+html.dark .crest-comp-gpa,
+html.dark .crest-comp-pace {
+  box-shadow: var(--c-shadow-card), inset 0 1px 0 rgba(246, 243, 235, 0.08);
+}
+
+.crest-comp-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.crest-comp-big-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.crest-comp-display-num {
+  font-family: var(--v5-font-display);
+  font-size: clamp(1.85rem, 2.4vw, 2.35rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  color: var(--c-text);
+}
+.crest-comp-display-num .crest-sheet-credit-cap {
+  margin-left: 5px;
+  letter-spacing: -0.005em;
+}
+
+.crest-comp-buckets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.crest-comp-bucket {
+  border-radius: 14px;
+  background: var(--c-pocket);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.crest-comp-bucket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+.crest-comp-bucket-top > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crest-comp-bucket-top > :last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.crest-comp-bucket-bar {
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--c-border-strong);
+  overflow: hidden;
+}
+.crest-comp-bucket-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--c-ink);
+}
+html.dark .crest-comp-bucket-fill {
+  background: var(--c-gold);
+}
+.crest-comp-bucket-fill.is-over {
+  background: var(--c-bad-tx);
+}
+
+.crest-pace-mid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.crest-pace-meter-box {
+  border-radius: 14px;
+  background: var(--c-pocket);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.crest-pace-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Compact CGPA Arc + Live Grade Spectrum */
+.crest-comp-gpa-body {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+}
+
+.crest-comp-gpa-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.crest-mini-gauge-wrap {
+  position: relative;
+  width: 152px;
+  margin: 0 auto;
+}
+
+.crest-mini-gauge-readout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  text-align: center;
+}
+
+.crest-mini-gauge-num {
+  font-family: var(--v5-font-display);
+  font-size: 1.5625rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--c-text);
+}
+
+.crest-grade-spectrum {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.crest-spectrum-bars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  max-width: 240px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.crest-spectrum-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.crest-spectrum-track {
+  width: 100%;
+  max-width: 26px;
+  height: 64px;
+  border-radius: 9999px;
+  background: var(--c-pocket);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.crest-spectrum-fill {
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--c-ink);
+  min-height: 4px;
+}
+.crest-spectrum-fill.gold {
+  background: var(--c-gold);
+}
+html.dark .crest-spectrum-fill {
+  background: #6E88BC;
+}
+html.dark .crest-spectrum-fill.gold {
+  background: var(--c-gold);
+}
+
+.crest-spectrum-lbl {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--c-text-2);
+  line-height: 1;
+}
+
+.crest-spectrum-cnt {
+  font-size: 0.8125rem;
+  color: var(--c-text-3);
+  line-height: 1;
+}
+
+/* Completed Main 2-Column Studio */
+.crest-comp-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.crest-comp-logger,
+.crest-comp-transcript {
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: 26px;
+  padding: 20px;
+  box-shadow: var(--c-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.crest-comp-logger .crest-dept-strip {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 6px;
+}
+
+.crest-comp-logger .crest-dept-btn {
+  padding: 0 11px;
+  height: 33px;
+}
+
+.crest-prereq-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  background: var(--c-card);
+  border: 1px solid var(--c-border-strong);
+  color: var(--c-info-tx);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crest-comp-transcript {
+  position: sticky;
+  top: 14px;
+}
+
+.crest-comp-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.crest-comp-search-ic {
+  position: absolute;
+  left: 14px;
+  color: var(--c-text-3);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+.crest-comp-search-input {
+  width: 100%;
+  height: 42px;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-pocket);
+  color: var(--c-text);
+  font-family: var(--v5-font-body);
+  font-size: 0.875rem;
+  padding: 0 72px 0 40px;
+  outline: none;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+.crest-comp-search-input:focus {
+  border-color: var(--c-gold);
+  background: var(--c-card);
+}
+.crest-comp-search-input::placeholder {
+  color: var(--c-text-3);
+}
+
+.crest-comp-custom-drawer {
+  border-radius: 18px;
+  background: var(--c-pocket);
+  border: 1px solid var(--c-border);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crest-comp-custom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 76px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.crest-comp-input,
+.crest-comp-select {
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-card);
+  color: var(--c-text);
+  font-family: var(--v5-font-body);
+  font-size: 0.875rem;
+  padding: 0 10px;
+  outline: none;
+}
+.crest-comp-input:focus,
+.crest-comp-select:focus {
+  border-color: var(--c-gold);
+}
+.crest-comp-select {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 2-Column Sculpted Course Tile Grid */
+.crest-comp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.crest-comp-tile {
+  border-radius: 18px;
+  padding: 13px 14px;
+  border: 1px solid var(--c-border);
+  background: var(--c-pocket);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, transform 140ms ease-out;
+}
+.crest-comp-tile:hover {
+  border-color: var(--c-border-strong);
+  background: var(--c-card);
+  transform: translateY(-1px);
+}
+.crest-comp-tile.state-locked {
+  background: var(--c-pearl-champagne);
+  border-color: rgba(197, 155, 39, 0.34);
+}
+.crest-comp-tile.state-retake {
+  background: var(--c-warn-bg);
+  border-color: rgba(124, 58, 44, 0.28);
+}
+.crest-comp-tile.state-prereq {
+  background: var(--c-info-bg);
+  border-color: var(--c-border);
+}
+
+.crest-comp-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.crest-comp-mono {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  color: var(--c-text);
+  font-family: var(--v5-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.crest-comp-tile.state-locked .crest-comp-mono {
+  background: var(--c-gold);
+  border-color: transparent;
+  color: #061742;
+}
+
+.crest-comp-tile-title {
+  font-size: 0.875rem;
+  color: var(--c-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crest-comp-tile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Transcript Deck List */
+.crest-tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 520px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.crest-tx-row {
+  border-radius: 18px;
+  padding: 11px 13px;
+  border: 1px solid var(--c-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  transition: border-color 140ms ease-out, transform 140ms ease-out;
+}
+.crest-tx-row:hover {
+  border-color: var(--c-border-strong);
+}
+.crest-tx-row.tier-a {
+  background: var(--c-pearl-champagne);
+  border-color: rgba(197, 155, 39, 0.3);
+}
+.crest-tx-row.tier-b {
+  background: var(--c-pearl-ivory);
+}
+.crest-tx-row.tier-c {
+  background: var(--c-pocket);
+}
+.crest-tx-row.tier-retake {
+  background: var(--c-bad-bg);
+  border-color: rgba(142, 43, 32, 0.28);
+}
+
+.crest-tx-mono {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  font-family: var(--v5-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(6, 23, 66, 0.08);
+  color: var(--c-text);
+}
+.crest-tx-row.tier-a .crest-tx-mono {
+  background: var(--c-gold);
+  color: #061742;
+}
+.crest-tx-row.tier-b .crest-tx-mono {
+  background: var(--c-ink);
+  color: var(--c-ink-contrast);
+}
+.crest-tx-row.tier-retake .crest-tx-mono {
+  background: var(--c-bad-tx);
+  color: #FAF9F6;
+}
+
+.crest-tx-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-border);
+}
+
+/* ================= RESPONSIVE ================= */
+@media (max-width: 1320px) and (min-width: 1025px) {
+  .crest-header {
+    gap: 10px;
+  }
+  .crest-seg-tab {
+    padding: 0 12px;
+  }
+  .crest-head-actions .crest-pill-soft,
+  .crest-head-actions .crest-pill-dark {
+    padding: 0 14px;
+  }
+  .crest-comp-bento {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .crest-comp-pace {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 1140px) {
+  .crest-bento {
+    grid-template-columns: 1fr;
+  }
+  .crest-sched-top {
+    grid-template-columns: 1fr;
+  }
+  .crest-comp-bento {
+    grid-template-columns: 1fr;
+  }
+  .crest-comp-workspace {
+    grid-template-columns: 1fr;
+  }
+  .crest-comp-transcript {
+    position: static;
+  }
+  .crest-clearance-top {
+    grid-template-columns: 1fr;
+  }
+  .crest-clearance-bottom {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1024px) {
+  .crest-dash {
+    grid-template-columns: 1fr;
+    padding: 10px;
+  }
+  .crest-rail { display: none; }
+  .crest-mobile-bar { display: flex; }
+  .crest-header {
+    grid-template-columns: 1fr;
+  }
+  .crest-header > :first-child,
+  .crest-header > .crest-head-actions {
+    justify-self: stretch;
+  }
+  .crest-header > .crest-head-actions:empty {
+    display: none;
+  }
+  .crest-head-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .crest-trio {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .crest-comp-grid {
+    grid-template-columns: 1fr;
+  }
+  .crest-comp-custom-grid {
+    grid-template-columns: 1fr;
+  }
+  .crest-comp-buckets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .crest-comp-gpa-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .crest-sched-metrics {
+    grid-template-columns: 1fr;
+  }
+  .crest-sched-metric-btn {
+    border-right: none;
+    padding-right: 0;
+    border-bottom: 1px solid var(--c-border);
+    padding-bottom: 10px;
+  }
+  .crest-rhythm-grid {
+    gap: 5px;
+  }
+  .crest-rhythm-day {
+    padding: 6px 4px;
+  }
+  .crest-dash input,
+  .crest-dash select,
+  .crest-dash textarea {
+    font-size: 1rem;
+  }
+  .crest-shell {
+    padding: 12px;
+    border-radius: 22px;
+  }
+  .crest-seg-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .crest-seg-tab {
+    padding: 0 8px;
+    text-align: center;
+  }
+  .crest-head-actions {
+    gap: 6px;
+  }
+  .crest-head-actions .crest-live-pill {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 0.8125rem;
+  }
+  .crest-head-actions .crest-pill-soft,
+  .crest-head-actions .crest-pill-dark {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 0.8125rem;
+  }
+  .crest-dash .v5-drawer-backdrop {
+    padding: 0;
+  }
+  .crest-dash .v5-drawer {
+    border-radius: 0;
+  }
+  .crest-hero-card {
+    padding: 16px;
+  }
+  .crest-metrics-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .crest-metric-cell:nth-child(2) { border-right: none; }
+  .crest-fan-card {
+    width: 210px;
+    height: 152px;
+    padding: 12px;
+  }
+  .crest-course-pill {
+    border-radius: 22px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "mono info info"
+      "seats seats act";
+  }
+  .crest-pill-monogram { grid-area: mono; }
+  .crest-course-pill > :nth-child(2) { grid-area: info; }
+  .crest-pill-seats {
+    grid-area: seats;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 2px;
+  }
+  .crest-course-pill > :nth-child(4) {
+    grid-area: act;
+    justify-self: end;
+  }
+  .crest-catalog-row {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .crest-catalog-row > :nth-child(2) { grid-column: 1 / -1; }
+  .crest-clearance-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crest-dash *,
+  .crest-dash *::before,
+  .crest-dash *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
