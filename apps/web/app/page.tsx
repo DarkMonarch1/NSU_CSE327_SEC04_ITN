@@ -6,17 +6,9 @@ import { UserRole } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { api, NsuProgramRegistry } from '@/lib/api';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import {
-  GraduationCap,
-  Users,
-  Lock,
-  ArrowRight,
-  Activity,
-  CheckCircle2,
-  Mail,
-  Code,
-  LogOut
-} from 'lucide-react';
+import { BrandLogo, NsuSeal } from '@/components/brand/BrandLogo';
+import { NsuPorticoBackdrop } from '@/components/brand/NsuPorticoBackdrop';
+import { ArrowRight, CheckCircle2, GraduationCap, LogOut, X } from 'lucide-react';
 
 function homeRouteForRole(role: UserRole): string {
   if (role === 'faculty' || role.startsWith('chair_')) return '/faculty/exceptions';
@@ -32,6 +24,81 @@ function getEmailLocalPart(value: string): string {
   return value.trim().replace(/@northsouth\.edu$/i, '').replace(/@.*$/, '').replace(/@/g, '');
 }
 
+function CrestCardFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      data-crest-native
+      className="relative z-10 h-[414px] w-[348px] sm:h-[468px] sm:w-[424px] [filter:drop-shadow(0_36px_70px_rgba(0,4,18,0.72))_drop-shadow(0_12px_24px_rgba(0,4,18,0.42))]"
+    >
+      {/* Frosted Sapphire Glass Layer (Dark Theme only) */}
+      <div className="crest-sapphire-glass pointer-events-none absolute inset-[8px_10px] hidden dark:block sm:inset-[10px_12px]" />
+
+      {/* Outer Crest Shell + Embossed Gold Inner Border */}
+      <svg
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        viewBox="0 0 424 468"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="crestIvoryFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="60%" stopColor="#FAF8F3" />
+            <stop offset="100%" stopColor="#F0EBE0" />
+          </linearGradient>
+          <linearGradient id="crestGoldIvory" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#D4A843" stopOpacity="0.58" />
+            <stop offset="60%" stopColor="#C59B27" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#C59B27" stopOpacity="0.65" />
+          </linearGradient>
+          <linearGradient id="crestGoldSapphire" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#F6DC92" stopOpacity="0.72" />
+            <stop offset="55%" stopColor="#E5BE5C" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#F6DC92" stopOpacity="0.6" />
+          </linearGradient>
+        </defs>
+
+        {/* Light Theme: Ivory Crest */}
+        <g className="dark:hidden">
+          <path
+            d="M36 10 H388 Q412 10 412 34 V254 C412 350 329 419 212 452 C95 419 12 350 12 254 V34 Q12 10 36 10 Z"
+            fill="url(#crestIvoryFill)"
+            stroke="rgba(255,255,255,0.92)"
+            strokeWidth="1.4"
+          />
+          <path
+            d="M42 21 H382 Q401 21 401 40 V252 C401 341 321 407 212 439 C103 407 23 341 23 252 V40 Q23 21 42 21 Z"
+            fill="none"
+            stroke="url(#crestGoldIvory)"
+            strokeWidth="1.25"
+          />
+        </g>
+
+        {/* Dark Theme: Sapphire Crest */}
+        <g className="hidden dark:block">
+          <path
+            d="M36 10 H388 Q412 10 412 34 V254 C412 350 329 419 212 452 C95 419 12 350 12 254 V34 Q12 10 36 10 Z"
+            fill="rgba(8,20,48,0.42)"
+            stroke="url(#crestGoldSapphire)"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M42 21 H382 Q401 21 401 40 V252 C401 341 321 407 212 439 C103 407 23 341 23 252 V40 Q23 21 42 21 Z"
+            fill="none"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="1"
+          />
+        </g>
+      </svg>
+
+      <div className="relative z-10 flex h-full w-full flex-col items-center px-[34px] pb-[66px] pt-[30px] text-center sm:px-[50px] sm:pb-[56px] sm:pt-[38px]">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const {
@@ -45,10 +112,9 @@ export default function LoginPage() {
     updateProfile,
     logout,
     isLoggedIn,
-    clearError
+    clearError,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<UserRole>('student');
   const [emailLocalPart, setEmailLocalPart] = useState('');
   const [requestId, setRequestId] = useState<string>('');
   const [code, setCode] = useState('');
@@ -57,7 +123,7 @@ export default function LoginPage() {
   const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
   const [rememberDevice, setRememberDevice] = useState(true);
 
-  // Hidden Quick Sign-In: 5 taps on the emblem within 3 seconds, then code 1234.
+  // Hidden Quick Sign-In for local testing: 5 taps on the Mark A crest within 3s, code 1234.
   const [quickUnlocked, setQuickUnlocked] = useState(false);
   const [showAccessModal, setShowAccessModal] = useState(false);
   const [accessCode, setAccessCode] = useState('');
@@ -71,8 +137,6 @@ export default function LoginPage() {
   const [profileStudentId, setProfileStudentId] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
-
-  // Registry used to preview the program implied by the typed NSU ID suffix.
   const [programRegistry, setProgramRegistry] = useState<NsuProgramRegistry | null>(null);
   const profileReviewTokenRef = useRef<string | null>(null);
 
@@ -91,7 +155,6 @@ export default function LoginPage() {
     };
   }, []);
 
-  // Students confirm their NSU ID after every sign-in, including persisted sessions.
   useEffect(() => {
     if (!isReady) return;
     if (!session) {
@@ -109,13 +172,16 @@ export default function LoginPage() {
         setProfileName(session.name ?? '');
         setProfileError(null);
         setShowProfileForm(true);
-        void api.getStudentTranscript(session.token).then(({ record }) => {
-          if (profileReviewTokenRef.current !== session.token) return;
-          if (record.studentId) setProfileStudentId(record.studentId);
-          if (record.name) setProfileName(record.name);
-        }).catch(() => {
-          // The student can confirm or edit the ID without a transcript response.
-        });
+        void api
+          .getStudentTranscript(session.token)
+          .then(({ record }) => {
+            if (profileReviewTokenRef.current !== session.token) return;
+            if (record.studentId) setProfileStudentId(record.studentId);
+            if (record.name) setProfileName(record.name);
+          })
+          .catch(() => {
+            // The student can confirm or edit the ID without a transcript response.
+          });
       }
       return;
     }
@@ -128,16 +194,6 @@ export default function LoginPage() {
           program.idSuffixes.includes(profileStudentId.slice(-2))
         ) ?? programRegistry.fallback
       : null;
-
-  const handleRoleTabChange = (role: UserRole) => {
-    setActiveTab(role);
-    clearError();
-    setLocalError(null);
-    setEmailLocalPart('');
-    setCode('');
-    setShowOtpInput(false);
-    setDevCodeHint(null);
-  };
 
   const handleEmblemTap = () => {
     const now = Date.now();
@@ -188,7 +244,7 @@ export default function LoginPage() {
     clearError();
     setLocalError(null);
     if (code.length !== 6) {
-      setLocalError('Please enter the 6-digit OTP code.');
+      setLocalError('Enter the 6-digit verification code.');
       return;
     }
     try {
@@ -214,6 +270,7 @@ export default function LoginPage() {
       profileReviewTokenRef.current = null;
       setProfileReviewComplete(false);
       const verifiedSession = await loginWithToken(token);
+      setQuickUnlocked(false);
       if (verifiedSession.role === 'student') return;
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
@@ -223,18 +280,16 @@ export default function LoginPage() {
 
   const handleOpenProfileEditor = async () => {
     if (!session) return;
-
     setShowProfileForm(true);
     setProfileError(null);
     setProfileStudentId(isValidStudentId(session.studentId) ? session.studentId : '');
     setProfileName('');
-
     try {
       const { record } = await api.getStudentTranscript(session.token);
       if (record.studentId) setProfileStudentId(record.studentId);
       if (record.name) setProfileName(record.name);
     } catch {
-      // The form still works; the student can type the values manually.
+      // Manual entry remains available.
     }
   };
 
@@ -247,11 +302,11 @@ export default function LoginPage() {
     const name = profileName.trim().replace(/\s+/g, ' ');
 
     if (!isValidStudentId(studentId)) {
-      setProfileError('Enter your real 10-digit NSU Student ID (e.g. 2412159042).');
+      setProfileError('Enter a valid 10-digit NSU Student ID.');
       return;
     }
     if (name.length < 2) {
-      setProfileError('Enter your full display name as it appears on your NSU record.');
+      setProfileError('Enter your display name.');
       return;
     }
 
@@ -275,18 +330,20 @@ export default function LoginPage() {
     router.push('/login');
   };
 
-  // Wait for persisted-session hydration before showing the login form.
+  const displayedError = localError || error;
+
   if (!isReady) {
     return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-          Verifying saved session...
+      <div className="relative flex min-h-screen w-full items-center justify-center bg-[#020817]">
+        <NsuPorticoBackdrop />
+        <div className="relative z-10 font-mono text-xs text-slate-300">
+          Verifying session…
         </div>
       </div>
     );
   }
 
-  // If already logged in, show active session card with direct portal navigation
+  // Authenticated state: Student ID confirmation or active session summary
   if (isLoggedIn && session) {
     const needsStudentProfile =
       session.role === 'student' && !isValidStudentId(session.studentId);
@@ -295,35 +352,36 @@ export default function LoginPage() {
       const displayedProfileError = profileError || error;
 
       return (
-        <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8">
-            <div className="text-center mb-6">
-              <div className="w-14 h-14 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                <GraduationCap className="w-7 h-7" />
+        <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#020817] p-4">
+          <NsuPorticoBackdrop />
+
+          <div
+            data-crest-native
+            className="relative z-10 w-full max-w-md rounded-2xl border border-white/80 bg-[#FAF9F6] p-7 shadow-2xl dark:border-[#E5BE5C]/30 dark:bg-[#07132E]/85 dark:backdrop-blur-xl sm:p-8"
+          >
+            <div className="mb-5 text-center">
+              <div className="mx-auto mb-3 inline-flex">
+                <BrandLogo size={44} tone="auto" />
               </div>
-              <h2 className="text-2xl font-bold text-slate-900 mb-2">
-                {needsStudentProfile ? 'Complete Student Profile' : 'Confirm / Edit Student ID'}
-              </h2>
-              <p className="text-slate-600 text-sm">
-                Signed in as{' '}
-                <span className="font-mono font-semibold text-slate-900">{session.email}</span>
-              </p>
-              <p className="text-xs text-slate-500 mt-2">
-                Confirm or edit your 10-digit NSU Student ID. Your program is detected as you type
-                and the profile is saved before opening the dashboard.
+              <h1 className="font-heading text-xl font-bold tracking-tight text-[#061742] dark:text-slate-50">
+                {needsStudentProfile ? 'Complete Student Profile' : 'Confirm Student ID'}
+              </h1>
+              <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#5C6B82] dark:text-slate-300">
+                <NsuSeal size={14} tone="auto" />
+                <span className="font-mono">{session.email}</span>
               </p>
             </div>
 
             {displayedProfileError && (
-              <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200">
                 {displayedProfileError}
               </div>
             )}
 
             <form onSubmit={handleSaveProfile} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Full Display Name
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#475569] dark:text-slate-300">
+                  Full Name
                 </label>
                 <input
                   type="text"
@@ -332,12 +390,12 @@ export default function LoginPage() {
                   required
                   maxLength={80}
                   placeholder="e.g. Jihanur Rahman Ratul"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
+                  className="crest-native w-full rounded-xl border border-[#D4D7DF] bg-white px-3.5 py-2.5 text-sm text-[#061742] outline-none transition focus:border-[#061742] focus:ring-2 focus:ring-[#061742]/10 dark:border-white/15 dark:bg-[#030918]/75 dark:text-slate-50 dark:focus:border-[#E5BE5C]/80 dark:focus:ring-[#E5BE5C]/15"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#475569] dark:text-slate-300">
                   NSU Student ID
                 </label>
                 <input
@@ -350,23 +408,18 @@ export default function LoginPage() {
                   required
                   maxLength={10}
                   placeholder="2412159042"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
+                  className="crest-native w-full rounded-xl border border-[#D4D7DF] bg-white px-3.5 py-2.5 font-mono text-sm tracking-widest text-[#061742] outline-none transition focus:border-[#061742] focus:ring-2 focus:ring-[#061742]/10 dark:border-white/15 dark:bg-[#030918]/75 dark:text-slate-50 dark:focus:border-[#E5BE5C]/80 dark:focus:ring-[#E5BE5C]/15"
                 />
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Exactly 10 digits, as printed on your NSU ID card.
-                </p>
                 {detectedProgram && (
                   <div
                     title={detectedProgram.name}
-                    className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-1.5"
+                    className="mt-2 flex items-center gap-1.5 rounded-lg border border-[#C59B27]/30 bg-[#C59B27]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#061742] dark:border-[#E5BE5C]/30 dark:bg-[#E5BE5C]/10 dark:text-[#F6DC92]"
                   >
-                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <GraduationCap className="h-3.5 w-3.5 shrink-0 text-[#C59B27] dark:text-[#E5BE5C]" />
                     <span className="whitespace-nowrap">
                       {detectedProgram.code} &bull; {detectedProgram.requiredCredits} Cr
                     </span>
-                    <span className="font-normal text-indigo-500 truncate">
-                      {detectedProgram.name}
-                    </span>
+                    <span className="truncate font-normal opacity-80">{detectedProgram.name}</span>
                   </div>
                 )}
               </div>
@@ -374,20 +427,20 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={profileSaving || isLoading}
-                className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] disabled:bg-slate-400 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#061742] px-4 py-3 font-heading text-sm font-semibold text-white transition hover:bg-[#0C2560] disabled:opacity-60 dark:bg-[#F6F3EB] dark:text-[#061742] dark:hover:bg-white"
               >
                 {profileSaving || isLoading ? (
-                  <span className="animate-pulse">Saving Profile...</span>
+                  <span>Saving…</span>
                 ) : (
                   <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Continue to Dashboard →</span>
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>Continue to Dashboard</span>
                   </>
                 )}
               </button>
             </form>
 
-            <div className="mt-4 flex items-center justify-between">
+            <div className="mt-4 flex items-center justify-between text-xs">
               {!needsStudentProfile ? (
                 <button
                   type="button"
@@ -395,413 +448,238 @@ export default function LoginPage() {
                     setShowProfileForm(false);
                     setProfileError(null);
                   }}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                  className="cursor-pointer font-medium text-[#5C6B82] hover:text-[#061742] dark:text-slate-300 dark:hover:text-white"
                 >
                   Cancel
                 </button>
               ) : (
-                <span className="text-[11px] text-slate-400">
-                  Your Student ID is never shared publicly.
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-[#64748B] dark:text-slate-400">
+                  <NsuSeal size={13} tone="auto" />
+                  <span>North South University</span>
                 </span>
               )}
               <button
                 type="button"
                 onClick={handleLogout}
-                className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
+                className="inline-flex cursor-pointer items-center gap-1 font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-300 dark:hover:text-rose-200"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="h-3.5 w-3.5" />
                 Sign out
               </button>
             </div>
           </div>
-        </div>
+        </main>
       );
     }
 
     return (
-      <div className="min-h-[calc(100vh-2.75rem)] bg-slate-50 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200/90 p-8">
-          <div className="text-center">
-            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="w-8 h-8" />
-            </div>
-            <h2 className="text-2xl font-bold text-slate-900 mb-2">Authenticated Session</h2>
-            <p className="text-slate-600 text-sm mb-2">
-              Signed in as <span className="font-mono font-semibold text-slate-900">{session.email}</span>
+      <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#020817] p-4">
+        <NsuPorticoBackdrop />
+
+        <div
+          data-crest-native
+          className="relative z-10 w-full max-w-md rounded-2xl border border-white/80 bg-[#FAF9F6] p-8 text-center shadow-2xl dark:border-[#E5BE5C]/30 dark:bg-[#07132E]/85 dark:backdrop-blur-xl"
+        >
+          <div className="mx-auto mb-3 inline-flex">
+            <BrandLogo size={48} tone="auto" />
+          </div>
+          <h1 className="font-heading text-xl font-bold text-[#061742] dark:text-slate-50">
+            Signed in
+          </h1>
+          <p className="mt-1 font-mono text-xs text-[#5C6B82] dark:text-slate-300">
+            {session.email}
+          </p>
+          <div className="mt-3 inline-block rounded-full border border-[#C59B27]/35 bg-[#C59B27]/10 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#061742] dark:border-[#E5BE5C]/35 dark:bg-[#E5BE5C]/10 dark:text-[#F6DC92]">
+            {session.role}
+          </div>
+          {session.role === 'student' && (
+            <p className="mt-2 font-mono text-xs text-[#5C6B82] dark:text-slate-400">
+              ID: {session.studentId}
             </p>
-            <div className="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold uppercase tracking-wider mb-4">
-              Role: {session.role}
-            </div>
+          )}
+          <div className="mt-6 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => router.push(homeRouteForRole(session.role))}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#061742] px-4 py-3 font-heading text-sm font-semibold text-white transition hover:bg-[#0C2560] dark:bg-[#F6F3EB] dark:text-[#061742] dark:hover:bg-white"
+            >
+              <span>Open Portal</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
             {session.role === 'student' && (
-              <p className="text-xs text-slate-500 font-mono mb-1">
-                NSU Student ID: <span className="font-mono font-bold text-slate-900 tabular-nums">{session.studentId}</span>
-              </p>
+              <button
+                type="button"
+                onClick={handleOpenProfileEditor}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#D4D7DF] bg-white px-4 py-2.5 text-sm font-medium text-[#061742] transition hover:bg-slate-50 dark:border-white/15 dark:bg-white/5 dark:text-slate-100 dark:hover:bg-white/10"
+              >
+                Edit Student Profile
+              </button>
             )}
-            <p className="text-xs text-slate-400 mb-6">
-              Session expires: {new Date(session.expiresAt).toLocaleString()}
-            </p>
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => router.push(homeRouteForRole(session.role))}
-                className="w-full py-3 px-4 rounded-xl bg-nsu-navy hover:bg-nsu-teal text-white text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Open {session.role.toUpperCase()} Portal</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              {session.role === 'student' && (
-                <button
-                  type="button"
-                  onClick={handleOpenProfileEditor}
-                  className="w-full py-2.5 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <GraduationCap className="w-4 h-4" />
-                  Edit Student Profile
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                Sign out
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-[#5C6B82] transition hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-300"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
-  const displayedError = localError || error;
-
   return (
-    <div className="min-h-screen w-full relative bg-slate-50 dark:bg-slate-950 selection:bg-teal-500 selection:text-white overflow-x-hidden">
-      <ThemeToggle tone="light" className="fixed top-4 right-4 z-50 shadow-sm" />
-      <div className="w-full min-h-screen grid grid-cols-1 lg:grid-cols-2 items-stretch">
-        {/* Left Dark Navy Hero Panel */}
-      <div className="bg-[#0F2942] text-white p-6 sm:p-10 lg:p-16 flex flex-col justify-between relative overflow-hidden">
-        {/* Subtle decorative glow */}
-        <div className="absolute top-0 right-0 -mr-24 -mt-24 w-96 h-96 rounded-full bg-teal-500/10 blur-3xl pointer-events-none"></div>
-        <div className="absolute bottom-0 left-0 -ml-24 -mb-24 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none"></div>
+    <main className="relative flex min-h-screen w-full items-start justify-center overflow-hidden bg-[#020817] pt-[66px] sm:pt-[24px]">
+      <NsuPorticoBackdrop />
+      <ThemeToggle tone="dark" className="fixed right-4 top-4 z-50" />
 
-        <div>
-          {/* Top Status Pill */}
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-xs text-teal-300 font-mono tracking-wide mb-8">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            RDS GATEWAY LIVE &bull; NSU Official &bull; Bashundhara Campus
-          </div>
+      <CrestCardFrame>
+        {/* Approved Mark A Crest Logo (5 taps unlock Quick Sign-In for local testing) */}
+        <button
+          type="button"
+          onClick={handleEmblemTap}
+          aria-label="SmartAdvisor NSU emblem"
+          className="mb-[9px] shrink-0 cursor-pointer rounded-xl p-0.5 transition-transform active:scale-95 sm:mb-[12px]"
+        >
+          <BrandLogo size={46} tone="auto" className="h-[38px] w-[38px] sm:h-[48px] sm:w-[48px]" />
+        </button>
 
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white mb-4 leading-tight">
-            Register smarter, <br />
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-teal-400 via-sky-300 to-indigo-300">
-              not harder.
-            </span>
-          </h1>
+        {!showOtpInput ? (
+          <div className="flex w-full flex-col items-center">
+            <h1 className="font-heading text-[21px] font-bold leading-[1.08] tracking-[-0.028em] text-[#061742] dark:text-slate-50 sm:text-[25px]">
+              SmartAdvisor
+            </h1>
+            <p className="mb-[16px] mt-[5px] inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.015em] text-[#5C6B82] dark:text-slate-200/70 sm:mb-[22px] sm:text-[12.5px]">
+              <NsuSeal size={20} tone="auto" className="h-[18px] w-auto sm:h-[20px]" />
+              <span>North South University</span>
+            </p>
 
-          <p className="text-slate-300 text-sm sm:text-base max-w-lg leading-relaxed mb-10 font-normal">
-            Autonomous advising and registration engine engineered to eliminate launch-minute seat contention,
-            prerequisite errors, and manual approval bottlenecks.
-          </p>
-
-          {/* 3 Glass KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
-            <div className="p-4 rounded-xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-teal-400/30 transition-all">
-              <div className="text-xl sm:text-2xl font-black text-white tabular-nums">10,000+</div>
-              <div className="text-xs text-slate-400 mt-1 font-medium">Concurrent Users</div>
-              <div className="text-[10px] text-teal-400 mt-0.5">Stress-Tested</div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-teal-400/30 transition-all">
-              <div className="text-xl sm:text-2xl font-black text-white tabular-nums">&lt;200 ms</div>
-              <div className="text-xs text-slate-400 mt-1 font-medium">P95 Latency</div>
-              <div className="text-[10px] text-teal-400 mt-0.5">SLA Target Met</div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-teal-400/30 transition-all">
-              <div className="text-xl sm:text-2xl font-black text-white tabular-nums">&le;500 ms</div>
-              <div className="text-xs text-slate-400 mt-1 font-medium">Seat State Sync</div>
-              <div className="text-[10px] text-teal-400 mt-0.5">Redis Pub/Sub</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Academic Supervision Badge */}
-        <div className="pt-6 border-t border-white/10 text-xs text-slate-400 space-y-1">
-          <div className="font-semibold text-slate-300">North South University &bull; Dept. of ECE</div>
-          <div>
-            <strong>Course:</strong> <span className="font-mono tabular-nums">CSE 327 Sec 04</span> (Software Engineering) &bull; <strong>Supervisor:</strong>{' '}
-            Intisar Tahmid Naheen [ITN]
-          </div>
-        </div>
-      </div>
-
-      {/* Right Authentication Card */}
-      <div className="flex items-center justify-center p-4 sm:p-8 lg:p-12">
-        <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200/90 dark:border-slate-800 p-5 sm:p-8 lg:p-10">
-          {/* Header & Registration Phase Badge */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={handleEmblemTap}
-                aria-label="SmartAdvisor NSU emblem"
-                title="SmartAdvisor NSU"
-                className="w-10 h-10 rounded-xl bg-[#0F2942] text-white flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-transform active:scale-95"
-              >
-                <GraduationCap className="w-5 h-5" />
-              </button>
-              <div className="min-w-0">
-                <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-                  {showOtpInput ? 'Enter OTP Code' : 'Portal Gateway'}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {showOtpInput
-                    ? 'We sent a 6-digit code to your NSU email'
-                    : 'Select role and authenticate'}
-                </p>
-              </div>
-            </div>
-            <span className="self-start sm:self-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Phase 2 Registration Slot: Open
-            </span>
-          </div>
-
-          {/* Show error message */}
-          {displayedError && (
-            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
-              {displayedError}
-            </div>
-          )}
-
-          {showOtpInput && devCodeHint && (
-            <div className="mb-4 p-3 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 text-xs font-mono flex items-center justify-between">
-              <span>Dev OTP Code: <strong>{devCodeHint}</strong></span>
-              <button
-                type="button"
-                onClick={() => setCode(devCodeHint)}
-                className="underline font-bold cursor-pointer"
-              >
-                Auto-fill
-              </button>
-            </div>
-          )}
-
-          {/* Interactive Role Switcher Tabs */}
-          {!showOtpInput && (
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl mb-6">
-              <button
-                type="button"
-                onClick={() => handleRoleTabChange('student')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  activeTab === 'student'
-                    ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
-                Student
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleRoleTabChange('faculty')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  activeTab === 'faculty'
-                    ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 text-teal-600" />
-                Faculty
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleRoleTabChange('admin')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  activeTab === 'admin'
-                    ? 'bg-white text-nsu-navy shadow-sm border border-slate-200/60'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Activity className="w-3.5 h-3.5 text-rose-600" />
-                IT Admin
-              </button>
-            </div>
-          )}
-
-          {/* Sign In Form */}
-          {!showOtpInput ? (
-            <form onSubmit={handleRequestOtp} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Institutional Email Address
-                </label>
-                <div className="relative">
-                  <div className="absolute left-3 top-2.5 text-slate-400">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="text"
-                    value={emailLocalPart}
-                    onChange={(e) => setEmailLocalPart(getEmailLocalPart(e.target.value))}
-                    required
-                    autoComplete="username"
-                    className="w-full pl-10 pr-40 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all"
-                    placeholder="first.last"
-                  />
-                  <span className="absolute inset-y-0 right-0 flex items-center rounded-r-xl border-l border-slate-200 bg-slate-100 px-3 text-xs font-mono text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    @northsouth.edu
-                  </span>
+            <form onSubmit={handleRequestOtp} className="w-full max-w-[272px] sm:max-w-[318px]">
+              {displayedError && (
+                <div
+                  role="alert"
+                  className="mb-2.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-left text-[11px] font-medium text-rose-700 dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-200"
+                >
+                  {displayedError}
                 </div>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Only @northsouth.edu addresses are accepted
-                </p>
-              </div>
+              )}
 
-              <div className="flex items-center justify-between text-xs pt-1">
-                <label className="flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={rememberDevice}
-                    onChange={(e) => setRememberDevice(e.target.checked)}
-                    className="rounded text-nsu-teal focus:ring-nsu-teal"
-                  />
-                  Remember on this device
-                </label>
-                <span className="flex items-center gap-1 text-slate-400 font-mono text-[11px]">
-                  <Lock className="w-3 h-3 text-slate-400" />
-                  256-bit SSL
+              <div className="flex overflow-hidden rounded-[11px] border border-[#D4D7DF] bg-white shadow-[0_1px_2px_rgba(6,23,66,0.04)] transition focus-within:border-[#061742] focus-within:ring-[3px] focus-within:ring-[#061742]/10 dark:border-white/15 dark:bg-[#030918]/75 dark:focus-within:border-[#E5BE5C]/80 dark:focus-within:ring-[#E5BE5C]/15">
+                <input
+                  type="text"
+                  value={emailLocalPart}
+                  onChange={(e) => setEmailLocalPart(getEmailLocalPart(e.target.value))}
+                  required
+                  autoComplete="username"
+                  placeholder="first.last"
+                  aria-label="NSU email username"
+                  className="crest-native min-w-0 flex-1 border-0 bg-transparent px-[10px] py-[10.5px] text-[13px] text-[#061742] outline-none placeholder:text-[#94A3B8] dark:text-slate-50 dark:placeholder:text-slate-400/45 sm:px-[12px] sm:py-[12.5px] sm:text-[14px]"
+                />
+                <span className="flex shrink-0 items-center whitespace-nowrap border-l border-[#E4E2D9] bg-[#F3F2ED] px-[9px] font-mono text-[10px] text-[#475569] dark:border-white/10 dark:bg-white/5 dark:text-slate-200/70 sm:px-[12px] sm:text-[11.5px]">
+                  @northsouth.edu
                 </span>
               </div>
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] disabled:bg-slate-400 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="mt-[12px] w-full cursor-pointer rounded-[11px] bg-[#061742] px-[14px] py-[11px] font-heading text-[13.5px] font-semibold text-white transition hover:bg-[#0C2560] disabled:opacity-60 dark:bg-[#F6F3EB] dark:text-[#061742] dark:hover:bg-white sm:px-[18px] sm:py-[13px] sm:text-[14px]"
               >
-                {isLoading ? (
-                  <span className="animate-pulse">Sending OTP...</span>
-                ) : (
-                  <>
-                    <Mail className="w-4 h-4" />
-                    <span>Send OTP Code</span>
-                  </>
-                )}
+                {isLoading ? 'Sending…' : 'Continue  →'}
               </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                  OTP Code
-                </label>
-                <div className="relative">
-                  <div className="absolute left-3 top-2.5 text-slate-400">
-                    <Code className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="text"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    required
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-2xl font-mono text-center focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white dark:focus:bg-slate-950 transition-all tracking-widest"
-                    placeholder="000000"
-                    maxLength={6}
-                  />
-                </div>
-                <p className="text-[10px] text-slate-500 mt-1 text-center">
-                  Enter the 6-digit code from {`${emailLocalPart.trim().toLowerCase()}@northsouth.edu`}
-                </p>
-              </div>
 
-              <div className="flex items-center justify-between text-xs pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowOtpInput(false)}
-                  className="text-nsu-teal hover:underline font-medium"
+              <label className="mt-[12px] inline-flex cursor-pointer items-center gap-[7px] text-[11.5px] text-[#5C6B82] dark:text-slate-200/65 sm:mt-[16px] sm:text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={rememberDevice}
+                  onChange={(e) => setRememberDevice(e.target.checked)}
+                  className="h-[14px] w-[14px] cursor-pointer accent-[#061742] dark:accent-[#E5BE5C]"
+                />
+                <span>Keep me signed in</span>
+              </label>
+            </form>
+          </div>
+        ) : (
+          <div className="flex w-full flex-col items-center">
+            <h1 className="font-heading text-[21px] font-bold leading-[1.08] tracking-[-0.028em] text-[#061742] dark:text-slate-50 sm:text-[24px]">
+              Enter code
+            </h1>
+            <p className="mb-[14px] mt-[5px] max-w-[260px] truncate font-mono text-[11px] text-[#5C6B82] dark:text-slate-200/70 sm:mb-[18px] sm:text-[12px]">
+              {`${emailLocalPart.trim().toLowerCase()}@northsouth.edu`}
+            </p>
+
+            <form onSubmit={handleVerifyOtp} className="w-full max-w-[272px] sm:max-w-[318px]">
+              {displayedError && (
+                <div
+                  role="alert"
+                  className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-left text-[11px] font-medium text-rose-700 dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-200"
                 >
-                  Back to email
-                </button>
-                <span className="flex items-center gap-1 text-slate-400 font-mono text-[11px]">
-                  <Lock className="w-3 h-3 text-slate-400" />
-                  Secure Verification
-                </span>
-              </div>
+                  {displayedError}
+                </div>
+              )}
+
+              {devCodeHint && (
+                <div className="mb-2 flex items-center justify-between rounded-lg border border-[#C59B27]/35 bg-[#C59B27]/10 px-2.5 py-1 font-mono text-[11px] text-[#061742] dark:border-[#E5BE5C]/35 dark:bg-[#E5BE5C]/10 dark:text-[#F6DC92]">
+                  <span>Code: <strong>{devCodeHint}</strong></span>
+                  <button
+                    type="button"
+                    onClick={() => setCode(devCodeHint)}
+                    className="cursor-pointer font-semibold underline"
+                  >
+                    Fill
+                  </button>
+                </div>
+              )}
+
+              <input
+                type="text"
+                inputMode="numeric"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                required
+                maxLength={6}
+                placeholder="000000"
+                aria-label="6-digit verification code"
+                className="crest-native w-full rounded-[11px] border border-[#D4D7DF] bg-white px-4 py-[10.5px] text-center font-mono text-[20px] font-semibold tracking-[0.42em] text-[#061742] outline-none transition focus:border-[#061742] focus:ring-[3px] focus:ring-[#061742]/10 dark:border-white/15 dark:bg-[#030918]/75 dark:text-slate-50 dark:focus:border-[#E5BE5C]/80 dark:focus:ring-[#E5BE5C]/15"
+              />
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3 px-4 rounded-xl bg-[#0F2942] hover:bg-[#0B3B59] disabled:bg-slate-400 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="mt-[12px] w-full cursor-pointer rounded-[11px] bg-[#061742] px-[14px] py-[11px] font-heading text-[13.5px] font-semibold text-white transition hover:bg-[#0C2560] disabled:opacity-60 dark:bg-[#F6F3EB] dark:text-[#061742] dark:hover:bg-white sm:py-[13px] sm:text-[14px]"
               >
-                {isLoading ? (
-                  <span className="animate-pulse">Verifying...</span>
-                ) : (
-                  <>
-                    <span>Verify & Sign in</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
+                {isLoading ? 'Verifying…' : 'Verify  →'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOtpInput(false);
+                  setLocalError(null);
+                  clearError();
+                }}
+                className="mt-[12px] inline-block cursor-pointer text-[12px] text-[#5C6B82] hover:text-[#061742] hover:underline dark:text-[#E5BE5C] dark:hover:text-[#F6DC92]"
+              >
+                ← Back
               </button>
             </form>
-          )}
+          </div>
+        )}
 
-          {/* Pre-Registered Institutional Quick Access (hidden until emblem unlock) */}
-          {quickUnlocked && (
-            <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2.5 text-center">
-                Quick Sign-In (Pre-Registered NSU Accounts):
-              </div>
-              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => handleQuickAccountSignIn('student-ratul-session')}
-                  className="py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-                >
-                  <div className="font-bold">Jihanur Rahman Ratul</div>
-                  <div className="text-[10px] text-indigo-600 dark:text-indigo-300 font-mono">Student &bull; CSE</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => handleQuickAccountSignIn('itn-faculty-session')}
-                  className="py-2 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/15 dark:hover:bg-teal-500/25 text-teal-800 dark:text-teal-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-                >
-                  <div className="font-bold">Intisar Tahmid Naheen</div>
-                  <div className="text-[10px] text-teal-600 dark:text-teal-300 font-mono">Faculty [ITN] &bull; ECE</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => handleQuickAccountSignIn('faculty-ece-session')}
-                  className="py-2 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-                >
-                  <div className="font-bold">Dr. Nova Ahmed [NvA]</div>
-                  <div className="text-[10px] text-emerald-600 dark:text-emerald-300 font-mono">Faculty &bull; ECE</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => handleQuickAccountSignIn('admin-registrar-session')}
-                  className="py-2 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 text-[11px] font-semibold text-left transition-colors cursor-pointer"
-                >
-                  <div className="font-bold">NSU Registrar Admin</div>
-                  <div className="text-[10px] text-rose-600 dark:text-rose-300 font-mono">IT Admin &bull; Ops</div>
-                </button>
-              </div>
-            </div>
-          )}
+        {/* Quiet English institutional caption nested cleanly inside lower crest taper */}
+        <div className="mt-auto flex flex-col items-center gap-[5px] pt-[4px] sm:gap-[7px] sm:pt-[8px]">
+          <span className="h-px w-7 bg-gradient-to-r from-transparent via-[#C59B27]/80 to-transparent dark:via-[#E5BE5C]/85" />
+          <span className="font-mono text-[9.5px] font-medium uppercase tracking-[0.16em] text-[#64748B] dark:text-slate-300/65 sm:text-[10px]">
+            Academic Advising
+          </span>
         </div>
-      </div>
-      </div>
+      </CrestCardFrame>
 
+      {/* Access Code Modal (5-tap crest unlock for local testing) */}
       {showAccessModal && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label="Unlock Quick Sign-In"
@@ -809,10 +687,15 @@ export default function LoginPage() {
             if (e.target === e.currentTarget) setShowAccessModal(false);
           }}
         >
-          <div className="w-full max-w-xs bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-5">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Unlock Quick Sign-In</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
-              Enter the access code to reveal pre-registered accounts.
+          <div
+            data-crest-native
+            className="w-full max-w-xs rounded-2xl border border-[#E2DFD7] bg-[#FAF9F6] p-5 shadow-2xl dark:border-[#E5BE5C]/30 dark:bg-[#07132E]"
+          >
+            <h2 className="font-heading text-sm font-bold text-[#061742] dark:text-slate-50">
+              Unlock Quick Sign-In
+            </h2>
+            <p className="mb-4 mt-1 text-xs text-[#5C6B82] dark:text-slate-300">
+              Enter the local testing access code.
             </p>
             <form onSubmit={handleUnlockQuickAccess} className="space-y-3">
               <input
@@ -827,10 +710,12 @@ export default function LoginPage() {
                   setAccessError(null);
                 }}
                 placeholder="••••"
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-center font-mono tracking-[0.5em] text-lg focus:outline-none focus:ring-2 focus:ring-nsu-teal"
+                className="crest-native w-full rounded-xl border border-[#D4D7DF] bg-white px-3 py-2 text-center font-mono text-lg tracking-[0.5em] text-[#061742] outline-none focus:border-[#061742] dark:border-white/15 dark:bg-[#030918]/80 dark:text-slate-50 dark:focus:border-[#E5BE5C]"
               />
               {accessError && (
-                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{accessError}</p>
+                <p className="text-xs font-semibold text-rose-600 dark:text-rose-300">
+                  {accessError}
+                </p>
               )}
               <div className="flex items-center justify-end gap-2">
                 <button
@@ -840,13 +725,13 @@ export default function LoginPage() {
                     setAccessCode('');
                     setAccessError(null);
                   }}
-                  className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-[#5C6B82] hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-white/10"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#0F2942] hover:bg-[#0B3B59] text-white text-xs font-bold cursor-pointer"
+                  className="cursor-pointer rounded-lg bg-[#061742] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0C2560] dark:bg-[#F6F3EB] dark:text-[#061742]"
                 >
                   Unlock
                 </button>
@@ -855,6 +740,79 @@ export default function LoginPage() {
           </div>
         </div>
       )}
-    </div>
+
+      {/* Quick Sign-In Modal (keeps the shield card pure & minimal) */}
+      {quickUnlocked && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick Sign-In accounts"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setQuickUnlocked(false);
+          }}
+        >
+          <div
+            data-crest-native
+            className="w-full max-w-sm rounded-2xl border border-[#E2DFD7] bg-[#FAF9F6] p-5 shadow-2xl dark:border-[#E5BE5C]/30 dark:bg-[#07132E]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <NsuSeal size={15} tone="auto" />
+                <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#061742] dark:text-slate-100">
+                  Quick Sign-In (Pre-Registered NSU Accounts):
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickUnlocked(false)}
+                aria-label="Close Quick Sign-In"
+                className="cursor-pointer rounded-lg p-1 text-[#5C6B82] hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickAccountSignIn('student-ratul-session')}
+                className="cursor-pointer rounded-xl border border-indigo-200/80 bg-indigo-50 px-3 py-2.5 text-left text-[11px] font-semibold text-indigo-900 transition hover:bg-indigo-100 dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+              >
+                <div className="font-bold">Jihanur Rahman Ratul</div>
+                <div className="font-mono text-[10px] opacity-80">Student &bull; CSE</div>
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickAccountSignIn('itn-faculty-session')}
+                className="cursor-pointer rounded-xl border border-teal-200/80 bg-teal-50 px-3 py-2.5 text-left text-[11px] font-semibold text-teal-900 transition hover:bg-teal-100 dark:border-teal-400/25 dark:bg-teal-500/15 dark:text-teal-200 dark:hover:bg-teal-500/25"
+              >
+                <div className="font-bold">Intisar Tahmid Naheen</div>
+                <div className="font-mono text-[10px] opacity-80">Chair [ITN] &bull; ECE</div>
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickAccountSignIn('faculty-ece-session')}
+                className="cursor-pointer rounded-xl border border-emerald-200/80 bg-emerald-50 px-3 py-2.5 text-left text-[11px] font-semibold text-emerald-900 transition hover:bg-emerald-100 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
+              >
+                <div className="font-bold">Dr. Nova Ahmed [NvA]</div>
+                <div className="font-mono text-[10px] opacity-80">Faculty &bull; ECE</div>
+              </button>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleQuickAccountSignIn('admin-registrar-session')}
+                className="cursor-pointer rounded-xl border border-rose-200/80 bg-rose-50 px-3 py-2.5 text-left text-[11px] font-semibold text-rose-900 transition hover:bg-rose-100 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:bg-rose-500/25"
+              >
+                <div className="font-bold">NSU Registrar Admin</div>
+                <div className="font-mono text-[10px] opacity-80">IT Admin &bull; Ops</div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
 import { AuthProvider } from '@/components/AuthProvider';
 import { SmartAdvisorProvider } from '@/store/smartAdvisorStore';
 import { AppNavbar } from '@/components/AppNavbar';
@@ -16,10 +16,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <AuthProvider>
         <SmartAdvisorProvider>
           <MobileNavProvider>
-            <AppNavbar />
+            <Suspense fallback={null}>
+              <AppNavbar />
+            </Suspense>
             <GlobalModals />
             <ToastViewport />
-            <SmartAdvisorAssistant />
+            <Suspense fallback={null}>
+              <SmartAdvisorAssistant />
+            </Suspense>
             {children}
           </MobileNavProvider>
         </SmartAdvisorProvider>

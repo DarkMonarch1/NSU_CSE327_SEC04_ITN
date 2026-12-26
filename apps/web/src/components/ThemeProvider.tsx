@@ -36,8 +36,19 @@ function readStoredTheme(): Theme {
 function applyThemeToDocument(theme: Theme) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  root.classList.add('crest-no-transitions');
   root.classList.toggle('dark', theme === 'dark');
   root.style.colorScheme = theme;
+  if (typeof window !== 'undefined') {
+    void window.getComputedStyle(root).opacity;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove('crest-no-transitions');
+      });
+    });
+  } else {
+    root.classList.remove('crest-no-transitions');
+  }
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -51,6 +62,37 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY) return;
+      if (event.newValue === 'dark' || event.newValue === 'light') {
+        setThemeState(event.newValue);
+        applyThemeToDocument(event.newValue);
+      }
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: unknown; theme?: unknown } | null;
+      if (
+        data?.type === 'SMARTADVISOR_THEME_SYNC' &&
+        (data.theme === 'dark' || data.theme === 'light')
+      ) {
+        setThemeState(data.theme);
+        applyThemeToDocument(data.theme);
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('message', handleMessage);
+    };
+  }, []);
+
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);
     applyThemeToDocument(next);
@@ -58,6 +100,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Storage can be unavailable in private browsing; theme still applies for the session.
+    }
+    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        { type: 'SMARTADVISOR_THEME_SYNC', theme: next },
+        window.location.origin
+      );
     }
   }, []);
 

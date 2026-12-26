@@ -3,12 +3,6 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --font-heading: "Plus Jakarta Sans";
-    --font-body: Inter;
-    --font-mono: "JetBrains Mono";
-  }
-
   html,
   body {
     max-width: 100%;
@@ -212,22 +206,35 @@
 .dark .hover\:text-slate-800:hover { color: #F8FAFC !important; }
 .dark .hover\:border-slate-300:hover { border-color: #475569 !important; }
 
-/* Form controls */
-.dark input:not([type='checkbox']):not([type='radio']),
-.dark select,
-.dark textarea {
+/* Form controls (skip modern crest-native surfaces so Tailwind dark: wins) */
+.dark input:not([type='checkbox']):not([type='radio']):not(.crest-native),
+.dark select:not(.crest-native),
+.dark textarea:not(.crest-native) {
   background-color: #0F172A;
   border-color: #334155;
   color: #F1F5F9;
 }
-.dark input::placeholder,
-.dark textarea::placeholder {
+.dark input:not(.crest-native)::placeholder,
+.dark textarea:not(.crest-native)::placeholder {
   color: #64748B;
 }
-.dark input:focus,
-.dark select:focus,
-.dark textarea:focus {
+.dark input:not(.crest-native):focus,
+.dark select:not(.crest-native):focus,
+.dark textarea:not(.crest-native):focus {
   background-color: #0B1220;
+}
+
+/* Native Crest / Shield Login Surfaces (immune to legacy !important remaps) */
+.crest-sapphire-glass {
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  background: rgba(7, 19, 46, 0.74);
+  clip-path: path('M24 0 H376 Q400 0 400 24 V244 C400 340 318 410 200 444 C82 410 0 340 0 244 V24 Q0 0 24 0 Z');
+}
+@media (max-width: 520px) {
+  .crest-sapphire-glass {
+    clip-path: path('M20 0 H308 Q328 0 328 20 V214 C328 294 259 358 164 390 C69 358 0 294 0 214 V20 Q0 0 20 0 Z');
+  }
 }
 
 /* Scrollbars */
