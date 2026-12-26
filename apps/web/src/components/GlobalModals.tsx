@@ -46,7 +46,7 @@ export function GlobalModals() {
   if (!activeModal) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
+    <div className="fixed inset-0 z-[105] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150 overflow-y-auto">
       {/* 1. RULE 4.2 / CREDIT STANDING ALERT MODAL */}
       {activeModal === 'rule_alert' && (
         <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl w-[95vw] max-w-lg max-h-[88vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   StudentProfile,
   CourseSection,
@@ -22,7 +22,7 @@ import {
   toCourseSection
 } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
-import { useRealtimeSync, RealtimeSeatEvent } from '@/hooks/useRealtimeSync';
+import { useRealtimeSync, RealtimeSeatEvent, RealtimeTransport } from '@/hooks/useRealtimeSync';
 import { nsuDayCodes } from '@/lib/schedule-display';
 
 // ================= ACADEMIC CALCULATIONS =================
@@ -570,6 +570,7 @@ interface SmartAdvisorContextType {
   openModal: (modal: 'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section', payload?: any) => void;
   closeModal: () => void;
   // Actions
+  cacheCatalogSections: (items: CourseSection[]) => void;
   stageSection: (sectionOrId: string | CourseSection) => boolean;
   unstageSection: (sectionId: string) => void;
   confirmSchedule: () => Promise<ScheduleReceipt | null>;
@@ -611,8 +612,11 @@ interface SmartAdvisorContextType {
   apiNotice: string | null;
   catalogInfo: CatalogInfoResponse | null;
   sseConnected: boolean;
+  realtimeTransport: RealtimeTransport;
+  lastRealtimeEventAt: string | null;
+  lastSeatPatch: { sectionId: string; delta?: number; capacity?: number; enrolled?: number; maxRoomCapacity?: number; rev: number } | null;
   catalogRevision: number;
-  /** Bumped on SSE seat_request_created / seat_request_resolved events. */
+  /** Bumped on realtime seat_request_created / seat_request_resolved events. */
   seatRequestRevision: number;
 }
 
@@ -649,6 +653,32 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     for (const s of INITIAL_SECTIONS) initial[s.id] = s;
     return initial;
   });
+  const stagedCacheRef = useRef<Record<string, CourseSection>>(stagedCache);
+  stagedCacheRef.current = stagedCache;
+
+  const cacheCatalogSections = useCallback((items: CourseSection[]) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const base = stagedCacheRef.current;
+    let changed = false;
+    const next: Record<string, CourseSection> = { ...base };
+    for (const item of items) {
+      if (!item?.id) continue;
+      const existing = next[item.id];
+      if (
+        !existing ||
+        existing.enrolled !== item.enrolled ||
+        existing.capacity !== item.capacity ||
+        existing.waitlisted !== item.waitlisted
+      ) {
+        next[item.id] = item;
+        changed = true;
+      }
+    }
+    if (changed) {
+      stagedCacheRef.current = next;
+      setStagedCache(next);
+    }
+  }, []);
   const [exceptions, setExceptions] = useState<ExceptionCase[]>(INITIAL_EXCEPTIONS);
   const [bypassRules, setBypassRules] = useState<BypassRule[]>(INITIAL_BYPASS_RULES);
   const [auditLog, setAuditLog] = useState<AuditLogItem[]>(INITIAL_AUDIT_LOG);
@@ -668,6 +698,14 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   const [catalogInfo, setCatalogInfo] = useState<CatalogInfoResponse | null>(null);
   const [catalogRevision, setCatalogRevision] = useState<number>(0);
   const [seatRequestRevision, setSeatRequestRevision] = useState<number>(0);
+  const [lastSeatPatch, setLastSeatPatch] = useState<{
+    sectionId: string;
+    delta?: number;
+    capacity?: number;
+    enrolled?: number;
+    maxRoomCapacity?: number;
+    rev: number;
+  } | null>(null);
 
   const [activeModal, setActiveModal] = useState<'rule_alert' | 'section_full' | 'capacity_expand' | 'receipt' | 'emergency_section' | null>(null);
   const [modalPayload, setModalPayload] = useState<any>(null);
@@ -755,6 +793,24 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       setRemovedCourses([]);
     }
     setActivityKeyReady(activityKey);
+
+    const handleActivityStorage = (event: StorageEvent) => {
+      if (event.key !== activityKey || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        if (Array.isArray(parsed.notifications)) {
+          setNotifications(parsed.notifications);
+        }
+        if (Array.isArray(parsed.removedCourses)) {
+          setRemovedCourses(parsed.removedCourses);
+        }
+      } catch {
+        // ignore malformed storage payloads
+      }
+    };
+
+    window.addEventListener('storage', handleActivityStorage);
+    return () => window.removeEventListener('storage', handleActivityStorage);
   }, [activityKey]);
 
   useEffect(() => {
@@ -843,8 +899,14 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
+  const lastLocalDraftSignatureRef = useRef<{ signature: string; at: number } | null>(null);
+
   const saveDraftPlan = useCallback(async (sectionIds: string[]) => {
     if (!session?.token || session.role !== 'student') return;
+    lastLocalDraftSignatureRef.current = {
+      signature: [...sectionIds].sort().join(','),
+      at: Date.now(),
+    };
     try {
       const saved = await api.saveStudentDraftPlan(session.token, sectionIds);
       setStagedCache((previous) => ({
@@ -988,6 +1050,15 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       payload.studentId === session?.studentId &&
       Array.isArray(payload.sectionIds)
     ) {
+      const incomingSignature = [...payload.sectionIds].sort().join(',');
+      const recentLocal = lastLocalDraftSignatureRef.current;
+      if (
+        recentLocal &&
+        recentLocal.signature === incomingSignature &&
+        Date.now() - recentLocal.at < 4000
+      ) {
+        return;
+      }
       if (session?.token) {
         void api.getStudentDraftPlan(session.token).then(applyDraftPlan).catch((error) => {
           pushToast(
@@ -1034,6 +1105,13 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
           }
         };
       });
+      setLastSeatPatch((prev) => ({
+        sectionId,
+        capacity: nextCapacity,
+        enrolled: nextEnrolled,
+        maxRoomCapacity: nextMaxRoom,
+        rev: (prev?.rev ?? 0) + 1
+      }));
     } else {
       const delta = Number(payload?.delta ?? 0);
       if (sectionId && delta !== 0) {
@@ -1055,6 +1133,11 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
             }
           };
         });
+        setLastSeatPatch((prev) => ({
+          sectionId,
+          delta,
+          rev: (prev?.rev ?? 0) + 1
+        }));
       }
     }
 
@@ -1064,7 +1147,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     setCatalogRevision((rev) => rev + 1);
   }, [session?.studentId, session?.token, applyDraftPlan, pushToast]);
 
-  const { connected: sseConnected } = useRealtimeSync(handleSeatEvent);
+  const { connected: sseConnected, transport: realtimeTransport, lastEventAt: lastRealtimeEventAt } =
+    useRealtimeSync(handleSeatEvent);
 
   // Load from localStorage or sync channel
   useEffect(() => {
@@ -1140,12 +1224,22 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     try {
       const raw = localStorage.getItem(storageKey);
       const existing = raw ? JSON.parse(raw) : {};
+      const persistedCache: Record<string, CourseSection> = {};
+      for (const s of INITIAL_SECTIONS) {
+        if (stagedCache[s.id]) persistedCache[s.id] = stagedCache[s.id];
+      }
+      for (const id of stagedSectionIds) {
+        if (stagedCache[id]) persistedCache[id] = stagedCache[id];
+      }
+      for (const removed of removedCourses) {
+        if (stagedCache[removed.sectionId]) persistedCache[removed.sectionId] = stagedCache[removed.sectionId];
+      }
       localStorage.setItem(
         storageKey,
         JSON.stringify({
           ...existing,
           stagedSectionIds,
-          stagedCache,
+          stagedCache: persistedCache,
           exceptions,
           bypassRules,
           auditLog,
@@ -1162,6 +1256,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     storageKey,
     stagedSectionIds,
     stagedCache,
+    removedCourses,
     exceptions,
     bypassRules,
     auditLog,
@@ -1224,9 +1319,10 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
   // Stage section with interactive advising validation (prereqs, seats, credit cap, clashes)
   const stageSection = useCallback(
     (sectionOrId: string | CourseSection): boolean => {
+      const liveCache = stagedCacheRef.current;
       const targetSection =
         typeof sectionOrId === 'string'
-          ? stagedCache[sectionOrId] ?? sections.find((s) => s.id === sectionOrId)
+          ? liveCache[sectionOrId] ?? stagedCache[sectionOrId] ?? sections.find((s) => s.id === sectionOrId)
           : sectionOrId;
 
       if (!targetSection) {
@@ -1296,7 +1392,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         const zeroCreditLab = isZeroCreditLab(labCode);
         const requiresPairing = zeroCreditLab || (!counterpartPassed && !hasRetakeAttempt);
         if (requiresPairing) {
-          pairedSection = [...sections, ...Object.values(stagedCache)].find(
+          pairedSection = [...sections, ...Object.values(liveCache)].find(
             (section) =>
               section.courseCode.trim().toUpperCase() === counterpartCode &&
               section.sectionNumber.trim() === targetSection.sectionNumber.trim()
@@ -1325,12 +1421,17 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
       // 4. Check seat availability
       if (targetSection.capacity - targetSection.enrolled <= 0) {
-        const alternativeSections = sections.filter(
-          (s) =>
+        const seenAlt = new Set<string>();
+        const alternativeSections = [...sections, ...Object.values(liveCache)].filter((s) => {
+          if (seenAlt.has(s.id)) return false;
+          seenAlt.add(s.id);
+          return (
+            !s.isArchived &&
             s.courseCode === targetSection.courseCode &&
             s.id !== targetSection.id &&
             s.capacity - s.enrolled > 0
-        );
+          );
+        });
         openModal('section_full', {
           fullSection: targetSection,
           alternatives: alternativeSections
@@ -1372,7 +1473,8 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
       const addedSections = pairedSection ? [targetSection, pairedSection] : [targetSection];
       const nextStagedIds = [...withoutSameCourse.map((s) => s.id), ...addedSections.map((s) => s.id)];
-      const nextCache = { ...stagedCache, ...Object.fromEntries(addedSections.map((s) => [s.id, s])) };
+      const nextCache = { ...liveCache, ...Object.fromEntries(addedSections.map((s) => [s.id, s])) };
+      stagedCacheRef.current = nextCache;
       setStagedSectionIds(nextStagedIds);
       setStagedCache(nextCache);
       void saveDraftPlan(nextStagedIds);
@@ -1397,9 +1499,16 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       const nextLog = [logItem, ...auditLog];
       setAuditLog(nextLog);
 
+      const persistedBroadcastCache: Record<string, CourseSection> = {};
+      for (const s of INITIAL_SECTIONS) {
+        if (nextCache[s.id]) persistedBroadcastCache[s.id] = nextCache[s.id];
+      }
+      for (const id of nextStagedIds) {
+        if (nextCache[id]) persistedBroadcastCache[id] = nextCache[id];
+      }
       broadcastState({
         stagedSectionIds: nextStagedIds,
-        stagedCache: nextCache,
+        stagedCache: persistedBroadcastCache,
         exceptions,
         bypassRules,
         auditLog: nextLog,
@@ -2260,6 +2369,7 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     modalPayload,
     openModal,
     closeModal,
+    cacheCatalogSections,
     stageSection,
     unstageSection,
     confirmSchedule,
@@ -2294,6 +2404,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     apiNotice,
     catalogInfo,
     sseConnected,
+    realtimeTransport,
+    lastRealtimeEventAt,
+    lastSeatPatch,
     catalogRevision,
     seatRequestRevision
   };
