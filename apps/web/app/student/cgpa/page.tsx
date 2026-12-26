@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calculator, Plus, Trash2 } from 'lucide-react';
 import { useSmartAdvisor } from '../../../src/store/smartAdvisorStore';
+import { resolveNsuCredits } from '../../../src/lib/api';
 
 interface CourseRow {
   grade: string;
@@ -36,20 +37,24 @@ export default function CgpaCalculatorPage() {
 
   useEffect(() => {
     if (mode !== 'saved' || !student) return;
-    if (typeof student.cgpa === 'number') {
-      setPrevCgpa(student.cgpa.toFixed(2));
-    }
     const s = student as {
+      cgpa?: number;
       earnedCredits?: number;
       creditsEarned?: number;
       totalCredits?: number;
-      completedCourses?: { credits?: number }[];
+      completedCourses?: { code?: string; grade?: string; credits?: number }[];
     };
-    const creditsVal =
-      s.earnedCredits ??
-      s.creditsEarned ??
-      s.totalCredits ??
-      (s.completedCourses ?? []).reduce((sum, c) => sum + (c.credits ?? 3), 0);
+    const hasCompleted = Array.isArray(s.completedCourses) && s.completedCourses.length > 0;
+    if (typeof s.cgpa === 'number') {
+      setPrevCgpa(s.cgpa.toFixed(2));
+    }
+    const creditsVal = hasCompleted
+      ? s.completedCourses!.reduce((sum, c) => {
+          const g = (c.grade ?? '').toUpperCase();
+          if (g === 'F' || g === 'W' || g === 'I' || g === 'R') return sum;
+          return sum + resolveNsuCredits(c.code ?? '', c.credits);
+        }, 0)
+      : (s.earnedCredits ?? s.creditsEarned ?? s.totalCredits);
     if (typeof creditsVal === 'number' && creditsVal > 0) {
       setPrevCredits(String(creditsVal));
     }

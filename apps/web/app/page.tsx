@@ -174,6 +174,20 @@ export default function LoginPage() {
       return;
     }
     try {
+      const rawGrace = typeof window !== 'undefined' ? window.localStorage.getItem('smartadvisor.grace_session') : null;
+      if (rawGrace) {
+        const parsed = JSON.parse(rawGrace) as { email?: string; token?: string; expiresAt?: number };
+        if (parsed.email === normalizedEmail && parsed.token && typeof parsed.expiresAt === 'number' && Date.now() < parsed.expiresAt) {
+          const restored = await loginWithToken(parsed.token);
+          if (restored.role === 'student') return;
+          router.push(homeRouteForRole(restored.role));
+          return;
+        }
+      }
+    } catch {
+      // Fall through to normal OTP request
+    }
+    try {
       const result = await requestOtp(normalizedEmail);
       setRequestId(result.requestId);
       setDevCodeHint(result.demoCode ?? null);
@@ -194,12 +208,23 @@ export default function LoginPage() {
     try {
       profileReviewTokenRef.current = null;
       setProfileReviewComplete(false);
+      const verifiedEmail = `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`;
       const verifiedSession = await verifyOtp(
-        `${emailLocalPart.trim().toLowerCase()}@northsouth.edu`,
+        verifiedEmail,
         requestId,
         code,
         rememberDevice
       );
+      if (typeof window !== 'undefined' && verifiedSession?.token) {
+        window.localStorage.setItem(
+          'smartadvisor.grace_session',
+          JSON.stringify({
+            email: verifiedEmail,
+            token: verifiedSession.token,
+            expiresAt: Date.now() + 30 * 60 * 1000,
+          })
+        );
+      }
       if (verifiedSession.role === 'student') return;
       router.push(homeRouteForRole(verifiedSession.role));
     } catch {
@@ -328,10 +353,10 @@ export default function LoginPage() {
                 <input
                   type="text"
                   value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
+                  onChange={(e) => setProfileName(e.target.value.replace(/[^a-zA-Z\s]/g, ''))}
                   required
                   maxLength={80}
-                  placeholder="e.g. Jihanur Rahman Ratul"
+                  placeholder="A-Z"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
                 />
               </div>
@@ -343,13 +368,15 @@ export default function LoginPage() {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={profileStudentId}
+                  autoComplete="off"
+                  name="nsu-student-id"
+                  value={/^\d+$/.test(profileStudentId) ? profileStudentId : ''}
                   onChange={(e) =>
                     setProfileStudentId(e.target.value.replace(/\D/g, '').slice(0, 10))
                   }
                   required
                   maxLength={10}
-                  placeholder="2412159042"
+                  placeholder="1-9"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">

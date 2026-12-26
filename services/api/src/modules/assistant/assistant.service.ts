@@ -106,7 +106,7 @@ const DOMAIN_PATTERNS: readonly RegExp[] = [
   /\b(term\s*271|spring\s*2027|271)\b/i,
   /\b(courses?|sections?|lectures?|classes|syllabus|curriculum)\b/i,
   /\b(prereqs?|prerequisites?|pre-requisite|co-requisite)\b/i,
-  /\b(credits?|cr|cgpa|gpa|grades?|transcripts?|rds3|rds4)\b/i,
+  /\b(credits?|cr|cg|cgpa|gpa|grades?|transcripts?|rds3|rds4)\b/i,
   /\b(schedules?|timetables?|auto[\s-]?advisor|advisors?|advising|recommendations?|plans?|planner|milestone|minimize\s+gaps)\b/i,
   /\b(seats?|capacity|enroll(?:ed|ment)?|register(?:ed|ation)?|drop|un-enroll|waitlist)\b/i,
   /\b(degrees?|programs?|graduation|standing|freshman|sophomore|junior|senior)\b/i,
@@ -266,6 +266,21 @@ export class AssistantService {
       '',
       'SMARTADVISOR NSU FEATURE KNOWLEDGE:',
       FEATURE_KNOWLEDGE,
+      '',
+      'ROLE-AWARE STUDENT GUIDANCE (when user is a student):',
+      '- CGPA & Credit Calculator: Supports Saved Mode (auto-loads earned credits & CGPA) and Manual Mode (add/remove courses with retake toggle).',
+      '- Prerequisite Roadmap: Shows all courses with Completed, Available, and Locked status based on saved transcript.',
+      '- Final Exam Clash Checker & Offline Cache: Schedule page detects overlapping final exam slots and caches the schedule offline via Service Worker / AsyncStorage.',
+      '',
+      'ROLE-AWARE FACULTY GUIDANCE (when user is faculty):',
+      '- My & Dept Courses: View assigned sections, department-wide Term 271 offerings, room capacity, and current enrollment counts.',
+      '- Seat Requests: Review incoming student seat requests and Approve or Reject them directly from the Seat Requests queue.',
+      '- Exceptions & Schedule: Check prerequisite/credit-limit exception requests and view assigned class & final exam schedules.',
+      '',
+      'ROLE-AWARE IT / ADMIN GUIDANCE (when user is admin or IT):',
+      '- System Health: Monitor API, database, and RDS worker health status from the System Health dashboard.',
+      '- Advising Timers: Configure and update batch-wise advising windows (e.g. 231, 241, 251) and student advising timers.',
+      '- Student Overrides & DB Quick-Edit: Grant credit-limit/advising overrides, inspect or quick-edit courses/sections/users, and troubleshoot OTP/login or registration issues.',
       '',
       'AUTHENTICATED USER LIVE PROFILE:',
       snapshot.profileSummary,
@@ -526,6 +541,22 @@ export class AssistantService {
             .join('\n')}`
         : '';
 
+    if (
+      snapshot.profileLine.includes('Role: student') &&
+      includesAny('what is my cg', 'my cgpa', 'my completed credit', 'my earned credit', 'my credit')
+    ) {
+      const earnedMatch = snapshot.profileLine.match(/Earned credits: ([0-9.]+)/);
+      const cgpaMatch = snapshot.profileLine.match(/CGPA: ([0-9.]+)/);
+      const standingMatch = snapshot.profileLine.match(/Standing: ([^\s]+)/);
+      const requiredMatch = snapshot.profileLine.match(/\((\d+) Cr required\)/);
+      const earned = earnedMatch ? Number(earnedMatch[1]) : 0;
+      const cgpa = cgpaMatch ? cgpaMatch[1] : '0.00';
+      const standing = standingMatch ? standingMatch[1] : 'Freshman';
+      const required = requiredMatch ? Number(requiredMatch[1]) : 130;
+      const remaining = Math.max(0, required - earned);
+      return `Your current CGPA is ${cgpa} | Completed/Earned Credits: ${earned} / ${required} Cr (${remaining} Cr remaining) | Standing: ${standing}.`;
+    }
+
     let body: string;
 
     if (
@@ -607,10 +638,63 @@ export class AssistantService {
         body += ` Your live profile shows ${earned} earned credits${programMatch ? ` in ${programMatch[1].trim()}` : ''}${required ? ` (${Math.max(0, required - earned)} Cr remaining toward ${required} Cr)` : ''}.`;
       }
     } else if (
-      includesAny('cgpa', 'gpa', 'my grade', 'standing', 'earned credit', 'completed course', 'my profile', 'my transcript', 'my credits')
+      includesAny('cgpa calculator', 'credit calculator', 'saved mode', 'manual mode')
+    ) {
+      body =
+        'Open Student → CGPA Calculator (or the CGPA Calc tab on mobile). Saved Mode automatically loads your earned credits and current CGPA from your saved transcript so you can project upcoming semester grades, while Manual Mode lets you add or remove custom courses with credits, grades, and retake toggles.';
+    } else if (
+      includesAny('cgpa', 'my cg', 'gpa', 'my grade', 'standing', 'earned credit', 'completed course', 'my profile', 'my transcript', 'my credits')
     ) {
       body =
         'NSU uses a 4.00 CGPA scale (A=4.0, A-=3.7, B+=3.3, B=3.0, B-=2.7, C+=2.3, C=2.0, D=1.0, F=0.0). F earns no credit and counts as 0.0 quality points; P earns credit but is excluded from CGPA. Earned credits count every non-F course. For 400-level capstone/research (498R/499A/499B), you need at least 90 earned credits.';
+    } else if (
+      includesAny('take next', 'next course', 'should i take', 'recommend', 'available course', 'roadmap')
+    ) {
+      body =
+        'To see which courses you can take next, open Student → Prerequisite Roadmap (or the Roadmap tab on mobile) — it marks every course as Completed, Available (prerequisites met), or Locked (missing prerequisites). You can also run Auto-Advisor (Milestone First or Minimize Gaps) to generate a clash-free Term 271 schedule tailored to your remaining credits.';
+      if (snapshot.profileLine.includes('Role: student')) {
+        body += ` (${snapshot.profileLine})`;
+      }
+    } else if (
+      includesAny('draft schedule', 'baniye', 'credit er jonno', 'sokal 8', '8 am', '8:00', 'mw te')
+    ) {
+      body =
+        'To generate a custom schedule (e.g., 14 credits, avoiding MW, skipping 8:00 AM, and avoiding same-day final exam clashes), open Student → Schedule (Auto-Advisor). Set Target Credits to your desired total (e.g. 14), uncheck MW and 8:00 AM in your preferences, and run Auto-Advisor — the built-in Final Exam Clash Checker will verify there are no overlapping finals.';
+    } else if (
+      includesAny('clash', 'final exam', 'offline', 'cache')
+    ) {
+      body =
+        'Your Weekly Schedule page includes a Final Exam Clash Checker that automatically detects overlapping final exam slots across your enrolled courses, plus an Offline Cached Schedule (powered by Service Worker on web and AsyncStorage on mobile) so you can view your routine even without internet.';
+    } else if (
+      includesAny('faculty', 'dept course', 'my course', 'room capacity', 'exception', 'approve', 'reject')
+    ) {
+      body =
+        'Faculty tools in SmartAdvisor NSU: open My & Dept Courses to view your assigned sections, room capacity, and enrollment counts; open Seat Requests to Approve or Reject incoming full-seat requests; and open Exceptions to review prerequisite or credit-limit exception requests.';
+    } else if (
+      includesAny('system health', 'timer', 'advising window', 'override', 'db quick', 'quick-edit', 'troubleshoot', 'otp')
+    ) {
+      body =
+        'IT / Admin tools in SmartAdvisor NSU: use System Health to monitor API, database, and RDS worker status; Student Timers to configure batch-wise advising windows (e.g. 231, 241, 251) and credit-limit overrides; and DB Quick-Edit to inspect or update courses, sections, and user records.';
+    } else if (
+      includesAny('retake', 'repeat', 'probation', 'warning', 'dean', 'honors', 'waiver', 'transfer credit')
+    ) {
+      body =
+        'NSU Academic Policies: Retaking a course replaces the previous grade in CGPA calculation (1.0 Cr labs can be retaken standalone below B+; 0.0 Cr labs must be taken with their parent theory). Academic probation applies if CGPA drops below 2.00. Waivers/transfer credits count toward degree credits without affecting CGPA.';
+    } else if (
+      includesAny('499a', '499b', '498r', '299', 'capstone', 'thesis', 'junior design', 'research')
+    ) {
+      body =
+        'NSU Capstone & Design Rules: CSE 299 (Junior Design) is 1.0 Cr. CSE 498R (Research/Project) is 1.0 Cr, and CSE 499A/499B (Senior Design/Thesis) are 1.5 Cr each. All 400-level capstone/research courses require at least 90 earned credits.';
+    } else if (
+      includesAny('scholarship', 'financial aid', 'installment', 'payment', 'late fee', 'advised slip', 'receipt')
+    ) {
+      body =
+        'Tuition & Financial Info: Tuition is billed per billable credit (6,500 BDT/Cr for batch < 253; 8,000 BDT/Cr for batch >= 253) plus 9,500 BDT fixed semester fees. After confirming advising, download your Advised Slip & Fee Summary from the Schedule page/tab.';
+    } else if (
+      includesAny('swap', 'change section', 'waitlist', 'office hour', 'grade submission', 'rds4', 'sync')
+    ) {
+      body =
+        'Section & Sync Info: To switch sections, drop the current section on Schedule and enroll in the new one via Course Radar. Faculty can manage section capacity and seat requests from the Faculty Hub, and IT/Admin can monitor RDS4 sync and system health from the Admin Hub.';
     } else if (
       includesAny('drop', 'un-enroll', 'unenroll', 'register', 'registration', 'enroll')
     ) {
