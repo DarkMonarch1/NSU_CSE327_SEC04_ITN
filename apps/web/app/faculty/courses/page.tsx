@@ -224,7 +224,7 @@ export default function FacultyCoursesPage() {
       <div className="min-h-[calc(100vh-2.75rem)] w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 flex flex-col">
         <FacultyHeader />
 
-        <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3 sm:p-6 lg:p-8 space-y-6">
+        <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto p-3 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-bold text-slate-900 tracking-tight">

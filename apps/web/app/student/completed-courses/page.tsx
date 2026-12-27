@@ -460,7 +460,7 @@ export default function CompletedCoursesPage() {
       <div className="flex w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
         <StudentSidebar />
 
-        <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
+        <main className="flex-1 min-w-0 w-full p-3 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20 overflow-y-auto">
           <div className="max-w-7xl mx-auto space-y-6">
             {/* Header */}
             <div className="bg-white dark:bg-slate-900 dark:border-slate-800 rounded-2xl p-5 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">

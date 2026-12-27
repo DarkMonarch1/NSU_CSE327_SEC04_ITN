@@ -671,7 +671,7 @@ export default function StudentDashboardPage() {
         <StudentSidebar />
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
+        <main className="flex-1 min-w-0 w-full p-3 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20 overflow-y-auto">
           <div className="max-w-7xl mx-auto space-y-6">
             {/* Advising Validation Banner */}
             {advisingBanner && (

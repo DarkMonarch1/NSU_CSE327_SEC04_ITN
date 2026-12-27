@@ -38,7 +38,7 @@ export default function AdminEscalationsPage() {
     <div className="flex w-full overflow-x-hidden bg-slate-100 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
       <AdminSidebar />
 
-      <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 w-full p-3 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20 overflow-y-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           {/* SEV-1 Alert: Critical Shortage Banner */}
           <div className="bg-rose-600 text-white p-5 rounded-2xl shadow-md border border-rose-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
