@@ -2,7 +2,15 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
-import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import {
+  useSmartAdvisor,
+  sectionsOverlapOnDay,
+  getTheoryLabPartner,
+} from '@/store/smartAdvisorStore';
+import {
+  INVALID_NSU_STUDENT_ID_MESSAGE,
+  isValidNsuStudentId,
+} from '@/lib/nsu-student-id';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
@@ -433,6 +441,10 @@ export default function StudentDashboardPage() {
     const studentId = editStudentIdValue.replace(/\D/g, '').slice(0, 10);
     if (!/^\d{10}$/.test(studentId)) {
       setEditStudentIdError('Enter a valid 10-digit NSU Student ID.');
+      return;
+    }
+    if (!isValidNsuStudentId(studentId)) {
+      setEditStudentIdError(INVALID_NSU_STUDENT_ID_MESSAGE);
       return;
     }
     setSavingStudentId(true);
@@ -960,10 +972,33 @@ export default function StudentDashboardPage() {
                               ? 'prerequisite-locked'
                               : 'new';
 
+                            const targetCode = sec.courseCode.trim().toUpperCase();
+                            const partnerCode = getTheoryLabPartner(targetCode);
+                            const replaceCodes = new Set([
+                              targetCode,
+                              ...(partnerCode ? [partnerCode] : [])
+                            ]);
+                            const sameCourseStaged = stagedSections.some(
+                              (s) => s.courseCode.trim().toUpperCase() === targetCode
+                            );
+                            const partnerStaged = partnerCode
+                              ? stagedSections.some(
+                                  (s) => s.courseCode.trim().toUpperCase() === partnerCode
+                                )
+                              : false;
+                            const switchTarget = !isStaged && (sameCourseStaged || partnerStaged);
+                            const clashSection = stagedSections.find(
+                              (s) =>
+                                s.id !== sec.id &&
+                                !replaceCodes.has(s.courseCode.trim().toUpperCase()) &&
+                                sectionsOverlapOnDay(s, sec)
+                            );
+
                             return (
                               <tr
                                 key={sec.id}
-                                className={`border transition-colors ${
+                                tabIndex={0}
+                                className={`group border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-nsu-teal ${
                                   isStaged ? 'bg-teal-50/30 border-teal-200' : courseColorClass(courseState)
                                 }`}
                               >
@@ -1036,73 +1071,93 @@ export default function StudentDashboardPage() {
                                 </td>
 
                                 <td className="py-3.5 px-4 text-right">
-                                  {isStaged ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => unstageSection(sec.id)}
-                                      className="px-3 py-1.5 rounded-lg bg-teal-100 text-teal-800 hover:bg-rose-100 hover:text-rose-800 text-xs font-semibold transition-colors flex items-center gap-1 ml-auto cursor-pointer"
+                                  <div className="flex flex-col items-end gap-1">
+                                    <span
+                                      className={`text-[10px] font-semibold whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
+                                        clashSection ? 'text-rose-700' : 'text-emerald-700'
+                                      }`}
                                     >
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-                                      <span>Staged &times;</span>
-                                    </button>
-                                  ) : isFull ? (() => {
-                                    const existingRequest = seatRequestFor(sec.id);
-                                    const isPending = existingRequest?.status === 'pending';
-                                    const isApproved = existingRequest?.status === 'approved';
-                                    return (
-                                      <div className="flex flex-col items-end gap-1">
-                                        <button
-                                          type="button"
-                                          disabled={isPending || isApproved || sec.isArchived}
-                                          onClick={() => openSeatRequestModal(sec)}
-                                          title={
-                                            sec.isArchived
-                                              ? 'Archived sections cannot be requested'
-                                              : 'Full section: request ITN approval to add a seat and auto-enroll'
-                                          }
-                                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ml-auto border ${
-                                            isPending
-                                              ? 'bg-amber-50 text-amber-800 border-amber-200 cursor-default'
-                                              : isApproved
-                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 cursor-default'
-                                              : sec.isArchived
-                                              ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                                              : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 cursor-pointer'
-                                          }`}
-                                        >
-                                          {isPending ? (
-                                            <Clock className="w-3.5 h-3.5" />
-                                          ) : isApproved ? (
-                                            <CheckCircle2 className="w-3.5 h-3.5" />
-                                          ) : (
-                                            <Send className="w-3.5 h-3.5" />
+                                      {clashSection
+                                        ? `Clashes with ${clashSection.courseCode}`
+                                        : 'Fits cleanly — 0 clashes'}
+                                    </span>
+                                    {isStaged ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => unstageSection(sec.id)}
+                                        className="px-3 py-1.5 rounded-lg bg-teal-100 text-teal-800 hover:bg-rose-100 hover:text-rose-800 text-xs font-semibold transition-colors flex items-center gap-1 ml-auto cursor-pointer"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
+                                        <span>Staged &times;</span>
+                                      </button>
+                                    ) : isFull ? (() => {
+                                      const existingRequest = seatRequestFor(sec.id);
+                                      const isPending = existingRequest?.status === 'pending';
+                                      const isApproved = existingRequest?.status === 'approved';
+                                      return (
+                                        <div className="flex flex-col items-end gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={isPending || isApproved || sec.isArchived}
+                                            onClick={() => openSeatRequestModal(sec)}
+                                            title={
+                                              sec.isArchived
+                                                ? 'Archived sections cannot be requested'
+                                                : 'Full section: request ITN approval to add a seat and auto-enroll'
+                                            }
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ml-auto border ${
+                                              isPending
+                                                ? 'bg-amber-50 text-amber-800 border-amber-200 cursor-default'
+                                                : isApproved
+                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 cursor-default'
+                                                : sec.isArchived
+                                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                                : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 cursor-pointer'
+                                            }`}
+                                          >
+                                            {isPending ? (
+                                              <Clock className="w-3.5 h-3.5" />
+                                            ) : isApproved ? (
+                                              <CheckCircle2 className="w-3.5 h-3.5" />
+                                            ) : (
+                                              <Send className="w-3.5 h-3.5" />
+                                            )}
+                                            <span>
+                                              {isPending
+                                                ? 'Pending ITN Approval'
+                                                : isApproved
+                                                ? 'Seat Approved & Enrolled'
+                                                : 'Request Seat (ITN Approval)'}
+                                            </span>
+                                          </button>
+                                          {existingRequest?.status === 'rejected' && (
+                                            <span className="text-[10px] font-semibold text-rose-700 flex items-center gap-1">
+                                              <XCircle className="w-3 h-3" />
+                                              Previous request rejected
+                                            </span>
                                           )}
-                                          <span>
-                                            {isPending
-                                              ? 'Pending ITN Approval'
-                                              : isApproved
-                                              ? 'Seat Approved & Enrolled'
-                                              : 'Request Seat (ITN Approval)'}
-                                          </span>
-                                        </button>
-                                        {existingRequest?.status === 'rejected' && (
-                                          <span className="text-[10px] font-semibold text-rose-700 flex items-center gap-1">
-                                            <XCircle className="w-3 h-3" />
-                                            Previous request rejected
-                                          </span>
+                                        </div>
+                                      );
+                                    })() : (
+                                      <button
+                                        type="button"
+                                        onClick={() => stageSection(sec)}
+                                        className="px-3 py-1.5 rounded-lg bg-nsu-navy hover:bg-nsu-teal text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1 ml-auto cursor-pointer"
+                                      >
+                                        {switchTarget ? (
+                                          <>
+                                            <ArrowRight className="w-3.5 h-3.5" />
+                                            <span>Switch to Sec {sec.sectionNumber}</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Plus className="w-3.5 h-3.5" />
+                                            <span>Stage</span>
+                                          </>
                                         )}
-                                      </div>
-                                    );
-                                  })() : (
-                                    <button
-                                      type="button"
-                                      onClick={() => stageSection(sec)}
-                                      className="px-3 py-1.5 rounded-lg bg-nsu-navy hover:bg-nsu-teal text-white text-xs font-semibold transition-colors shadow-sm flex items-center gap-1 ml-auto cursor-pointer"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                      <span>Stage</span>
-                                    </button>
-                                  )}
+                                      </button>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -1217,7 +1272,7 @@ export default function StudentDashboardPage() {
                   </div>
 
                   {/* Auto-Advisor Panel */}
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                  <div id="auto-advisor" className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3 scroll-mt-20">
                     <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                       Auto-Advisor (Dual Algorithm)
@@ -1397,7 +1452,7 @@ export default function StudentDashboardPage() {
                       <div className="text-[10px] font-semibold text-indigo-700">
                         Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
                         {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
-                        {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                        {session.programCode === 'PHARM' || session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                         ({session.standardTotalSemesters} Semesters) • Default {session.defaultSemestersLeft} left
                       </div>
                     )}

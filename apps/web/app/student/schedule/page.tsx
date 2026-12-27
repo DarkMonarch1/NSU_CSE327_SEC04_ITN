@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useSmartAdvisor, getTheoryLabPartner } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
@@ -27,6 +27,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Building2,
   FileCheck2,
   Printer,
@@ -149,6 +150,12 @@ export default function StudentSchedulePage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [showSlip, setShowSlip] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('slip') === '1') setShowSlip(true);
+  }, []);
 
   const slipSections = stagedSections.length > 0 ? stagedSections : receipt?.sections ?? [];
   const slipTransactionId = receipt?.transactionId ?? `#RDS-TXN-271-${student.id}`;
@@ -597,6 +604,19 @@ export default function StudentSchedulePage() {
                   const available = sec.availableSeats ?? Math.max(0, sec.capacity - sec.enrolled);
                   const credits = resolveNsuCredits(sec.courseCode, sec.credits);
                   const isStaged = stagedSections.some((s) => s.id === sec.id);
+                  const targetCode = sec.courseCode.trim().toUpperCase();
+                  const partnerCode = getTheoryLabPartner(targetCode);
+                  const switchTarget =
+                    !isStaged &&
+                    (stagedSections.some(
+                      (s) => s.courseCode.trim().toUpperCase() === targetCode
+                    ) ||
+                      Boolean(
+                        partnerCode &&
+                          stagedSections.some(
+                            (s) => s.courseCode.trim().toUpperCase() === partnerCode
+                          )
+                      ));
                   const meeting = sec.meetings?.[0];
                   const scheduleLabel = meeting
                     ? formatNsuSchedule(
@@ -670,6 +690,11 @@ export default function StudentSchedulePage() {
                           <>
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Staged
+                          </>
+                        ) : switchTarget ? (
+                          <>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                            Switch to Sec {sec.sectionNo}
                           </>
                         ) : (
                           <>

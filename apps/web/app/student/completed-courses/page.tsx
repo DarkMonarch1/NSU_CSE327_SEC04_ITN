@@ -209,7 +209,7 @@ export default function CompletedCoursesPage() {
     // Initial/offline fallback until the live registry responds.
     const department = student.department || (code === 'CSE' ? 'CSE' : 'All');
     return {
-      code: code || 'GEN',
+      code: code || 'NSU',
       name: student.program,
       department,
       requiredCredits: student.creditsTotal,
@@ -573,7 +573,7 @@ export default function CompletedCoursesPage() {
                 <div className="text-sm font-bold text-indigo-900 dark:text-indigo-100">
                   Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
                   {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
-                  {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                  {session.programCode === 'PHARM' || session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                   ({session.standardTotalSemesters} Semesters)
                 </div>
                 <div className="mt-1 text-xs text-indigo-700 dark:text-indigo-300">

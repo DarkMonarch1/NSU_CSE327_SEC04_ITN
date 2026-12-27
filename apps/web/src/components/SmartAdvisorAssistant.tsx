@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import { api } from '@/lib/api';
+import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { api, toCourseSection, type ApiAssistantAction, type ApiAssistantHistoryMessage } from '@/lib/api';
 import { Bot, Loader2, MessageCircle, Minus, Send, Sparkles, X } from 'lucide-react';
 
 const STARTER_PROMPTS = [
@@ -18,6 +19,7 @@ interface ChatEntry {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  actions?: ApiAssistantAction[];
 }
 
 const WELCOME_MESSAGE =
@@ -25,11 +27,14 @@ const WELCOME_MESSAGE =
 
 export function SmartAdvisorAssistant() {
   const { session, isLoggedIn } = useAuth();
+  const { stageSection } = useSmartAdvisor();
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [compact, setCompact] = useState(true);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [acting, setActing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatEntry[]>([
     { id: 'assistant-welcome', role: 'assistant', content: WELCOME_MESSAGE }
@@ -74,17 +79,22 @@ export function SmartAdvisorAssistant() {
     const userId = `user-${Date.now()}`;
     setError(null);
     setInput('');
+    const history: ApiAssistantHistoryMessage[] = messages
+      .filter((entry) => entry.id !== 'assistant-welcome')
+      .slice(-6)
+      .map((entry) => ({ role: entry.role, content: entry.content }));
     setMessages((previous) => [...previous, { id: userId, role: 'user', content: question }]);
     setSending(true);
 
     try {
-      const result = await api.askAssistant(token, question);
+      const result = await api.askAssistant(token, question, history);
       setMessages((previous) => [
         ...previous,
         {
           id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: 'assistant',
-          content: result.answer
+          content: result.answer,
+          actions: result.actions
         }
       ]);
     } catch (err) {
@@ -101,6 +111,48 @@ export function SmartAdvisorAssistant() {
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void ask(input);
+  };
+
+  const handleAction = async (action: ApiAssistantAction) => {
+    if (acting) return;
+    if (action.type === 'open_fee_slip') {
+      router.push('/student/schedule?slip=1');
+      return;
+    }
+    if (action.type === 'open_transcript') {
+      router.push('/student/completed-courses');
+      return;
+    }
+    if (action.type === 'open_auto_advisor') {
+      router.push('/student/dashboard#auto-advisor');
+      return;
+    }
+    if (action.type === 'stage_section' && action.payload && token) {
+      setActing(true);
+      setError(null);
+      try {
+        const sectionId = action.payload;
+        const dashIndex = sectionId.lastIndexOf('-');
+        const courseCode = dashIndex > 0 ? sectionId.slice(0, dashIndex) : sectionId;
+        const sectionNo = dashIndex > 0 ? sectionId.slice(dashIndex + 1) : '';
+        const { course, sections } = await api.getCourse(courseCode, '271');
+        const matched = sections.find(
+          (sec) => sec.id === sectionId || sec.sectionNo === sectionNo
+        );
+        if (!matched) {
+          setError(`Section ${action.payload} is not available in Term 271.`);
+          return;
+        }
+        const mapped = toCourseSection(matched, course);
+        stageSection(mapped);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Could not stage the recommended section.'
+        );
+      } finally {
+        setActing(false);
+      }
+    }
   };
 
   return (
@@ -179,7 +231,22 @@ export function SmartAdvisorAssistant() {
                       : 'bg-white text-slate-700 border border-slate-200 rounded-bl-md dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  {entry.content}
+                  <div>{entry.content}</div>
+                  {entry.role === 'assistant' && entry.actions && entry.actions.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {entry.actions.map((action) => (
+                        <button
+                          key={`${entry.id}-${action.label}`}
+                          type="button"
+                          disabled={acting}
+                          onClick={() => void handleAction(action)}
+                          className="rounded-full border border-nsu-teal/40 bg-teal-50 hover:bg-nsu-teal hover:text-white px-2.5 py-1 text-[10px] font-bold text-nsu-teal transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-300 dark:hover:bg-teal-600 dark:hover:text-white"
+                        >
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

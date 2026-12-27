@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { UserRole } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { api, NsuProgramRegistry } from '@/lib/api';
+import {
+  INVALID_NSU_STUDENT_ID_MESSAGE,
+  isValidNsuStudentId,
+} from '@/lib/nsu-student-id';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   GraduationCap,
@@ -25,7 +29,7 @@ function homeRouteForRole(role: UserRole): string {
 }
 
 function isValidStudentId(value: string): boolean {
-  return /^\d{10}$/.test(value.trim());
+  return isValidNsuStudentId(value);
 }
 
 function getEmailLocalPart(value: string): string {
@@ -126,7 +130,7 @@ export default function LoginPage() {
     programRegistry && isValidStudentId(profileStudentId)
       ? programRegistry.programs.find((program) =>
           program.idSuffixes.includes(profileStudentId.slice(-2))
-        ) ?? programRegistry.fallback
+        ) ?? null
       : null;
 
   const handleRoleTabChange = (role: UserRole) => {
@@ -246,8 +250,12 @@ export default function LoginPage() {
     const studentId = profileStudentId.replace(/\D/g, '').slice(0, 10);
     const name = profileName.trim().replace(/\s+/g, ' ');
 
-    if (!isValidStudentId(studentId)) {
+    if (!/^\d{10}$/.test(studentId)) {
       setProfileError('Enter your real 10-digit NSU Student ID (e.g. 2412159042).');
+      return;
+    }
+    if (!isValidNsuStudentId(studentId)) {
+      setProfileError(INVALID_NSU_STUDENT_ID_MESSAGE);
       return;
     }
     if (name.length < 2) {
@@ -353,8 +361,14 @@ export default function LoginPage() {
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-nsu-teal focus:bg-white transition-all"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Exactly 10 digits, as printed on your NSU ID card.
+                  Exactly 10 digits, as printed on your NSU ID card. The last two digits must be an
+                  official NSU program code (batch 151&ndash;271).
                 </p>
+                {profileStudentId.length === 10 && !isValidNsuStudentId(profileStudentId) && (
+                  <p className="text-[10px] text-rose-600 mt-1">
+                    {INVALID_NSU_STUDENT_ID_MESSAGE}
+                  </p>
+                )}
                 {detectedProgram && (
                   <div
                     title={detectedProgram.name}

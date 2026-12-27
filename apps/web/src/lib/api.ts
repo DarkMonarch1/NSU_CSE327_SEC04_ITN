@@ -275,7 +275,6 @@ export interface NsuProgram {
 
 export interface NsuProgramRegistry {
   programs: NsuProgram[];
-  fallback: NsuProgram;
 }
 
 export type ApiSeatRequestStatus = 'pending' | 'approved' | 'rejected';
@@ -302,10 +301,28 @@ export interface SeatRequestDecisionResponse {
   receipt?: ApiReceipt;
 }
 
+export type ApiAssistantActionType =
+  | 'stage_section'
+  | 'open_fee_slip'
+  | 'open_transcript'
+  | 'open_auto_advisor';
+
+export interface ApiAssistantAction {
+  label: string;
+  type: ApiAssistantActionType;
+  payload?: string;
+}
+
+export interface ApiAssistantHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 /** Domain-locked SmartAdvisor AI Assistant answer. */
 export interface ApiAssistantResponse {
   answer: string;
-  source: 'groq' | 'fallback' | 'guardrail';
+  source: 'gemini' | 'fallback' | 'guardrail';
+  actions?: ApiAssistantAction[];
 }
 
 // ---------- Endpoints ----------
@@ -659,11 +676,18 @@ export const api = {
   },
 
   // ---------- SmartAdvisor AI Assistant ----------
-  askAssistant(token: string, message: string): Promise<ApiAssistantResponse> {
+  askAssistant(
+    token: string,
+    message: string,
+    history: ApiAssistantHistoryMessage[] = []
+  ): Promise<ApiAssistantResponse> {
     return request('/api/assistant/ask', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ message })
+      body: JSON.stringify({
+        message,
+        ...(history.length > 0 ? { history: history.slice(-6) } : {})
+      })
     });
   },
 
