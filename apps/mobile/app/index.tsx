@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { LoadingSpinner } from '@/components/UI';
 import { landingHrefForRole } from '@/lib/landing';
+import { isValidNsuStudentId } from '@/lib/nsu-student-id';
 
 export default function Index() {
   const { session, isReady } = useAuth();
@@ -27,6 +28,14 @@ export default function Index() {
         <LoadingSpinner />
       </View>
     );
+  }
+
+  if (
+    session &&
+    session.role === 'student' &&
+    !isValidNsuStudentId(session.studentId)
+  ) {
+    return <Redirect href="/login" />;
   }
 
   return <Redirect href={session ? landingHrefForRole(session.role) : '/login'} />;

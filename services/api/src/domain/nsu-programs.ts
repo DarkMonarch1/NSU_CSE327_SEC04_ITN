@@ -31,17 +31,9 @@ export interface NsuProgram {
   curriculumCodes?: readonly string[];
 }
 
-export const GENERAL_UNDERGRADUATE_PROGRAM: NsuProgram = {
-  code: 'GEN',
-  name: 'General Undergraduate',
-  department: 'All',
-  requiredCredits: 130,
-  programYears: 4,
-  corePrefixes: [],
-  curriculumPrefixes: [],
-  curriculumCodes: [],
-  idSuffixes: []
-};
+/** Valid NSU student-ID batch prefixes (first three digits). */
+export const NSU_BATCH_MIN = 151;
+export const NSU_BATCH_MAX = 271;
 
 /** University-wide GED / general education pool accepted by every program. */
 export const NSU_GED_COURSE_CODES: readonly string[] = Object.freeze([
@@ -82,16 +74,53 @@ const MATH_SCIENCE_CODES: readonly string[] = [
 ];
 
 /**
- * Every mapped NSU undergraduate program.
+ * Every official mapped NSU undergraduate program.
  *
- * Credit requirements reflect the published NSU degree totals; the department
- * tab must be one of the Course Radar tabs (`CSE`, `EEE/ECE`, `BBA`,
- * `MAT/PHY/CHE`, `ENG/GED`, `All`).
+ * NSU IDs use a valid batch prefix (151–271) plus one of the documented
+ * two-digit program suffixes below. There is no generic fallback program:
+ * unknown batch prefixes or suffixes are rejected as invalid NSU IDs.
  */
 export const NSU_PROGRAMS: readonly NsuProgram[] = [
   {
+    code: 'BBA',
+    name: 'Bachelor of Business Administration (BBA)',
+    department: 'BBA',
+    requiredCredits: 120,
+    corePrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS'],
+    curriculumPrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS', 'INB', 'HRM', 'SCM'],
+    curriculumCodes: ['MAT 116', 'MAT 120'],
+    idSuffixes: ['10']
+  },
+  {
+    code: 'BBAF',
+    name: 'Bachelor of Business Administration in Finance & Accounting (BBAF)',
+    department: 'BBA',
+    requiredCredits: 120,
+    corePrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS'],
+    curriculumPrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS', 'INB', 'HRM', 'SCM'],
+    curriculumCodes: ['MAT 116', 'MAT 120'],
+    idSuffixes: ['30']
+  },
+  {
+    code: 'ECO',
+    name: 'BS in Economics (ECO)',
+    department: 'BBA',
+    requiredCredits: 120,
+    corePrefixes: ['ECO', 'FIN', 'MAT', 'BBA'],
+    curriculumPrefixes: ['ECO', 'FIN', 'BBA', 'BUS', 'MAT'],
+    curriculumCodes: [
+      'MAT 116',
+      'MAT 120',
+      'MAT 130',
+      'MAT 250',
+      'MAT 350',
+      'MAT 361'
+    ],
+    idSuffixes: ['35']
+  },
+  {
     code: 'CSE',
-    name: 'BS in Computer Science & Engineering (CSE)',
+    name: 'B.Sc. in Computer Science & Engineering (CSE)',
     department: 'CSE',
     requiredCredits: 130,
     corePrefixes: ['CSE', 'MAT', 'PHY'],
@@ -113,16 +142,6 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     curriculumPrefixes: ['EEE', 'ECE', 'ETE'],
     curriculumCodes: ['CSE 115', 'CSE 115L', 'CSE 173', 'CSE 231', 'CSE 231L', ...MATH_SCIENCE_CODES],
     idSuffixes: ['43']
-  },
-  {
-    code: 'CEE',
-    name: 'BS in Civil & Environmental Engineering (CEE)',
-    department: 'EEE/ECE',
-    requiredCredits: 149,
-    corePrefixes: ['CEE', 'MAT', 'PHY'],
-    curriculumPrefixes: ['CEE'],
-    curriculumCodes: ['CSE 115', 'EEE 141', 'EEE 141L', ...MATH_SCIENCE_CODES],
-    idSuffixes: ['25']
   },
   {
     code: 'ARCH',
@@ -147,40 +166,23 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     idSuffixes: ['44']
   },
   {
-    code: 'BBA',
-    name: 'Bachelor of Business Administration (BBA)',
-    department: 'BBA',
-    requiredCredits: 120,
-    corePrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS'],
-    curriculumPrefixes: ['BBA', 'ACT', 'FIN', 'MGT', 'MKT', 'MIS', 'BUS', 'INB', 'HRM', 'SCM'],
-    curriculumCodes: ['MAT 116', 'MAT 120'],
-    idSuffixes: ['30']
+    code: 'CEE',
+    name: 'BS in Civil & Environmental Engineering (CEE)',
+    department: 'EEE/ECE',
+    requiredCredits: 149,
+    corePrefixes: ['CEE', 'MAT', 'PHY'],
+    curriculumPrefixes: ['CEE'],
+    curriculumCodes: ['CSE 115', 'EEE 141', 'EEE 141L', ...MATH_SCIENCE_CODES],
+    idSuffixes: ['45']
   },
   {
-    code: 'ECO',
-    name: 'BS in Economics',
-    department: 'BBA',
-    requiredCredits: 120,
-    corePrefixes: ['ECO', 'FIN', 'MAT', 'BBA'],
-    curriculumPrefixes: ['ECO', 'FIN', 'BBA', 'BUS', 'MAT'],
-    curriculumCodes: [
-      'MAT 116',
-      'MAT 120',
-      'MAT 130',
-      'MAT 250',
-      'MAT 350',
-      'MAT 361'
-    ],
-    idSuffixes: ['20']
-  },
-  {
-    code: 'PHR',
+    code: 'PHARM',
     name: 'Bachelor of Pharmacy (B.Pharm)',
     department: 'MAT/PHY/CHE',
     requiredCredits: 160,
     programYears: 5,
-    corePrefixes: ['PHR', 'CHE', 'BIO', 'MAT', 'PHY'],
-    curriculumPrefixes: ['PHR'],
+    corePrefixes: ['PHARM', 'PHR', 'CHE', 'BIO', 'MAT', 'PHY'],
+    curriculumPrefixes: ['PHARM', 'PHR'],
     curriculumCodes: [
       ...MATH_SCIENCE_CODES,
       'BIO 201',
@@ -218,94 +220,44 @@ export const NSU_PROGRAMS: readonly NsuProgram[] = [
     idSuffixes: ['48']
   },
   {
-    code: 'ENV',
-    name: 'BS in Environmental Science & Management (ENV)',
+    code: 'ESM',
+    name: 'BS in Environmental Science & Management (ESM)',
     department: 'MAT/PHY/CHE',
-    requiredCredits: 130,
-    corePrefixes: ['ENV', 'CHE', 'BIO', 'MAT', 'PHY'],
-    curriculumPrefixes: ['ENV', 'BIO', 'CHE', 'MAT', 'PHY', 'CEE'],
+    requiredCredits: 120,
+    corePrefixes: ['ESM', 'ENV', 'CHE', 'BIO', 'MAT', 'PHY'],
+    curriculumPrefixes: ['ESM', 'ENV', 'BIO', 'CHE', 'MAT', 'PHY', 'CEE'],
     curriculumCodes: [],
-    idSuffixes: ['26']
-  },
-  {
-    code: 'ETM',
-    name: 'BS in Environmental Technology & Management (ETM)',
-    department: 'EEE/ECE',
-    requiredCredits: 130,
-    corePrefixes: ['ETM', 'ENV', 'MAT', 'PHY'],
-    curriculumPrefixes: ['ETM', 'ENV', 'CEE', 'BIO', 'CHE', 'MAT', 'PHY'],
-    curriculumCodes: [],
-    idSuffixes: ['27']
-  },
-  {
-    code: 'PBH',
-    name: 'BS in Public Health (PBH)',
-    department: 'MAT/PHY/CHE',
-    requiredCredits: 130,
-    corePrefixes: ['PBH', 'BIO', 'ENV', 'MAT', 'PHY'],
-    curriculumPrefixes: ['PBH', 'BIO', 'MIC', 'ENV', 'CHE', 'MAT', 'PHY'],
-    curriculumCodes: [],
-    idSuffixes: ['18']
+    idSuffixes: ['49']
   },
   {
     code: 'ENG',
     name: 'BA in English (ENG)',
     department: 'ENG/GED',
-    requiredCredits: 123,
+    requiredCredits: 120,
     corePrefixes: ['ENG', 'BEN'],
     curriculumPrefixes: ['ENG', 'BEN'],
     curriculumCodes: [],
-    idSuffixes: ['15']
+    idSuffixes: ['50']
   },
   {
     code: 'LAW',
-    name: 'Bachelor of Laws (LLB)',
+    name: 'Bachelor of Laws (LL.B Hons)',
     department: 'ENG/GED',
     requiredCredits: 130,
     corePrefixes: ['LAW'],
     curriculumPrefixes: ['LAW', 'LLB'],
     curriculumCodes: [],
-    idSuffixes: ['11']
+    idSuffixes: ['55']
   },
   {
     code: 'MCJ',
     name: 'BA in Media & Communication Journalism (MCJ)',
     department: 'ENG/GED',
-    requiredCredits: 129,
+    requiredCredits: 120,
     corePrefixes: ['MCJ', 'JMC', 'ENG'],
     curriculumPrefixes: ['MCJ', 'JMC', 'ENG', 'BEN'],
     curriculumCodes: [],
-    idSuffixes: ['12']
-  },
-  {
-    code: 'ANT',
-    name: 'BS in Anthropology (ANT)',
-    department: 'ENG/GED',
-    requiredCredits: 128,
-    corePrefixes: ['ANT', 'SOC', 'ENG'],
-    curriculumPrefixes: ['ANT', 'SOC', 'PSY'],
-    curriculumCodes: [],
-    idSuffixes: ['13']
-  },
-  {
-    code: 'SOC',
-    name: 'BS in Sociology (SOC)',
-    department: 'ENG/GED',
-    requiredCredits: 122,
-    corePrefixes: ['SOC', 'ANT', 'ENG'],
-    curriculumPrefixes: ['SOC', 'ANT', 'PSY'],
-    curriculumCodes: [],
-    idSuffixes: ['14']
-  },
-  {
-    code: 'HGS',
-    name: 'BS in History & Global Studies (HGS)',
-    department: 'ENG/GED',
-    requiredCredits: 120,
-    corePrefixes: ['HIS', 'POL', 'PHI', 'ENG'],
-    curriculumPrefixes: ['HIS', 'POL', 'PHI'],
-    curriculumCodes: [],
-    idSuffixes: ['16']
+    idSuffixes: ['60']
   }
 ].map((program): NsuProgram => ({
   ...program,
@@ -327,18 +279,28 @@ const PROGRAM_BY_CODE: Readonly<Record<string, NsuProgram>> = Object.freeze(
       acc[program.code.toUpperCase()] = program;
       return acc;
     },
-    { GEN: GENERAL_UNDERGRADUATE_PROGRAM }
+    {}
   )
 );
 
 /** Looks a program up by its badge code (e.g. persisted `CSE`), else null. */
 export function programByCode(code: string | null | undefined): NsuProgram | null {
   const normalized = String(code ?? '').trim().toUpperCase();
-  return PROGRAM_BY_CODE[normalized === 'PHARM' ? 'PHR' : normalized] ?? null;
+  // Legacy persisted rows used `PHR` for B.Pharm before the strict registry.
+  const canonical = normalized === 'PHR' ? 'PHARM' : normalized;
+  return PROGRAM_BY_CODE[canonical] ?? null;
 }
 
 /** NSU IDs are exactly 10 digits; anything else has no resolvable program. */
 const NSU_STUDENT_ID = /^\d{10}$/;
+
+export type NsuStudentIdInvalidReason = 'format' | 'batch' | 'program';
+
+export interface NsuStudentIdValidation {
+  valid: boolean;
+  program: NsuProgram | null;
+  reason?: NsuStudentIdInvalidReason;
+}
 
 /** Returns the two-digit program suffix of a valid NSU student ID, else null. */
 export function studentIdSuffix(studentId: string | null | undefined): string | null {
@@ -348,13 +310,40 @@ export function studentIdSuffix(studentId: string | null | undefined): string | 
 }
 
 /**
- * Resolves the program for a student ID (e.g. `2412159042` -> CSE, 130 Cr).
- * Unknown or placeholder IDs fall back to General Undergraduate (130 Cr).
+ * Strictly validates a 10-digit NSU student ID:
+ *  - exactly 10 digits;
+ *  - batch prefix (first 3 digits) within 151–271;
+ *  - official two-digit program suffix.
  */
-export function resolveProgram(studentId: string | null | undefined): NsuProgram {
-  const suffix = studentIdSuffix(studentId);
-  if (!suffix) return GENERAL_UNDERGRADUATE_PROGRAM;
-  return PROGRAM_BY_SUFFIX[suffix] ?? GENERAL_UNDERGRADUATE_PROGRAM;
+export function validateNsuStudentId(
+  studentId: string | null | undefined
+): NsuStudentIdValidation {
+  const trimmed = String(studentId ?? '').trim();
+  if (!NSU_STUDENT_ID.test(trimmed)) {
+    return { valid: false, program: null, reason: 'format' };
+  }
+  const batch = Number(trimmed.slice(0, 3));
+  if (!Number.isInteger(batch) || batch < NSU_BATCH_MIN || batch > NSU_BATCH_MAX) {
+    return { valid: false, program: null, reason: 'batch' };
+  }
+  const program = PROGRAM_BY_SUFFIX[trimmed.slice(-2)] ?? null;
+  if (!program) {
+    return { valid: false, program: null, reason: 'program' };
+  }
+  return { valid: true, program };
+}
+
+/** True when the value is a recognized 10-digit NSU student ID. */
+export function isValidNsuStudentId(studentId: string | null | undefined): boolean {
+  return validateNsuStudentId(studentId).valid;
+}
+
+/**
+ * Resolves the strict official program for an NSU student ID
+ * (e.g. `2412159042` -> CSE, 130 Cr). Returns null for invalid/placeholder IDs.
+ */
+export function resolveProgram(studentId: string | null | undefined): NsuProgram | null {
+  return validateNsuStudentId(studentId).program;
 }
 
 /** `CSE • 130 Cr` — the badge shown in the sidebar and clearance card. */
@@ -404,7 +393,6 @@ export function isCourseInProgramCurriculum(
   const code = normalizeCourseCode(courseCode);
   if (!isUndergraduateCourseCode(code)) return false;
   if (GED_CODE_SET.has(code)) return true;
-  if (program.code.toUpperCase() === 'GEN') return true;
 
   const exactCodes = program.curriculumCodes ?? [];
   if (exactCodes.some((entry) => normalizeCourseCode(entry) === code)) return true;

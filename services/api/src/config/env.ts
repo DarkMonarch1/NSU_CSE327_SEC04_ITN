@@ -13,11 +13,12 @@ export const env = process.env;
 
 export interface AppConfig {
   /**
-   * Optional Groq API key for the domain-locked SmartAdvisor AI Assistant.
-   * When absent, `POST /api/assistant/ask` answers with its built-in
-   * deterministic knowledge + live catalog fallback engine.
+   * Optional Google Gemini API key for the role-locked SmartAdvisor AI
+   * Assistant (model `gemini-2.5-flash`). When absent,
+   * `POST /api/assistant/ask` answers with its built-in deterministic
+   * knowledge + live catalog fallback engine.
    */
-  groqApiKey?: string;
+  geminiApiKey?: string;
   /** Inbox for seat-request notification delivery; decisions remain ITN-authorized. */
   seatRequestApproverEmail: string;
 }
@@ -29,16 +30,16 @@ function readOptionalEnv(name: string): string | undefined {
 
 /** Snapshot of optional environment-driven configuration. */
 export const config: AppConfig = {
-  groqApiKey: readOptionalEnv('GROQ_API_KEY'),
+  geminiApiKey: readOptionalEnv('GEMINI_API_KEY'),
   seatRequestApproverEmail: currentSeatRequestApproverEmail()
 };
 
 /**
- * Reads the current Groq API key at call time so tests and hot-reloaded
- * processes always observe the latest `process.env.GROQ_API_KEY`.
+ * Reads the current Gemini API key at call time so tests and hot-reloaded
+ * processes always observe the latest `process.env.GEMINI_API_KEY`.
  */
-export function currentGroqApiKey(): string | undefined {
-  return readOptionalEnv('GROQ_API_KEY');
+export function currentGeminiApiKey(): string | undefined {
+  return readOptionalEnv('GEMINI_API_KEY');
 }
 
 /** Resolves the approval-notification inbox, falling back when blank or unset. */

@@ -216,7 +216,6 @@ export interface NsuProgram {
 
 export interface NsuProgramsResponse {
   programs: NsuProgram[];
-  fallback: NsuProgram;
 }
 
 export type TimeWindowOption = 'Any' | 'Morning' | 'Midday' | 'Afternoon';
@@ -420,7 +419,25 @@ export interface AdminStudentAdvisingWindowsResponse {
 
 export type AdminDatabaseTable = 'users' | 'courses' | 'sections' | 'seat_requests';
 
+export type AssistantActionType =
+  | 'stage_section'
+  | 'open_fee_slip'
+  | 'open_transcript'
+  | 'open_auto_advisor';
+
+export interface AssistantAction {
+  label: string;
+  type: AssistantActionType;
+  payload?: string;
+}
+
+export interface AssistantHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AssistantResponse {
   answer: string;
-  source: 'groq' | 'fallback' | 'guardrail';
+  source: 'gemini' | 'fallback' | 'guardrail';
+  actions?: AssistantAction[];
 }

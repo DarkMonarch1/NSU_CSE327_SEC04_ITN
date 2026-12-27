@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSmartAdvisor } from '@/store/smartAdvisorStore';
+import { useSmartAdvisor, getTheoryLabPartner } from '@/store/smartAdvisorStore';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthGuard } from '@/components/AuthGuard';
 import { StudentSidebar } from '@/components/StudentSidebar';
@@ -19,6 +19,7 @@ import {
 } from '@/lib/api';
 import { CourseSection } from '@/types';
 import { formatNsuSchedule, nsuDayCodes } from '@/lib/schedule-display';
+import { downloadAdvisedSlipPdf } from '@/lib/advised-slip-pdf';
 import {
   CalendarDays,
   Clock,
@@ -26,6 +27,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Building2,
   FileCheck2,
   Printer,
@@ -149,6 +151,12 @@ export default function StudentSchedulePage() {
   const [submitting, setSubmitting] = useState(false);
   const [showSlip, setShowSlip] = useState(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('slip') === '1') setShowSlip(true);
+  }, []);
+
   const slipSections = stagedSections.length > 0 ? stagedSections : receipt?.sections ?? [];
   const slipTransactionId = receipt?.transactionId ?? `#RDS-TXN-271-${student.id}`;
   const slipRatePerCredit =
@@ -187,6 +195,47 @@ export default function StudentSchedulePage() {
       await confirmSchedule();
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDownloadSlipPdf = () => {
+    const batchCode = session?.batchCode ?? student.id.slice(0, 3);
+    const batchLabel = `${
+      session?.batchLabel ?? `Batch ${batchCode}`
+    }${session?.academicSystemLabel ? ` - ${session.academicSystemLabel}` : ''}`;
+    try {
+      downloadAdvisedSlipPdf({
+        studentName: student.name,
+        studentId: student.id,
+        batchLabel,
+        programName: session?.programName ?? student.program,
+        termLabel: 'Spring 2027 (Term 271)',
+        transactionId: slipTransactionId,
+        ratePerCredit: slipRatePerCredit,
+        academicCredits: slipAcademicCredits,
+        billableCredits: slipBillableCredits,
+        tuitionSubtotal: slipTuitionSubtotal,
+        fixedFees: {
+          computerLabFee: slipFixedFees.computerLabFee,
+          libraryFee: slipFixedFees.libraryFee,
+          studentActivityFee: slipFixedFees.studentActivityFee,
+          subtotal: slipFixedFeeSubtotal
+        },
+        grandTotal: slipGrandTotal,
+        courses: slipSections.map((section) => ({
+          code: section.courseCode,
+          title: section.courseTitle,
+          section: section.sectionNumber,
+          faculty: section.faculty,
+          room: section.room || 'TBA',
+          days: section.days,
+          time: section.timeSlot,
+          credits: resolveNsuCredits(section.courseCode, section.credits)
+        }))
+      });
+    } catch {
+      // Fallback to the browser print dialog when PDF generation is blocked.
+      window.print();
     }
   };
 
@@ -261,7 +310,7 @@ export default function StudentSchedulePage() {
     <div className="flex w-full overflow-x-hidden bg-slate-50 dark:bg-slate-950 min-h-[calc(100vh-2.75rem)]">
       <StudentSidebar />
 
-      <main className="flex-1 min-w-0 w-full p-3 sm:p-6 lg:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 w-full p-3 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20 overflow-y-auto">
         <div className="max-w-7xl mx-auto space-y-6">
           <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs font-semibold text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
             {capMessage} your Auto-Advisor plan is limited to {maxCredits} credits per semester.
@@ -555,6 +604,19 @@ export default function StudentSchedulePage() {
                   const available = sec.availableSeats ?? Math.max(0, sec.capacity - sec.enrolled);
                   const credits = resolveNsuCredits(sec.courseCode, sec.credits);
                   const isStaged = stagedSections.some((s) => s.id === sec.id);
+                  const targetCode = sec.courseCode.trim().toUpperCase();
+                  const partnerCode = getTheoryLabPartner(targetCode);
+                  const switchTarget =
+                    !isStaged &&
+                    (stagedSections.some(
+                      (s) => s.courseCode.trim().toUpperCase() === targetCode
+                    ) ||
+                      Boolean(
+                        partnerCode &&
+                          stagedSections.some(
+                            (s) => s.courseCode.trim().toUpperCase() === partnerCode
+                          )
+                      ));
                   const meeting = sec.meetings?.[0];
                   const scheduleLabel = meeting
                     ? formatNsuSchedule(
@@ -628,6 +690,11 @@ export default function StudentSchedulePage() {
                           <>
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Staged
+                          </>
+                        ) : switchTarget ? (
+                          <>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                            Switch to Sec {sec.sectionNo}
                           </>
                         ) : (
                           <>
@@ -829,10 +896,18 @@ export default function StudentSchedulePage() {
               <button
                 type="button"
                 onClick={() => window.print()}
+                className="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSlipPdf}
                 className="px-4 py-2 rounded-lg bg-nsu-teal hover:bg-teal-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Print / Save as PDF
+                Download PDF
               </button>
             </div>
           </div>

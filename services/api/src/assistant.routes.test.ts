@@ -6,14 +6,14 @@ import { ASSISTANT_SCOPE_REFUSAL } from './modules/assistant/assistant.service';
 
 const freshApp = () => createApp({ services: createTestServices() });
 
-const originalGroqKey = process.env.GROQ_API_KEY;
+const originalGeminiKey = process.env.GEMINI_API_KEY;
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  if (originalGroqKey === undefined) {
-    delete process.env.GROQ_API_KEY;
+  if (originalGeminiKey === undefined) {
+    delete process.env.GEMINI_API_KEY;
   } else {
-    process.env.GROQ_API_KEY = originalGroqKey;
+    process.env.GEMINI_API_KEY = originalGeminiKey;
   }
 });
 
@@ -26,8 +26,8 @@ describe('POST /api/assistant/ask', () => {
     expect(res.body.error).toBe('unauthorized');
   });
 
-  it('refuses off-topic requests even when a Groq key is configured', async () => {
-    process.env.GROQ_API_KEY = 'test-groq-key';
+  it('refuses off-topic requests even when a Gemini key is configured', async () => {
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -42,8 +42,8 @@ describe('POST /api/assistant/ask', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('answers on-topic questions with the deterministic fallback when GROQ_API_KEY is absent', async () => {
-    delete process.env.GROQ_API_KEY;
+  it('answers on-topic questions with the deterministic fallback when GEMINI_API_KEY is absent', async () => {
+    delete process.env.GEMINI_API_KEY;
 
     const res = await request(freshApp())
       .post('/api/assistant/ask')
@@ -56,12 +56,14 @@ describe('POST /api/assistant/ask', () => {
     expect(res.body.answer).toContain('CSE 215');
   });
 
-  it('returns a mocked Groq answer for any authenticated role', async () => {
-    process.env.GROQ_API_KEY = 'test-groq-key';
+  it('returns a mocked Gemini answer for any authenticated role', async () => {
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          choices: [{ message: { content: 'Grounded Groq answer for faculty.' } }]
+          candidates: [
+            { content: { parts: [{ text: 'Grounded Gemini answer for faculty.' }] } }
+          ]
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
@@ -75,15 +77,58 @@ describe('POST /api/assistant/ask', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      answer: 'Grounded Groq answer for faculty.',
-      source: 'groq'
+      answer: 'Grounded Gemini answer for faculty.',
+      source: 'gemini'
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.groq.com/openai/v1/chat/completions');
+    const [calledUrl] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(calledUrl).toContain('https://generativelanguage.googleapis.com');
+    expect(calledUrl).toContain('gemini-2.5-flash');
+    expect(calledUrl).toContain('generateContent');
+  });
+
+  it('forwards history to Gemini and returns quick actions for fee questions', async () => {
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Tuition answer.' }] } }]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await request(freshApp())
+      .post('/api/assistant/ask')
+      .set('Authorization', 'Bearer student-ratul-session')
+      .send({
+        message: 'And how much is the tuition fee?',
+        history: [
+          { role: 'user', content: 'What are the prerequisites for CSE 327?' },
+          { role: 'assistant', content: 'CSE 327 needs CSE 215.' }
+        ]
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.answer).toBe('Tuition answer.');
+    expect(res.body.source).toBe('gemini');
+    expect(res.body.actions).toEqual([
+      { label: 'Open Fee Summary PDF', type: 'open_fee_slip' }
+    ]);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+    };
+    expect(body.contents).toEqual([
+      { role: 'user', parts: [{ text: 'What are the prerequisites for CSE 327?' }] },
+      { role: 'model', parts: [{ text: 'CSE 327 needs CSE 215.' }] },
+      { role: 'user', parts: [{ text: 'And how much is the tuition fee?' }] }
+    ]);
   });
 
   it('rejects an empty message with 422', async () => {
-    delete process.env.GROQ_API_KEY;
+    delete process.env.GEMINI_API_KEY;
 
     const res = await request(freshApp())
       .post('/api/assistant/ask')

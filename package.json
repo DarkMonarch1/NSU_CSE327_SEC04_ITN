@@ -1,0 +1,9 @@
+{
+  "name": "smartadvisor-nsu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SmartAdvisor NSU monorepo helper scripts",
+  "scripts": {
+    "stress-test": "node scripts/ai-load-test.mjs"
+  }
+}

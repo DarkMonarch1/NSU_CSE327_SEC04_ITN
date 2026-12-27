@@ -210,7 +210,7 @@ describe('OTP authentication API', () => {
     expect(me.status).toBe(200);
     expect(me.body.session.email).toBe('2412159042@northsouth.edu');
     expect(me.body.session.programCode).toBe('CSE');
-    expect(me.body.session.programName).toBe('BS in Computer Science & Engineering (CSE)');
+    expect(me.body.session.programName).toBe('B.Sc. in Computer Science & Engineering (CSE)');
 
     const seededMe = await request(app)
       .get('/api/auth/me')
@@ -218,7 +218,7 @@ describe('OTP authentication API', () => {
     expect(seededMe.status).toBe(200);
     expect(seededMe.body.session.programCode).toBe('CSE');
     expect(seededMe.body.session.programName).toBe(
-      'BS in Computer Science & Engineering (CSE)'
+      'B.Sc. in Computer Science & Engineering (CSE)'
     );
 
     const unauthorized = await request(app).get('/api/auth/me');
@@ -247,6 +247,66 @@ describe('OTP authentication API', () => {
   });
 });
 
+describe('load-test auth guard', () => {
+  it('requires the configured secret and issues a no-email load-test OTP', async () => {
+    const previous = process.env.LOAD_TEST_SECRET;
+    process.env.LOAD_TEST_SECRET = 'loadtest-secret';
+    try {
+      const app = freshApp();
+      const deniedStatus = await request(app).get('/api/auth/loadtest/status');
+      expect(deniedStatus.status).toBe(403);
+
+      const allowedStatus = await request(app)
+        .get('/api/auth/loadtest/status')
+        .set('x-loadtest-secret', 'loadtest-secret');
+      expect(allowedStatus.status).toBe(200);
+      expect(allowedStatus.body).toMatchObject({ enabled: true, mode: 'secret' });
+
+      const deniedOtp = await request(app)
+        .post('/api/auth/otp/request')
+        .send({ email: 'loadtest.01@northsouth.edu' });
+      expect(deniedOtp.status).toBe(403);
+
+      const otp = await request(app)
+        .post('/api/auth/otp/request')
+        .set('x-loadtest-secret', 'loadtest-secret')
+        .send({ email: 'loadtest.01@northsouth.edu' });
+      expect(otp.status).toBe(200);
+      expect(otp.body.email).toBe('loadtest.01@northsouth.edu');
+      expect(otp.body.demoCode).toMatch(/^\d{6}$/);
+
+      const verify = await request(app).post('/api/auth/otp/verify').send({
+        email: 'loadtest.01@northsouth.edu',
+        requestId: otp.body.requestId,
+        code: otp.body.demoCode
+      });
+      expect(verify.status).toBe(200);
+      expect(verify.body.session.role).toBe('student');
+
+      const updated = await request(app)
+        .put('/api/auth/profile')
+        .set('Authorization', `Bearer ${verify.body.session.token}`)
+        .send({ studentId: '2710000142', name: 'Load Test 01' });
+      expect(updated.status).toBe(200);
+      expect(updated.body.session.programCode).toBe('CSE');
+      expect(updated.body.session.programName).toBe(
+        'B.Sc. in Computer Science & Engineering (CSE)'
+      );
+
+      // The visual Playwright swarm uses swarm.studentNN accounts through the same guard.
+      const swarmOtp = await request(app)
+        .post('/api/auth/otp/request')
+        .set('x-loadtest-secret', 'loadtest-secret')
+        .send({ email: 'swarm.student06@northsouth.edu' });
+      expect(swarmOtp.status).toBe(200);
+      expect(swarmOtp.body.demoCode).toMatch(/^\d{6}$/);
+    } finally {
+      if (previous === undefined) delete process.env.LOAD_TEST_SECRET;
+      else process.env.LOAD_TEST_SECRET = previous;
+    }
+  });
+});
+
 describe('PUT /api/auth/profile', () => {
   const signIn = async (app: ReturnType<typeof freshApp>, email: string) => {
     const otp = await request(app).post('/api/auth/otp/request').send({ email });
@@ -266,19 +326,19 @@ describe('PUT /api/auth/profile', () => {
     const profile = await request(app)
       .put('/api/auth/profile')
       .set('Authorization', `Bearer ${session.token}`)
-      .send({ studentId: '2412000001', name: 'New Student' });
+      .send({ studentId: '2412000642', name: 'New Student' });
 
     expect(profile.status).toBe(200);
-    expect(profile.body.session.studentId).toBe('2412000001');
-    expect(profile.body.session.programCode).toBe('GEN');
-    expect(profile.body.session.programName).toBe('General Undergraduate');
+    expect(profile.body.session.studentId).toBe('2412000642');
+    expect(profile.body.session.programCode).toBe('CSE');
+    expect(profile.body.session.programName).toBe('B.Sc. in Computer Science & Engineering (CSE)');
     expect(profile.body.profile).toEqual({
-      studentId: '2412000001',
+      studentId: '2412000642',
       name: 'New Student',
       program: {
-        programCode: 'GEN',
-        programName: 'General Undergraduate',
-        department: 'All',
+        programCode: 'CSE',
+        programName: 'B.Sc. in Computer Science & Engineering (CSE)',
+        department: 'CSE',
         requiredCredits: 130
       }
     });
@@ -288,10 +348,33 @@ describe('PUT /api/auth/profile', () => {
       .set('Authorization', `Bearer ${profile.body.session.token}`);
 
     expect(transcript.status).toBe(200);
-    expect(transcript.body.record.studentId).toBe('2412000001');
+    expect(transcript.body.record.studentId).toBe('2412000642');
     expect(transcript.body.record.name).toBe('New Student');
-    expect(transcript.body.record.programCode).toBe('GEN');
+    expect(transcript.body.record.programCode).toBe('CSE');
     expect(transcript.body.record.requiredCredits).toBe(130);
+  });
+
+  it('rejects an unrecognized 10-digit NSU ID with 422 and the exact message', async () => {
+    const app = freshApp();
+    const session = await signIn(app, 'new.student@northsouth.edu');
+
+    const profile = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${session.token}`)
+      .send({ studentId: '2412800999', name: 'New Student' });
+
+    expect(profile.status).toBe(422);
+    expect(profile.body.message).toBe(
+      'Invalid NSU Student ID: unrecognized batch or NSU program code.'
+    );
+    expect(profile.body.error).toBe('validation_failed');
+
+    // Session stays on the placeholder ID with no fabricated GEN program.
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${session.token}`);
+    expect(me.body.session.studentId).toBe('new.student@northsouth.edu');
+    expect(me.body.session.programCode).toBeNull();
   });
 
   it('auto-detects the CSE program from a 10-digit ID ending in 42', async () => {
@@ -305,7 +388,7 @@ describe('PUT /api/auth/profile', () => {
 
     expect(profile.body.profile.program).toEqual({
       programCode: 'CSE',
-      programName: 'BS in Computer Science & Engineering (CSE)',
+      programName: 'B.Sc. in Computer Science & Engineering (CSE)',
       department: 'CSE',
       requiredCredits: 130
     });
@@ -315,9 +398,50 @@ describe('PUT /api/auth/profile', () => {
       .set('Authorization', `Bearer ${profile.body.session.token}`);
 
     expect(transcript.body.record.programCode).toBe('CSE');
-    expect(transcript.body.record.programName).toBe('BS in Computer Science & Engineering (CSE)');
+    expect(transcript.body.record.programName).toBe('B.Sc. in Computer Science & Engineering (CSE)');
     expect(transcript.body.record.department).toBe('CSE');
     expect(transcript.body.record.requiredCredits).toBe(130);
+  });
+
+  it('resolves valid CSE, BBA and PHARM IDs identically on profile, me and transcript', async () => {
+    const cases: Array<[string, string, string, string, number]> = [
+      ['2412800642', 'CSE', 'B.Sc. in Computer Science & Engineering (CSE)', 'CSE', 130],
+      ['2412800610', 'BBA', 'Bachelor of Business Administration (BBA)', 'BBA', 120],
+      ['2412800646', 'PHARM', 'Bachelor of Pharmacy (B.Pharm)', 'MAT/PHY/CHE', 160]
+    ];
+    for (const [studentId, code, name, department, credits] of cases) {
+      const app = freshApp();
+      const session = await signIn(app, 'new.student@northsouth.edu');
+      const profile = await request(app)
+        .put('/api/auth/profile')
+        .set('Authorization', `Bearer ${session.token}`)
+        .send({ studentId, name: 'New Student' });
+
+      expect(profile.status).toBe(200);
+      expect(profile.body.session.programCode).toBe(code);
+      expect(profile.body.session.programName).toBe(name);
+      expect(profile.body.session.department).toBe(department);
+      expect(profile.body.session.requiredCredits).toBe(credits);
+      expect(profile.body.profile.program).toEqual({
+        programCode: code,
+        programName: name,
+        department,
+        requiredCredits: credits
+      });
+
+      const me = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${profile.body.session.token}`);
+      expect(me.body.session.programCode).toBe(code);
+      expect(me.body.session.programName).toBe(name);
+
+      const transcript = await request(app)
+        .get('/api/student/completed-courses')
+        .set('Authorization', `Bearer ${profile.body.session.token}`);
+      expect(transcript.body.record.programCode).toBe(code);
+      expect(transcript.body.record.programName).toBe(name);
+      expect(transcript.body.record.requiredCredits).toBe(credits);
+    }
   });
 
   it('rejects IDs that are not exactly 10 digits', async () => {
@@ -336,24 +460,46 @@ describe('PUT /api/auth/profile', () => {
   it('requires a valid bearer token', async () => {
     const res = await request(freshApp())
       .put('/api/auth/profile')
-      .send({ studentId: '2412000001', name: 'New Student' });
+      .send({ studentId: '2412000642', name: 'New Student' });
     expect(res.status).toBe(401);
   });
 });
 
 describe('GET /api/nsu-programs', () => {
-  it('exposes the full NSU program registry with credit requirements', async () => {
+  it('exposes the strict 14-program NSU registry with no GEN fallback', async () => {
     const res = await request(freshApp()).get('/api/nsu-programs');
 
     expect(res.status).toBe(200);
-    expect(res.body.programs.length).toBeGreaterThanOrEqual(18);
+    expect(res.body.programs).toHaveLength(14);
+    expect(res.body.fallback).toBeUndefined();
+    expect(
+      res.body.programs.some((program: { code: string }) => program.code === 'GEN')
+    ).toBe(false);
 
     const cse = res.body.programs.find((program: { code: string }) => program.code === 'CSE');
     expect(cse).toMatchObject({
+      name: 'B.Sc. in Computer Science & Engineering (CSE)',
       department: 'CSE',
       requiredCredits: 130,
       programYears: 4,
       idSuffixes: ['42']
+    });
+
+    const bba = res.body.programs.find((program: { code: string }) => program.code === 'BBA');
+    expect(bba).toMatchObject({
+      name: 'Bachelor of Business Administration (BBA)',
+      department: 'BBA',
+      requiredCredits: 120,
+      idSuffixes: ['10']
+    });
+
+    const pharmacy = res.body.programs.find(
+      (program: { code: string }) => program.code === 'PHARM'
+    );
+    expect(pharmacy).toMatchObject({
+      requiredCredits: 160,
+      programYears: 5,
+      idSuffixes: ['46']
     });
 
     const architecture = res.body.programs.find(
@@ -364,8 +510,6 @@ describe('GET /api/nsu-programs', () => {
       programYears: 5,
       idSuffixes: ['44']
     });
-
-    expect(res.body.fallback).toMatchObject({ code: 'GEN', requiredCredits: 130 });
   });
 });
 

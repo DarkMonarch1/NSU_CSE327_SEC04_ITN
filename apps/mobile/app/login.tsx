@@ -48,6 +48,10 @@ import {
 } from 'lucide-react-native';
 import { QUICK_SIGN_IN_TOKENS } from '@/constants/api';
 import { landingHrefForRole } from '@/lib/landing';
+import {
+  INVALID_NSU_STUDENT_ID_MESSAGE,
+  isValidNsuStudentId,
+} from '@/lib/nsu-student-id';
 import { NsuProgram } from '@/types/api';
 
 const QUICK_ACCOUNTS = [
@@ -89,8 +93,6 @@ const QUICK_ACCOUNTS = [
   },
 ];
 
-const NSU_STUDENT_ID_REGEX = /^\d{10}$/;
-
 function getEmailLocalPart(value: string): string {
   return value.trim().replace(/@northsouth\.edu$/i, '').replace(/@.*$/, '').replace(/@/g, '');
 }
@@ -98,7 +100,7 @@ function getEmailLocalPart(value: string): string {
 export default function LoginScreen() {
   const { colors: c } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
-  const { session, login, updateProfile, isReady } = useAuth();
+  const { session, login, logout, updateProfile, isReady } = useAuth();
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<'otp' | 'quick'>('otp');
@@ -134,10 +136,10 @@ export default function LoginScreen() {
       .catch(console.error);
   }, []);
 
-  // Detect program from student ID suffix
+  // Detect program from student ID suffix (strict official batch + program code)
   useEffect(() => {
     const cleanId = profileStudentId.replace(/\D/g, '');
-    if (cleanId.length === 10 && programRegistry) {
+    if (isValidNsuStudentId(cleanId) && programRegistry) {
       const suffix = cleanId.slice(-2);
       const program = programRegistry.find(p => p.idSuffixes.includes(suffix));
       setDetectedProgram(program ?? null);
@@ -146,9 +148,20 @@ export default function LoginScreen() {
     }
   }, [profileStudentId, programRegistry]);
 
-  // Auto-redirect if already logged in (unless completing profile setup)
+  // Auto-redirect if already logged in (unless completing a required profile)
   useEffect(() => {
-    if (isReady && session && !showProfileForm) {
+    if (!isReady || !session) return;
+    if (
+      session.role === 'student' &&
+      !isValidNsuStudentId(session.studentId) &&
+      !showProfileForm
+    ) {
+      setProfileStudentId('');
+      setProfileName(session.name ?? '');
+      setShowProfileForm(true);
+      return;
+    }
+    if (!showProfileForm) {
       router.replace(landingHrefForRole(session.role));
     }
   }, [isReady, session, showProfileForm, router]);
@@ -218,7 +231,9 @@ export default function LoginScreen() {
       });
       login(newSession);
 
-      if (newSession.role === 'student' && !NSU_STUDENT_ID_REGEX.test(newSession.studentId)) {
+      if (newSession.role === 'student' && !isValidNsuStudentId(newSession.studentId)) {
+        setProfileName(newSession.name ?? '');
+        setProfileStudentId('');
         setShowProfileForm(true);
       } else {
         router.replace(landingHrefForRole(newSession.role));
@@ -261,6 +276,10 @@ export default function LoginScreen() {
       setProfileError('Enter your real 10-digit NSU Student ID (e.g. 2412159042).');
       return;
     }
+    if (!isValidNsuStudentId(studentId)) {
+      setProfileError(INVALID_NSU_STUDENT_ID_MESSAGE);
+      return;
+    }
     if (name.length < 2) {
       setProfileError('Enter your full display name.');
       return;
@@ -280,7 +299,13 @@ export default function LoginScreen() {
     }
   };
 
-  const handleSkipProfile = () => {
+  const handleSkipProfile = async () => {
+    if (session?.role === 'student' && !isValidNsuStudentId(session.studentId)) {
+      await logout();
+      setShowProfileForm(false);
+      router.replace('/login');
+      return;
+    }
     setShowProfileForm(false);
     router.replace(landingHrefForRole(session?.role));
   };
@@ -358,6 +383,14 @@ export default function LoginScreen() {
                 </View>
               )}
 
+              {profileStudentId.length === 10 && !isValidNsuStudentId(profileStudentId) && (
+                <AlertBanner
+                  message={INVALID_NSU_STUDENT_ID_MESSAGE}
+                  variant="error"
+                  style={{ marginTop: Spacing.sm }}
+                />
+              )}
+
               {profileError && (
                 <AlertBanner message={profileError} variant="error" style={{ marginTop: Spacing.md }} />
               )}
@@ -370,9 +403,13 @@ export default function LoginScreen() {
               />
 
               <Button
-                title="Skip for Now"
+                title={
+                  session?.role === 'student' && !isValidNsuStudentId(session.studentId)
+                    ? 'Sign Out'
+                    : 'Skip for Now'
+                }
                 variant="ghost"
-                onPress={handleSkipProfile}
+                onPress={() => void handleSkipProfile()}
                 style={{ marginTop: Spacing.sm }}
               />
             </Card>

@@ -29,9 +29,9 @@ export default function PrerequisiteRoadmapScreen() {
   });
 
   const completedQuery = useQuery({
-    queryKey: ['completed-courses', session?.email],
+    queryKey: ['completedCourses', session?.studentId],
     queryFn: () => studentApi.getCompletedCourses(),
-    enabled: !!session,
+    enabled: !!session && session.role === 'student',
   });
 
   const completedSet = useMemo(() => {

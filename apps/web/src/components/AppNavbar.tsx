@@ -100,7 +100,7 @@ export function AppNavbar() {
   const sidebarKind = roleGroup === 'student' ? 'student' : roleGroup === 'admin' ? 'admin' : null;
 
   return (
-    <header className="bg-nsu-navy text-white text-xs border-b border-slate-700/80 sticky top-0 z-50 shadow-sm dark:border-slate-800">
+    <header className="bg-nsu-navy text-white text-xs border-b border-slate-700/80 sticky top-0 z-40 shadow-sm dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-11 flex items-center justify-between gap-2 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           {sidebarKind && (

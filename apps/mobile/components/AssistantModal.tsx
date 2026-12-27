@@ -18,10 +18,42 @@ import {
 } from 'react-native';
 import { Text, TextInput } from '@/components/Primitives';
 import { Bot, Send, X } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import { useAuth } from '@/hooks/useAuth';
-import { assistantApi, ApiError } from '@/lib/api';
+import {
+  assistantApi,
+  catalogApi,
+  isZeroCreditLab,
+  studentApi,
+  ApiError,
+} from '@/lib/api';
+import { CURRENT_TERM } from '@/constants/api';
+import type {
+  AssistantAction,
+  AssistantHistoryMessage,
+  EnrichedSection,
+} from '@/types/api';
 import { Spacing, Typography, BorderRadius } from '@/components/UI';
+
+const THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
+  'CSE 115': 'CSE 115L', 'CSE 215': 'CSE 215L', 'CSE 225': 'CSE 225L',
+  'CSE 231': 'CSE 231L', 'CSE 311': 'CSE 311L', 'CSE 331': 'CSE 331L',
+  'PHY 107': 'PHY 107L', 'PHY 108': 'PHY 108L', 'CHE 101': 'CHE 101L',
+  'BIO 103': 'BIO 103L', 'EEE 141': 'EEE 141L', 'EEE 211': 'EEE 211L',
+  'EEE 241': 'EEE 241L', 'EEE 311': 'EEE 311L', 'EEE 342': 'EEE 342L',
+  'EEE 362': 'EEE 362L',
+};
+
+function getTheoryLabPartner(courseCode: string): string | null {
+  const normalized = courseCode.trim().toUpperCase();
+  if (THEORY_LAB_PAIRS[normalized]) return THEORY_LAB_PAIRS[normalized];
+  const theory = Object.keys(THEORY_LAB_PAIRS).find(
+    (key) => THEORY_LAB_PAIRS[key] === normalized
+  );
+  return theory ?? null;
+}
 
 const ROLE_PROMPTS = {
   student: [
@@ -48,6 +80,7 @@ interface ChatEntry {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  actions?: AssistantAction[];
 }
 
 export function AssistantModal({
@@ -59,6 +92,8 @@ export function AssistantModal({
 }) {
   const { colors: c } = useTheme();
   const { session } = useAuth();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const styles = React.useMemo(() => createStyles(c), [c]);
   const promptRole: keyof typeof ROLE_PROMPTS = session?.role === 'admin'
     ? 'admin'
@@ -72,6 +107,7 @@ export function AssistantModal({
       : "Hello, Admin. I can help with SmartAdvisor health, catalog availability, credit-cap policy, and platform workflows.";
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [acting, setActing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatEntry[]>([
     { id: 'assistant-welcome', role: 'assistant', content: roleGreeting },
@@ -84,6 +120,10 @@ export function AssistantModal({
 
     setError(null);
     setInput('');
+    const history: AssistantHistoryMessage[] = messages
+      .filter((entry) => entry.id !== 'assistant-welcome')
+      .slice(-6)
+      .map((entry) => ({ role: entry.role, content: entry.content }));
     setMessages((previous) => [
       ...previous,
       { id: `user-${Date.now()}`, role: 'user', content: question },
@@ -91,13 +131,14 @@ export function AssistantModal({
     setSending(true);
 
     try {
-      const result = await assistantApi.ask(question);
+      const result = await assistantApi.ask(question, history);
       setMessages((previous) => [
         ...previous,
         {
           id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: 'assistant',
           content: result.answer,
+          actions: result.actions,
         },
       ]);
     } catch (err) {
@@ -108,6 +149,142 @@ export function AssistantModal({
       );
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleAction = async (action: AssistantAction) => {
+    if (acting || sending) return;
+    if (action.type === 'open_fee_slip') {
+      onClose();
+      router.navigate('/(tabs)/schedule?slip=1' as never);
+      return;
+    }
+    if (action.type === 'open_transcript') {
+      onClose();
+      router.navigate('/(tabs)/transcript' as never);
+      return;
+    }
+    if (action.type === 'open_auto_advisor') {
+      onClose();
+      router.navigate('/(tabs)/schedule' as never);
+      return;
+    }
+    if (action.type !== 'stage_section' || !action.payload) return;
+    if (!session?.studentId) {
+      setError('Sign in with a student account to stage sections.');
+      return;
+    }
+
+    setActing(true);
+    setError(null);
+    try {
+      const sectionId = action.payload;
+      const dashIndex = sectionId.lastIndexOf('-');
+      const compactCode = dashIndex > 0 ? sectionId.slice(0, dashIndex) : sectionId;
+      const sectionNo = dashIndex > 0 ? sectionId.slice(dashIndex + 1) : '';
+      const searchCode = compactCode.replace(/[^A-Za-z0-9]/g, '');
+      const result = await catalogApi.getSections({
+        term: CURRENT_TERM,
+        search: searchCode,
+        page: 1,
+        limit: 500,
+      });
+      let target: EnrichedSection | undefined = result.items.find(
+        (section) =>
+          section.id === sectionId ||
+          (section.sectionNo.trim() === sectionNo &&
+            section.courseCode.replace(/\s+/g, '').toUpperCase() === compactCode)
+      );
+      if (!target && searchCode.length > 3) {
+        const byDept = await catalogApi.getSections({
+          term: CURRENT_TERM,
+          search: searchCode.slice(0, 3),
+          page: 1,
+          limit: 500,
+        });
+        target = byDept.items.find(
+          (section) =>
+            section.id === sectionId ||
+            (section.sectionNo.trim() === sectionNo &&
+              section.courseCode.replace(/\s+/g, '').toUpperCase() === compactCode)
+        );
+      }
+      if (!target) {
+        setError(`Section ${action.payload} is not available in Term 271.`);
+        return;
+      }
+
+      const targetCode = target.courseCode.trim().toUpperCase();
+      const partnerCode = getTheoryLabPartner(targetCode);
+      const draft = await studentApi.getDraftPlan();
+      const draftEntries = draft.sections ?? [];
+      const replaceCodes = new Set<string>([
+        targetCode,
+        ...(partnerCode ? [partnerCode] : []),
+      ]);
+      const partnerWasStaged = Boolean(
+        partnerCode &&
+          draftEntries.some(
+            (entry) => entry.courseCode.trim().toUpperCase() === partnerCode
+          )
+      );
+      let partner: EnrichedSection | undefined;
+      if (
+        partnerCode &&
+        (isZeroCreditLab(partnerCode) ||
+          isZeroCreditLab(targetCode) ||
+          partnerWasStaged)
+      ) {
+        const partnerResult = await catalogApi.getSections({
+          term: CURRENT_TERM,
+          search: partnerCode.replace(/[^A-Za-z0-9]/g, ''),
+          page: 1,
+          limit: 500,
+        });
+        partner = partnerResult.items.find(
+          (section) =>
+            section.courseCode.trim().toUpperCase() === partnerCode &&
+            section.sectionNo.trim() === target!.sectionNo.trim()
+        );
+        if (!partner) {
+          setError(
+            `Section ${target.sectionNo} for ${partnerCode} is required to pair with ${target.courseCode}.`
+          );
+          return;
+        }
+      }
+
+      const remainingIds = draft.sectionIds.filter((id) => {
+        const entry = draftEntries.find((candidate) => candidate.id === id);
+        if (!entry) return true;
+        return !replaceCodes.has(entry.courseCode.trim().toUpperCase());
+      });
+      const nextIds = [
+        ...remainingIds,
+        target.id,
+        ...(partner ? [partner.id] : []),
+      ];
+      const saved = await studentApi.saveDraftPlan(nextIds);
+      queryClient.setQueryData(['draftPlan', session.studentId], saved);
+      queryClient.invalidateQueries({ queryKey: ['draftPlan', session.studentId] });
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          role: 'assistant',
+          content: `Staged ${target!.courseCode} Sec ${target!.sectionNo}${
+            partner ? ` with paired ${partner.courseCode} Sec ${partner.sectionNo}` : ''
+          } in your draft plan.`,
+        },
+      ]);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not stage the recommended section.'
+      );
+    } finally {
+      setActing(false);
     }
   };
 
@@ -169,6 +346,21 @@ export function AssistantModal({
                   >
                     {entry.content}
                   </Text>
+                  {entry.role === 'assistant' && entry.actions && entry.actions.length > 0 && (
+                    <View style={styles.actionChips}>
+                      {entry.actions.map((action) => (
+                        <TouchableOpacity
+                          key={`${entry.id}-${action.label}`}
+                          disabled={acting || sending}
+                          onPress={() => void handleAction(action)}
+                          style={styles.actionChip}
+                          accessibilityLabel={action.label}
+                        >
+                          <Text style={styles.actionChipText}>{action.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
               </View>
             ))}
@@ -336,6 +528,26 @@ const createStyles = (c: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: Spacing.sm,
+    },
+    actionChips: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: Spacing.xs,
+      marginTop: Spacing.sm,
+    },
+    actionChip: {
+      borderRadius: BorderRadius.full,
+      borderWidth: 1,
+      borderColor: c.nsuTeal + '55',
+      backgroundColor: c.nsuTeal + '14',
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: 4,
+    },
+    actionChipText: {
+      ...Typography.small,
+      fontSize: 10,
+      fontWeight: '700',
+      color: c.nsuTeal,
     },
     footer: {
       borderTopWidth: 1,

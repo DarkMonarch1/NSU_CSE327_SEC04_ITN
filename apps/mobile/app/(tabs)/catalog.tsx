@@ -736,13 +736,24 @@ export default function CatalogScreen() {
             const enrolledSectionNo = enrolledSections.find(
               (enrollment) => enrollment.courseCode.trim().toUpperCase() === item.courseCode.trim().toUpperCase()
             )?.sectionNo;
+            const targetCode = item.courseCode.trim().toUpperCase();
+            const pair = theoryLabPair(targetCode);
+            const partnerCode = pair ? (targetCode === pair[0] ? pair[1] : pair[0]) : null;
+            const isDraftStaged = draftSectionIds.includes(item.id);
+            const switchTarget =
+              !isDraftStaged &&
+              (draftPlan?.sections ?? []).some((entry) => {
+                const code = entry.courseCode.trim().toUpperCase();
+                return code === targetCode || (partnerCode !== null && code === partnerCode);
+              });
 
             return (
               <SectionCard
                 section={item}
                 canEnroll={isStudent}
                 isStaging={stagingSections.has(item.id)}
-                isStaged={draftSectionIds.includes(item.id)}
+                isStaged={isDraftStaged}
+                switchTarget={switchTarget}
                 isSavingDraft={saveDraftPlanMutation.isPending}
                 onToggleStage={() => toggleDraftSection(item)}
                 onPress={() => handleStageSection(item)}
@@ -930,6 +941,7 @@ function SectionCard({
   canEnroll,
   isStaging,
   isStaged,
+  switchTarget,
   isSavingDraft,
   onToggleStage,
   onPress,
@@ -942,6 +954,7 @@ function SectionCard({
   canEnroll: boolean;
   isStaging: boolean;
   isStaged: boolean;
+  switchTarget?: boolean;
   isSavingDraft: boolean;
   onToggleStage: () => void;
   onPress: () => void;
@@ -1022,7 +1035,13 @@ function SectionCard({
         <View style={styles.sectionAction}>
           {!isStaging && !enrolledSectionNo && (
             <Button
-              title={isStaged ? 'Unstage from My Selection' : 'Stage in My Selection'}
+              title={
+                isStaged
+                  ? 'Unstage from My Selection'
+                  : switchTarget
+                    ? `Switch to Sec ${section.sectionNo}`
+                    : 'Stage in My Selection'
+              }
               variant="outline"
               size="sm"
               disabled={isSavingDraft}

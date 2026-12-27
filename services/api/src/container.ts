@@ -20,7 +20,7 @@ import { SeatRequestService } from './modules/registration/seat-request.service'
 import { createSeatRequestNotifier } from './modules/registration/seat-request-notifier';
 import { SectionCapacityService } from './modules/catalog/section-capacity.service';
 import { AssistantService } from './modules/assistant/assistant.service';
-import { currentGroqApiKey } from './config/env';
+import { currentGeminiApiKey } from './config/env';
 import { AuthSession, SeatRequestNotifier } from './ports';
 import {
   InMemoryAuthChallengeRepository,
@@ -93,6 +93,7 @@ function wireServices(
 
   for (const { studentId, name } of seededStudentProfiles) {
     const demoProgram = resolveProgram(studentId);
+    if (!demoProgram) continue;
     void store.students
       .upsertStudentProfile({
         studentId,
@@ -149,7 +150,7 @@ function wireServices(
       students: store.students,
       registrations: store.registrations,
       termCode: CURRENT_TERM_CODE,
-      getApiKey: currentGroqApiKey
+      getApiKey: currentGeminiApiKey
     }),
     auth: new AuthService(
       createOtpSender(),

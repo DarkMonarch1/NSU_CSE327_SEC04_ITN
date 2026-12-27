@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import express, { Router, Request, Response, NextFunction } from 'express';
 import { AppServices, CURRENT_TERM_CODE } from './container';
 import {
@@ -30,7 +31,6 @@ import {
   renderSeatRequestErrorPage
 } from './modules/registration/seat-request-notifier';
 import {
-  GENERAL_UNDERGRADUATE_PROGRAM,
   NSU_PROGRAMS,
   programByCode,
   resolveNsuCredits,
@@ -38,7 +38,7 @@ import {
 } from './domain/nsu-programs';
 import { decodeNsuBatch, realisticSemestersNeeded, recommendedCreditsPerSemester } from './domain/nsu-batch';
 import { resolveTuitionRatePerCredit } from './domain/nsu-tuition';
-import { extractRds3CourseGrades } from './modules/student/rds3-parser';
+import { extractRds3CourseGrades, extractRds3Summary } from './modules/student/rds3-parser';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import {
   normalizeCourseCode,
@@ -57,7 +57,9 @@ async function programInfoFor(
     services.advising.getStudentProfile(studentId),
     services.store.students.findAcademicRecord(studentId)
   ]);
-  const batch = decodeNsuBatch(studentId, program, record?.creditsCompleted ?? 0);
+  const batch = program
+    ? decodeNsuBatch(studentId, program, record?.creditsCompleted ?? 0)
+    : null;
   const maxCredits = resolveMaxCredits(
     record?.creditsCompleted ?? 0,
     record?.cgpa ?? 0,
@@ -68,10 +70,10 @@ async function programInfoFor(
     profile?.targetSemestersRemaining ??
     batch?.defaultSemestersLeft;
   return {
-    programCode: program.code,
-    programName: program.name,
-    department: program.department,
-    requiredCredits: program.requiredCredits,
+    programCode: program?.code ?? null,
+    programName: program?.name ?? null,
+    department: program?.department ?? null,
+    requiredCredits: program?.requiredCredits ?? null,
     customMaxCredits: customMaxCredits ?? null,
     maxCredits,
     tuitionRatePerCredit: resolveTuitionRatePerCredit(studentId),
@@ -184,6 +186,49 @@ function bearerToken(req: Request): string | null {
   return match ? match[1].trim() : null;
 }
 
+/**
+ * Virtual load-test accounts:
+ *   loadtest.01..99@northsouth.edu        (scripts/ai-load-test.mjs)
+ *   swarm.student01..99@northsouth.edu    (scripts/visual-ai-swarm.mjs)
+ */
+const LOAD_TEST_EMAIL =
+  /^(?:loadtest\.(?:0[1-9]|[1-9]\d)|swarm\.student(?:0[1-9]|[1-9]\d))@northsouth\.edu$/;
+const LOAD_TEST_FORBIDDEN_MESSAGE =
+  'Load-test OTP bypass requires a valid x-load-test-secret header (or loopback local development without a proxy).';
+
+/**
+ * Guards the no-email OTP path used by scripts/ai-load-test.mjs and
+ * scripts/visual-ai-swarm.mjs.
+ *
+ * Hosted demos must configure LOAD_TEST_SECRET on the API and send the same
+ * value in `x-load-test-secret` (or legacy `x-loadtest-secret`); local
+ * loopback dev works without a secret. This keeps Brevo email quota untouched
+ * during load tests.
+ */
+function loadTestAccess(req: Request): { allowed: boolean; mode?: 'secret' | 'loopback' } {
+  const configured = process.env.LOAD_TEST_SECRET?.trim();
+  if (configured) {
+    const provided = (req.header('x-load-test-secret') ?? req.header('x-loadtest-secret') ?? '').trim();
+    if (!provided) return { allowed: false };
+    const providedBuffer = Buffer.from(provided);
+    const configuredBuffer = Buffer.from(configured);
+    const matches =
+      providedBuffer.length === configuredBuffer.length &&
+      timingSafeEqual(providedBuffer, configuredBuffer);
+    return matches ? { allowed: true, mode: 'secret' } : { allowed: false };
+  }
+
+  if (process.env.NODE_ENV === 'production') return { allowed: false };
+  if (req.header('x-forwarded-for')) return { allowed: false };
+  const address = req.socket.remoteAddress ?? '';
+  const loopback =
+    address === '127.0.0.1' ||
+    address === '::1' ||
+    address === '::ffff:127.0.0.1' ||
+    address === '0:0:0:0:0:0:0:1';
+  return loopback ? { allowed: true, mode: 'loopback' } : { allowed: false };
+}
+
 /** RBAC middleware: enforces role-based access control. */
 function requireRole(services: AppServices, role: 'student' | 'faculty' | 'admin') {
   return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
@@ -239,10 +284,38 @@ export function buildRouter(services: AppServices): Router {
   const router = Router();
 
   // ---- Auth (OTP over HTTPS; shared by web, Android and iOS) ----
+  router.get('/api/auth/loadtest/status', (req, res) => {
+    const access = loadTestAccess(req);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'forbidden', message: LOAD_TEST_FORBIDDEN_MESSAGE });
+      return;
+    }
+    res.json({
+      enabled: true,
+      mode: access.mode,
+      maxUsers: 99,
+      emailPattern: 'loadtest.NN / swarm.studentNN @northsouth.edu'
+    });
+  });
+
   router.post(
     '/api/auth/otp/request',
     asyncHandler(async (req, res) => {
       const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      if (LOAD_TEST_EMAIL.test(email.trim().toLowerCase())) {
+        const access = loadTestAccess(req);
+        if (!access.allowed) {
+          res.status(403).json({ error: 'forbidden', message: LOAD_TEST_FORBIDDEN_MESSAGE });
+          return;
+        }
+        // Guarded load-test bypass: never calls Brevo, returns the demo code in-band.
+        const result = await services.auth.requestOtp(email, {
+          skipDelivery: true,
+          exposeDemoCode: true
+        });
+        res.json(result);
+        return;
+      }
       const result = await services.auth.requestOtp(email);
       res.json(result);
     })
@@ -335,7 +408,7 @@ export function buildRouter(services: AppServices): Router {
   router.get(
     '/api/nsu-programs',
     (_req, res) => {
-      res.json({ programs: NSU_PROGRAMS, fallback: GENERAL_UNDERGRADUATE_PROGRAM });
+      res.json({ programs: NSU_PROGRAMS });
     }
   );
 
@@ -346,7 +419,8 @@ export function buildRouter(services: AppServices): Router {
     asyncHandler(async (req, res) => {
       const session = (req as Request & { session: AuthSession }).session;
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
-      const result = await services.assistant.ask({ session, message });
+      const history = Array.isArray(req.body?.history) ? req.body.history : undefined;
+      const result = await services.assistant.ask({ session, message, history });
       res.json(result);
     })
   );
@@ -477,7 +551,7 @@ export function buildRouter(services: AppServices): Router {
           ...record,
           studentId: record.studentId,
           name: profile?.name ?? null,
-          ...program,
+          ...(program ?? {}),
           ...((profile?.targetSemestersLeft ?? profile?.targetSemestersRemaining) !== undefined
             ? {
                 targetSemestersLeft:
@@ -560,7 +634,7 @@ export function buildRouter(services: AppServices): Router {
           ...record,
           studentId: session.studentId,
           name: profile?.name ?? null,
-          ...program,
+          ...(program ?? {}),
           completedCourses: normalized
         }
       });
@@ -622,27 +696,60 @@ export function buildRouter(services: AppServices): Router {
         titleMap.set(code, course.title);
       }
 
-      const merged = new Map<string, { code: string; grade: string; credits: number }>();
+      type MergedCourse = {
+        code: string;
+        grade: string;
+        credits: number;
+        title?: string;
+        isWaiver?: boolean;
+      };
+      const mergeKey = (code: string, isWaiver: boolean) => {
+        const normalized = code.trim().toUpperCase();
+        return isWaiver ? `waiver::${normalized}` : normalized;
+      };
+      const merged = new Map<string, MergedCourse>();
       for (const course of existingRecord.completedCourses) {
         const code = String(course.code).trim().toUpperCase();
         if (!code) continue;
-        merged.set(code, {
+        const rawGrade = String(course.grade ?? 'A').trim().toUpperCase() || 'A';
+        const isWaiver = course.isWaiver === true || rawGrade === 'WAIVER' || rawGrade === 'WAIVER ';
+        const storedCredits = Number(course.credits);
+        const credits = Number.isFinite(storedCredits) && storedCredits > 0
+          ? storedCredits
+          : creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3);
+        const entry: MergedCourse = {
           code,
-          grade: String(course.grade ?? 'A').trim().toUpperCase() || 'A',
-          credits: creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3)
-        });
+          grade: isWaiver ? 'Waiver' : rawGrade,
+          credits,
+          ...(course.title ? { title: course.title } : {}),
+          ...(isWaiver ? { isWaiver: true } : {})
+        };
+        merged.set(mergeKey(code, isWaiver), entry);
       }
 
-      const addedCourses: Array<{ code: string; grade: string; credits: number }> = [];
+      const addedCourses: MergedCourse[] = [];
       for (const pair of pairs) {
         const code = pair.code.trim().toUpperCase();
-        const entry = {
+        const isWaiver = pair.isWaiver === true || pair.grade.trim().toUpperCase() === 'WAIVER';
+        const parsedCredits = Number(pair.credits);
+        const credits = Number.isFinite(parsedCredits) && parsedCredits > 0
+          ? parsedCredits
+          : creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3);
+        const title = resolveCourseTitle(
           code,
-          grade: pair.grade,
-          credits: creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3)
+          pair.title,
+          titleMap.get(normalizeCourseCode(code))
+        );
+        const entry: MergedCourse = {
+          code,
+          grade: isWaiver ? 'Waiver' : pair.grade.trim().toUpperCase(),
+          credits,
+          ...(title ? { title } : {}),
+          ...(isWaiver ? { isWaiver: true } : {})
         };
-        if (!merged.has(code)) addedCourses.push(entry);
-        merged.set(code, entry);
+        const key = mergeKey(code, isWaiver);
+        if (!merged.has(key)) addedCourses.push(entry);
+        merged.set(key, entry);
       }
 
       const completed = Array.from(merged.values());
@@ -650,14 +757,23 @@ export function buildRouter(services: AppServices): Router {
         ...course,
         title: resolveCourseTitle(
           course.code,
-          undefined,
+          course.title,
           titleMap.get(normalizeCourseCode(course.code))
         )
       }));
-      const { creditsCompleted, cgpa } = summarizeTranscript(completed);
+      const rowSummary = summarizeTranscript(completed);
+      const headerSummary = extractRds3Summary(extractedText);
+      const useHeaderSummary =
+        existingRecord.completedCourses.length === 0 &&
+        headerSummary?.creditsCompleted !== undefined &&
+        headerSummary?.cgpa !== undefined;
+      const creditsCompleted = useHeaderSummary
+        ? headerSummary!.creditsCompleted!
+        : rowSummary.creditsCompleted;
+      const cgpa = useHeaderSummary ? headerSummary!.cgpa! : rowSummary.cgpa;
       const record: AcademicRecord = {
         studentId: session.studentId,
-        completedCourses: completed.map(({ code, grade }) => ({ code, grade })),
+        completedCourses: completed,
         creditsCompleted,
         cgpa
       };
@@ -673,7 +789,7 @@ export function buildRouter(services: AppServices): Router {
           ...record,
           studentId: session.studentId,
           name: profile?.name ?? null,
-          ...program,
+          ...(program ?? {}),
           completedCourses: enrichedCompleted
         },
         importedCount: pairs.length,
@@ -736,7 +852,12 @@ export function buildRouter(services: AppServices): Router {
       const allCourses = await services.catalog.listAllCourses();
       const studentProgram = await services.advising.getStudentProgram(session.studentId);
       const program =
-        programByCode(studentProgram.programCode) ?? resolveProgram(session.studentId);
+        programByCode(studentProgram?.programCode) ?? resolveProgram(session.studentId);
+      if (!program) {
+        throw new ValidationError(
+          'Invalid NSU Student ID: set your valid 10-digit NSU ID from the Edit ID badge before using Auto-Advisor.'
+        );
+      }
       const batch = decodeNsuBatch(session.studentId, program, record.creditsCompleted);
       const maxCredits = resolveMaxCredits(
         record.creditsCompleted,

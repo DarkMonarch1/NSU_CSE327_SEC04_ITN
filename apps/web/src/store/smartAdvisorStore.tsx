@@ -84,7 +84,7 @@ export const INITIAL_STUDENT: StudentProfile = {
   id: '2412159042',
   name: 'Jihanur Rahman Ratul',
   email: 'jihanur.ratul.241@northsouth.edu',
-  program: 'BS in Computer Science & Engineering (CSE)',
+  program: 'B.Sc. in Computer Science & Engineering (CSE)',
   programCode: 'CSE',
   department: 'CSE',
   standing: 'Senior',
@@ -629,7 +629,7 @@ const THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
   'EEE 362': 'EEE 362L'
 };
 
-function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
+export function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
   const daysA = nsuDayCodes(a.days);
   const daysB = nsuDayCodes(b.days);
   let hasSharedDay = false;
@@ -637,6 +637,16 @@ function sectionsOverlapOnDay(a: CourseSection, b: CourseSection): boolean {
     if (daysB.has(day)) hasSharedDay = true;
   });
   return hasSharedDay && Boolean(a.timeSlot) && a.timeSlot === b.timeSlot;
+}
+
+/** Returns the paired theory/lab course code for a course, or null. */
+export function getTheoryLabPartner(courseCode: string): string | null {
+  const normalized = courseCode.trim().toUpperCase();
+  if (THEORY_LAB_PAIRS[normalized]) return THEORY_LAB_PAIRS[normalized];
+  const theory = Object.keys(THEORY_LAB_PAIRS).find(
+    (key) => THEORY_LAB_PAIRS[key] === normalized
+  );
+  return theory ?? null;
 }
 
 export function SmartAdvisorProvider({ children }: { children: React.ReactNode }) {
@@ -687,6 +697,26 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
     const timer = window.setTimeout(() => setAdvisingBanner(null), 9000);
     return () => window.clearTimeout(timer);
   }, [advisingBanner]);
+
+  // Keep the displayed profile strictly hydrated from GET /api/auth/me so the
+  // official program name/code never falls back to a stale or generic value.
+  useEffect(() => {
+    if (!session || session.role !== 'student') return;
+    setStudent((prev) => ({
+      ...prev,
+      id: session.studentId?.trim() || prev.id,
+      name: session.name?.trim() || prev.name,
+      email: session.email || prev.email,
+      program: session.programName?.trim() || 'Unset (invalid NSU Student ID)',
+      programCode: session.programCode?.trim().toUpperCase() || '',
+      department: session.department?.trim() || 'All',
+      creditsTotal:
+        session.requiredCredits && session.requiredCredits > 0
+          ? session.requiredCredits
+          : prev.creditsTotal,
+      maxCredits: session.maxCredits ?? prev.maxCredits
+    }));
+  }, [session]);
 
   const pushToast = useCallback((message: string, type: AdvisorToast['type'] = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -795,9 +825,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
         ...prev,
         id: studentId,
         name,
-        program: record.programName?.trim() || prev.program,
-        programCode: record.programCode?.trim().toUpperCase() || prev.programCode,
-        department: record.department?.trim() || prev.department,
+        program: record.programName?.trim() || 'Unset (invalid NSU Student ID)',
+        programCode: record.programCode?.trim().toUpperCase() || '',
+        department: record.department?.trim() || 'All',
         creditsTotal,
         targetSemestersLeft:
           record.targetSemestersLeft ??
@@ -1371,6 +1401,9 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
 
       // 5. Replace same course if another section was already staged, then check the student's credit cap.
       const pairCodes = new Set([targetCode, ...(pairedSection ? [pairedSection.courseCode.toUpperCase()] : [])]);
+      const replacedSection = stagedSections.find(
+        (s) => s.id !== targetSection.id && pairCodes.has(s.courseCode.trim().toUpperCase())
+      );
       const withoutSameCourse = stagedSections.filter((s) => !pairCodes.has(s.courseCode.trim().toUpperCase()));
       const nextCredits = withoutSameCourse.reduce((sum, s) => sum + s.credits, 0) +
         targetSection.credits + (pairedSection?.credits ?? 0);
@@ -1406,18 +1439,20 @@ export function SmartAdvisorProvider({ children }: { children: React.ReactNode }
       reportAdvisory(
         'success',
         pairedSection
-          ? `Auto-paired ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} with ${targetSection.courseCode} Sec ${targetSection.sectionNumber}.`
-          : `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
+          ? replacedSection
+            ? `Switched to ${targetSection.courseCode} Sec ${targetSection.sectionNumber} with paired ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber}.`
+            : `Auto-paired ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} with ${targetSection.courseCode} Sec ${targetSection.sectionNumber}.`
+          : `${replacedSection ? 'Switched' : 'Staged'} ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.days} ${targetSection.timeSlot}).`
       );
 
       const logItem: AuditLogItem = {
         id: `log-${Date.now()}`,
         timestamp: new Date().toLocaleTimeString(),
         actor: student.name,
-        action: 'Section Staged',
+        action: replacedSection ? 'Section Switched' : 'Section Staged',
         details: pairedSection
-          ? `Auto-paired ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} with ${targetSection.courseCode} Sec ${targetSection.sectionNumber}`
-          : `Staged ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.timeSlot})`,
+          ? `${replacedSection ? 'Switched to' : 'Auto-paired'} ${pairedSection.courseCode} Sec ${pairedSection.sectionNumber} with ${targetSection.courseCode} Sec ${targetSection.sectionNumber}`
+          : `${replacedSection ? 'Switched to' : 'Staged'} ${targetSection.courseCode} Sec ${targetSection.sectionNumber} (${targetSection.timeSlot})`,
         badgeType: 'teal'
       };
 

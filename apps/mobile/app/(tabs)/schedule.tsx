@@ -17,7 +17,11 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocalSearchParams } from 'expo-router';
+import { ScheduleBuilder } from '@/components/ScheduleBuilder';
 import {
   studentApi,
   formatTimeRange,
@@ -99,6 +103,7 @@ export default function ScheduleScreen() {
   const { colors: c } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
   const { session, updateProfile } = useAuth();
+  const routeParams = useLocalSearchParams<{ slip?: string }>();
   const queryClient = useQueryClient();
   const [targetSemestersLeft, setTargetSemestersLeft] = useState(
     session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
@@ -137,6 +142,10 @@ export default function ScheduleScreen() {
   const [executeError, setExecuteError] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<RegistrationReceipt | null>(null);
   const [showSlip, setShowSlip] = useState(false);
+
+  useEffect(() => {
+    if (routeParams.slip === '1') setShowSlip(true);
+  }, [routeParams.slip]);
 
   const isStudent = session?.role === 'student';
 
@@ -436,7 +445,7 @@ export default function ScheduleScreen() {
   const slipBatchLabel = session?.batchLabel
     ? `${session.batchLabel}${session.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}`
     : `Batch ${session?.batchCode ?? (session?.studentId ?? '').slice(0, 3)}${session?.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}`;
-  const slipProgramLabel = session?.programName ?? session?.programCode ?? 'Undergraduate Program';
+  const slipProgramLabel = session?.programName ?? session?.programCode ?? 'Unset (invalid NSU Student ID)';
   const slipText = [
     'SMARTADVISOR NSU — ADVISED SLIP & FEE SUMMARY',
     `Student Name: ${session?.name ?? 'NSU Student'}`,
@@ -480,6 +489,142 @@ export default function ScheduleScreen() {
     }
   };
 
+  const slipHtml = `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SmartAdvisor Advising Slip - Term 271</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; margin: 0; padding: 28px; }
+      .brand { background: #0f2942; color: #ffffff; padding: 18px 22px; border-radius: 12px; margin-bottom: 18px; }
+      .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; }
+      .brand p { margin: 4px 0 0; font-size: 11px; color: #99f6e4; text-transform: uppercase; letter-spacing: 0.8px; }
+      .teal-bar { height: 4px; background: #009688; border-radius: 4px; margin-top: 10px; }
+      .grid { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+      .detail { width: 31%; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 8px; padding: 10px 12px; }
+      .detail .label { font-size: 9px; color: #64748b; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; }
+      .detail .value { font-size: 12px; font-weight: 700; margin-top: 3px; }
+      h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; color: #0f2942; margin: 18px 0 8px; }
+      table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      th { background: #f1f5f9; color: #334155; text-align: left; padding: 8px 7px; font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid #cbd5e1; }
+      td { padding: 8px 7px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+      .mono { font-family: 'Courier New', monospace; font-variant-numeric: tabular-nums; }
+      .right { text-align: right; }
+      .fee-box { border: 1px solid #a7f3d0; background: #ecfdf5; border-radius: 10px; padding: 14px 16px; margin-top: 18px; }
+      .fee-box h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #065f46; }
+      .fee-row { display: flex; justify-content: space-between; font-size: 11px; padding: 3px 0; color: #064e3b; }
+      .fee-row.strong { font-weight: 700; }
+      .fee-row.grand { font-size: 14px; font-weight: 800; border-top: 1px solid #6ee7b7; margin-top: 6px; padding-top: 8px; color: #022c22; }
+      .note { font-size: 10px; color: #475569; margin-top: 10px; line-height: 1.5; }
+      .footer { margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 9px; color: #94a3b8; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="brand">
+      <h1>SmartAdvisor NSU</h1>
+      <p>Advised Slip &amp; Fee Summary | Spring 2027 (Term 271)</p>
+      <div class="teal-bar"></div>
+    </div>
+    <div class="grid">
+      <div class="detail"><div class="label">Student Name</div><div class="value">${escapeHtml(session?.name ?? 'NSU Student')}</div></div>
+      <div class="detail"><div class="label">10-Digit NSU ID</div><div class="value mono">${escapeHtml(session?.studentId ?? '-')}</div></div>
+      <div class="detail"><div class="label">Batch</div><div class="value">${escapeHtml(slipBatchLabel)}</div></div>
+      <div class="detail"><div class="label">Program</div><div class="value">${escapeHtml(slipProgramLabel)}</div></div>
+      <div class="detail"><div class="label">Term</div><div class="value">Spring 2027 - Term 271</div></div>
+      <div class="detail"><div class="label">Transaction Receipt</div><div class="value mono">${escapeHtml(slipTransactionId)}</div></div>
+    </div>
+    <h2>Advised Courses (${slipLines.length})</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Title</th>
+          <th>Sec</th>
+          <th>Faculty</th>
+          <th>Room</th>
+          <th>Days</th>
+          <th>Time</th>
+          <th class="right">Credits</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${
+          slipLines.length === 0
+            ? '<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:16px;">No advised courses.</td></tr>'
+            : slipLines
+                .map(
+                  (line) => `<tr>
+            <td class="mono"><strong>${escapeHtml(line.courseCode)}</strong></td>
+            <td>${escapeHtml(line.courseTitle)}</td>
+            <td class="mono">${escapeHtml(line.sectionNo)}</td>
+            <td>${escapeHtml(line.faculty)}</td>
+            <td class="mono">${escapeHtml(line.room || 'TBA')}</td>
+            <td class="mono">${escapeHtml(line.days)}</td>
+            <td class="mono">${escapeHtml(line.time)}</td>
+            <td class="mono right"><strong>${line.credits.toFixed(1)}</strong>${
+              line.credits === 0
+                ? '<br /><span style="font-size:8px;color:#b45309;">Billed as 1.0 Cr Lab*</span>'
+                : ''
+            }</td>
+          </tr>`
+                )
+                .join('')
+        }
+      </tbody>
+    </table>
+    <div class="fee-box">
+      <h3>Fee Breakdown</h3>
+      <div class="fee-row"><span>Academic Credits (toward degree &amp; cap)</span><span class="mono"><strong>${slipAcademicCredits.toFixed(1)} Cr</strong></span></div>
+      <div class="fee-row strong"><span>Billable Credits x ${formatBdt(slipRatePerCredit)} (${slipRatePerCredit < 8000 ? 'batch &lt; 253' : 'batch &gt;= 253'})</span><span class="mono">${slipBillableCredits.toFixed(1)} Cr = ${formatBdt(slipTuitionSubtotal)}</span></div>
+      <h3 style="margin-top:10px;">Mandatory Fixed Semester Fees</h3>
+      <div class="fee-row"><span>Computer Lab Fee</span><span class="mono">${formatBdt(slipFixedFees.computerLabFee)}</span></div>
+      <div class="fee-row"><span>Library Fee</span><span class="mono">${formatBdt(slipFixedFees.libraryFee)}</span></div>
+      <div class="fee-row"><span>Student Activity Fee</span><span class="mono">${formatBdt(slipFixedFees.studentActivityFee)}</span></div>
+      <div class="fee-row strong"><span>Fixed Semester Fee Subtotal</span><span class="mono">${formatBdt(slipFixedFeeSubtotal)}</span></div>
+      <div class="fee-row grand"><span>Grand Total Payable</span><span class="mono">${formatBdt(slipGrandTotal)}</span></div>
+      <div class="note">
+        * 0.0 Cr labs stay 0.0 academic credit but are billed as 1.0 Cr lab for tuition.
+        Per-credit tuition: ${formatBdt(slipRatePerCredit)} (batch &lt; 253: 6,500 BDT; batch &gt;= 253: 8,000 BDT).
+        Mandatory fixed semester fees: 3,500 + 2,500 + 3,500 = 9,500 BDT.
+      </div>
+    </div>
+    <div class="footer">Generated by SmartAdvisor NSU | Course CSE 327 Sec 04 | Supervised by Intisar Tahmid Naheen [ITN]</div>
+  </body>
+</html>`;
+
+  const handleDownloadSlipPdf = async () => {
+    try {
+      const { uri } = await Print.printToFileAsync({ html: slipHtml });
+      const sharingAvailable = await Sharing.isAvailableAsync();
+      if (sharingAvailable) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          dialogTitle: 'SmartAdvisor Advising Slip & Fee Summary',
+          UTI: 'com.adobe.pdf',
+        });
+        return;
+      }
+      await Share.share({
+        title: 'Advised Slip & Fee Summary',
+        message: slipText,
+      });
+    } catch (error) {
+      try {
+        await Share.share({
+          title: 'Advised Slip & Fee Summary',
+          message: slipText,
+        });
+      } catch {
+        Alert.alert(
+          'Could Not Export PDF',
+          error instanceof Error ? error.message : 'Please try again.'
+        );
+      }
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -506,7 +651,7 @@ export default function ScheduleScreen() {
               <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
                 Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
                 {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
-                {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                {session.programCode === 'PHARM' || session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                 ({session.standardTotalSemesters} Semesters)
               </Text>
               <Text style={{ ...Typography.caption, color: c.textSecondary, marginTop: Spacing.xs }}>
@@ -545,6 +690,8 @@ export default function ScheduleScreen() {
               Download / Print Advised Slip &amp; Fee Summary
             </Text>
           </TouchableOpacity>
+
+          <ScheduleBuilder />
 
           {/* Enrolled Courses with Drop / Un-Enroll */}
           {enrolledSections.length > 0 && (
@@ -845,21 +992,28 @@ export default function ScheduleScreen() {
               </Text>
             </Card>
 
-            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md }}>
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm }}>
               <Button
-                title="Share / Save Slip"
+                title="Download PDF"
                 variant="secondary"
-                onPress={() => void handleShareSlip()}
-                leftIcon={<Share2 size={16} color="#FFFFFF" />}
+                onPress={() => void handleDownloadSlipPdf()}
+                leftIcon={<Printer size={16} color="#FFFFFF" />}
                 style={{ flex: 1 }}
               />
               <Button
-                title="Close"
+                title="Share Text"
                 variant="outline"
-                onPress={() => setShowSlip(false)}
+                onPress={() => void handleShareSlip()}
+                leftIcon={<Share2 size={16} color={c.nsuNavy} />}
                 style={{ flex: 1 }}
               />
             </View>
+            <Button
+              title="Close"
+              variant="outline"
+              onPress={() => setShowSlip(false)}
+              style={{ marginBottom: Spacing.md }}
+            />
           </ScrollView>
         </Modal>
       </SafeAreaView>
@@ -1368,6 +1522,23 @@ function PreferencesModal({
 }
 
 // Helper functions
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
 function getTimeWindowLabel(value: TimeWindowOption): string {
   return TIME_WINDOWS.find((t) => t.value === value)?.label ?? value;
 }

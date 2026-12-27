@@ -38,6 +38,7 @@ import type {
   AdminDatabaseTable,
   CatalogInfo,
   AssistantResponse,
+  AssistantHistoryMessage,
   StudentDraftPlanResponse,
 } from '@/types/api';
 
@@ -173,25 +174,26 @@ export const authApi = {
       profile?: AuthSessionResponse['profile'];
     };
     const profile = response.profile ?? session.profile;
-    const studentId = session.studentId || profile?.studentId || cached?.studentId || '';
-    const isCseId = session.role === 'student' && /^\d{10}$/.test(studentId) && studentId.endsWith('42');
+    const studentId = session.studentId || profile?.studentId || '';
+    // Program fields are authoritative from GET /api/auth/me only — never
+    // inferred from the ID suffix and never carried over from a stale cache.
+    const programCode =
+      session.programCode ??
+      profile?.program?.programCode ??
+      profile?.programCode ??
+      null;
+    const programName =
+      session.programName ??
+      profile?.program?.programName ??
+      profile?.programName ??
+      null;
     const hydratedSession: AuthSession = {
       ...cached,
       ...session,
       studentId,
       name: session.name ?? profile?.name ?? cached?.name,
-      programCode: isCseId
-        ? 'CSE'
-        : session.programCode ??
-          profile?.program?.programCode ??
-          profile?.programCode ??
-          cached?.programCode,
-      programName: isCseId
-        ? 'BS in Computer Science & Engineering (CSE)'
-        : session.programName ??
-          profile?.program?.programName ??
-          profile?.programName ??
-          cached?.programName,
+      programCode: programCode ?? undefined,
+      programName: programName ?? undefined,
     };
     await setStoredSession(hydratedSession);
     return hydratedSession;
@@ -485,10 +487,16 @@ export const adminApi = {
 
 // SmartAdvisor AI Assistant API
 export const assistantApi = {
-  async ask(message: string): Promise<AssistantResponse> {
+  async ask(
+    message: string,
+    history: AssistantHistoryMessage[] = []
+  ): Promise<AssistantResponse> {
     return request<AssistantResponse>(ENDPOINTS.assistant.ask, {
       method: 'POST',
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({
+        message,
+        ...(history.length > 0 ? { history: history.slice(-6) } : {}),
+      }),
     });
   },
 };

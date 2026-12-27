@@ -22,6 +22,7 @@ import { LoadingSpinner, Spacing, BorderRadius } from '@/components/UI';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { AssistantModal } from '@/components/AssistantModal';
 import { CURRENT_TERM } from '@/constants/api';
+import { isValidNsuStudentId } from '@/lib/nsu-student-id';
 import { studentApi } from '@/lib/api';
 import {
   addMobileNotification,
@@ -99,7 +100,7 @@ const NAV_ITEMS: {
   {
     name: 'faculty',
     href: '/(tabs)/faculty',
-    label: 'My & Dept Courses',
+    label: 'Dept Courses',
     subtitle: 'Sections & room-aware capacity',
     icon: Users,
     roles: ['faculty'],
@@ -207,7 +208,7 @@ function HeaderMenuButton({ onPress }: { onPress: () => void }) {
 }
 
 export default function TabsLayout() {
-  const { session, isReady, logout } = useAuth();
+  const { session, isReady, logout, syncNow } = useAuth();
   const { colors, isDark } = useTheme();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -220,6 +221,12 @@ export default function TabsLayout() {
   const [undoingNotificationId, setUndoingNotificationId] = useState<string | null>(null);
   const role = session?.role ?? 'student';
   const isFacultyRole = role === 'faculty' || role.startsWith('chair_');
+
+  // Refresh the central profile / transcript / draft / enrollments whenever a
+  // tab gains focus so mobile matches the Web portal in real time.
+  useEffect(() => {
+    if (session?.token) void syncNow();
+  }, [pathname, session?.token, syncNow]);
 
   useEffect(() => {
     const email = session?.email?.trim().toLowerCase();
@@ -261,6 +268,10 @@ export default function TabsLayout() {
   }
 
   if (!session) {
+    return <Redirect href="/login" />;
+  }
+
+  if (session.role === 'student' && !isValidNsuStudentId(session.studentId)) {
     return <Redirect href="/login" />;
   }
 
@@ -389,7 +400,7 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="faculty"
           options={{
-            title: 'My & Dept Courses',
+            title: 'Dept Courses',
             href: isFacultyRole ? undefined : null,
             tabBarIcon: ({ color, focused }) => (
               <Users size={24} color={color} strokeWidth={focused ? 2.5 : 2} />
