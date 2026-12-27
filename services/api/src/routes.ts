@@ -186,22 +186,29 @@ function bearerToken(req: Request): string | null {
   return match ? match[1].trim() : null;
 }
 
-/** Load-test virtual accounts (loadtest.01..99@northsouth.edu). */
-const LOAD_TEST_EMAIL = /^loadtest\.(?:0[1-9]|[1-9]\d)@northsouth\.edu$/;
+/**
+ * Virtual load-test accounts:
+ *   loadtest.01..99@northsouth.edu        (scripts/ai-load-test.mjs)
+ *   swarm.student01..99@northsouth.edu    (scripts/visual-ai-swarm.mjs)
+ */
+const LOAD_TEST_EMAIL =
+  /^(?:loadtest\.(?:0[1-9]|[1-9]\d)|swarm\.student(?:0[1-9]|[1-9]\d))@northsouth\.edu$/;
 const LOAD_TEST_FORBIDDEN_MESSAGE =
   'Load-test OTP bypass requires a valid x-load-test-secret header (or loopback local development without a proxy).';
 
 /**
- * Guards the no-email OTP path used by scripts/ai-load-test.mjs.
+ * Guards the no-email OTP path used by scripts/ai-load-test.mjs and
+ * scripts/visual-ai-swarm.mjs.
  *
  * Hosted demos must configure LOAD_TEST_SECRET on the API and send the same
- * value in `x-load-test-secret`; local loopback dev works without a secret.
- * This keeps Brevo email quota untouched during load tests.
+ * value in `x-load-test-secret` (or legacy `x-loadtest-secret`); local
+ * loopback dev works without a secret. This keeps Brevo email quota untouched
+ * during load tests.
  */
 function loadTestAccess(req: Request): { allowed: boolean; mode?: 'secret' | 'loopback' } {
   const configured = process.env.LOAD_TEST_SECRET?.trim();
   if (configured) {
-    const provided = (req.header('x-loadtest-secret') ?? '').trim();
+    const provided = (req.header('x-load-test-secret') ?? req.header('x-loadtest-secret') ?? '').trim();
     if (!provided) return { allowed: false };
     const providedBuffer = Buffer.from(provided);
     const configuredBuffer = Buffer.from(configured);
@@ -287,7 +294,7 @@ export function buildRouter(services: AppServices): Router {
       enabled: true,
       mode: access.mode,
       maxUsers: 99,
-      emailPattern: 'loadtest.NN@northsouth.edu'
+      emailPattern: 'loadtest.NN / swarm.studentNN @northsouth.edu'
     });
   });
 

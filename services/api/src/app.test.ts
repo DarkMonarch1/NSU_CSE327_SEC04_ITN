@@ -292,6 +292,14 @@ describe('load-test auth guard', () => {
       expect(updated.body.session.programName).toBe(
         'B.Sc. in Computer Science & Engineering (CSE)'
       );
+
+      // The visual Playwright swarm uses swarm.studentNN accounts through the same guard.
+      const swarmOtp = await request(app)
+        .post('/api/auth/otp/request')
+        .set('x-loadtest-secret', 'loadtest-secret')
+        .send({ email: 'swarm.student06@northsouth.edu' });
+      expect(swarmOtp.status).toBe(200);
+      expect(swarmOtp.body.demoCode).toMatch(/^\d{6}$/);
     } finally {
       if (previous === undefined) delete process.env.LOAD_TEST_SECRET;
       else process.env.LOAD_TEST_SECRET = previous;
