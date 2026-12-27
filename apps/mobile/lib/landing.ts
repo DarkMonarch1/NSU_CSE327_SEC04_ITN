@@ -2,7 +2,7 @@
  * Role-aware landing route for the mobile tab navigator.
  * Each role only sees its own dedicated bottom tabs:
  *  - Student  -> Course Radar, Auto-Advisor, Transcript
- *  - Faculty / Chairman -> My & Dept Courses, Seat Requests, Exceptions
+ *  - Faculty / Chairman -> Dept Courses, Seat Requests, Exceptions
  *  - Admin    -> System Health, Student Timers, DB Quick-Edit
  */
 export function landingHrefForRole(

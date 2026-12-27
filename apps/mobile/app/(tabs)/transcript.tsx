@@ -19,6 +19,7 @@ import {
 import { Text } from '@/components/Primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
+import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import {
   catalogApi,
@@ -97,6 +98,7 @@ export default function TranscriptScreen() {
   const [academicRecord, setAcademicRecord] = useState<AcademicRecord | null>(null);
   const [completedCourses, setCompletedCourses] = useState<CompletedCourse[]>([]);
   const [isLoadingTranscript, setIsLoadingTranscript] = useState(true);
+  const [hasLocalEdits, setHasLocalEdits] = useState(false);
 
   const isStudent = session?.role === 'student';
 
@@ -117,26 +119,41 @@ export default function TranscriptScreen() {
     staleTime: 1000 * 60 * 10,
   });
 
-  const loadTranscript = useCallback(async () => {
+  // Shared query cache is hydrated by AuthProvider on sign-in, tab focus,
+  // app resume and SSE updates, keeping mobile identical to the Web portal.
+  const completedRecordQuery = useQuery({
+    queryKey: ['completedCourses', session?.studentId],
+    queryFn: () => studentApi.getCompletedCourses(),
+    enabled: isStudent,
+    staleTime: 1000 * 30,
+  });
+  const remoteRecord = completedRecordQuery.data;
+
+  useEffect(() => {
     if (!isStudent) {
       setIsLoadingTranscript(false);
       return;
     }
-    setIsLoadingTranscript(true);
-    try {
-      const record = await studentApi.getCompletedCourses();
-      setAcademicRecord(record);
-      setCompletedCourses(record.completedCourses ?? []);
-    } catch (error) {
-      console.error('Failed to load transcript:', error);
-    } finally {
-      setIsLoadingTranscript(false);
-    }
-  }, [isStudent]);
+    if (!remoteRecord) return;
+    if (hasLocalEdits) return;
+    setAcademicRecord(remoteRecord);
+    setCompletedCourses(remoteRecord.completedCourses ?? []);
+    setIsLoadingTranscript(false);
+  }, [isStudent, remoteRecord, hasLocalEdits]);
 
   useEffect(() => {
-    loadTranscript();
-  }, [loadTranscript]);
+    if (completedRecordQuery.isError) {
+      setIsLoadingTranscript(false);
+    }
+  }, [completedRecordQuery.isError]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isStudent) {
+        void completedRecordQuery.refetch();
+      }
+    }, [isStudent, completedRecordQuery.refetch])
+  );
 
   useEffect(() => {
     setVisibleCount(LOGGER_PAGE_SIZE);
@@ -271,6 +288,7 @@ export default function TranscriptScreen() {
       credits: resolveNsuCredits(course.code, course.credits),
     };
 
+    setHasLocalEdits(true);
     setCompletedCourses((prev) => [...prev, newCourse]);
   };
 
@@ -285,6 +303,7 @@ export default function TranscriptScreen() {
       Alert.alert('Course already recorded', `${code} is already in your transcript.`);
       return;
     }
+    setHasLocalEdits(true);
     setCompletedCourses((previous) => [
       ...previous,
       {
@@ -302,10 +321,12 @@ export default function TranscriptScreen() {
   };
 
   const handleRemoveCourse = (code: string) => {
+    setHasLocalEdits(true);
     setCompletedCourses((prev) => prev.filter((item) => item.code !== code));
   };
 
   const handleGradeChange = (code: string, grade: string) => {
+    setHasLocalEdits(true);
     setCompletedCourses((prev) =>
       prev.map((item) => (item.code === code ? { ...item, grade, isWaiver: grade === 'Waiver' } : item))
     );
@@ -320,6 +341,8 @@ export default function TranscriptScreen() {
       const updated = await studentApi.saveCompletedCourses(completedCourses);
       setAcademicRecord(updated);
       setCompletedCourses(updated.completedCourses ?? completedCourses);
+      setHasLocalEdits(false);
+      queryClient.setQueryData(['completedCourses', session?.studentId], updated);
       await refreshSession();
       queryClient.invalidateQueries({ queryKey: ['autoAdvise'] });
       Alert.alert('Success', 'Transcript saved successfully!');
@@ -345,6 +368,8 @@ export default function TranscriptScreen() {
       const imported = await studentApi.importRds3Pdf(await fileResponse.arrayBuffer());
       setAcademicRecord(imported.record);
       setCompletedCourses(imported.record.completedCourses ?? []);
+      setHasLocalEdits(false);
+      queryClient.setQueryData(['completedCourses', session?.studentId], imported.record);
       await refreshSession();
       queryClient.invalidateQueries({ queryKey: ['completedCourses'] });
       Alert.alert(
@@ -445,9 +470,11 @@ export default function TranscriptScreen() {
             <View style={styles.importRow}>
               <View style={styles.importCopy}>
                 <FileText size={20} color={c.nsuTeal} />
-                <View style={{ flex: 1 }}>
+                <View style={styles.importTextWrap}>
                   <Text style={styles.importTitle}>NSU RDS3 Grade History</Text>
-                  <Text style={styles.importSubtitle}>Import a grade-history PDF into your transcript</Text>
+                  <Text style={styles.importSubtitle}>
+                    Import a grade-history PDF into your transcript
+                  </Text>
                 </View>
               </View>
               <TouchableOpacity
@@ -455,15 +482,15 @@ export default function TranscriptScreen() {
                 disabled={isImporting}
                 onPress={() => void handleRds3Upload()}
                 activeOpacity={0.85}
-                accessibilityLabel="Upload RDS3 PDF"
+                accessibilityLabel="Upload PDF"
               >
                 {isImporting ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Upload size={15} color="#FFFFFF" />
+                  <Upload size={14} color="#FFFFFF" />
                 )}
-                <Text style={styles.uploadButtonText}>
-                  {isImporting ? 'Importing...' : 'Upload RDS3 PDF'}
+                <Text style={styles.uploadButtonText} numberOfLines={1}>
+                  {isImporting ? 'Importing...' : 'Upload PDF'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -507,7 +534,7 @@ export default function TranscriptScreen() {
               </Text>
               <Text style={{ ...Typography.caption, color: c.textSecondary, marginTop: Spacing.xs }}>
                 Default {session.defaultSemestersLeft} semesters left • about{' '}
-                {Math.ceil(remainingCredits / Math.max(1, targetSemestersLeft))} Cr/sem
+                {cappedPacingCredits} Cr/sem (max {maxCredits})
               </Text>
               <Select
                 label="Target semesters to graduate"
@@ -773,7 +800,10 @@ export default function TranscriptScreen() {
           <Button
             title="Refresh from Server"
             variant="outline"
-            onPress={loadTranscript}
+            onPress={() => {
+              setHasLocalEdits(false);
+              void completedRecordQuery.refetch();
+            }}
             style={{ marginTop: Spacing.sm }}
           />
         </ScrollView>
@@ -956,32 +986,35 @@ const createStyles = (c: ThemeColors) => StyleSheet.create({
     marginBottom: Spacing.md,
   },
   importRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    alignItems: 'stretch',
     gap: Spacing.sm,
   },
   importCopy: {
-    flex: 1,
-    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    minWidth: 0,
+  },
+  importTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   uploadButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    alignSelf: 'flex-start',
+    gap: 6,
     backgroundColor: c.nsuTeal,
-    paddingVertical: 11,
-    paddingHorizontal: 16,
-    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
   },
   uploadButtonText: {
     ...Typography.captionBold,
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
   },
   importTitle: {
     ...Typography.bodyBold,

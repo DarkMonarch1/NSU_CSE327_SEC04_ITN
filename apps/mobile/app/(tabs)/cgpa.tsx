@@ -62,9 +62,9 @@ export default function CgpaCalculatorScreen() {
   const [projectedGrades, setProjectedGrades] = useState<Record<string, string>>({});
 
   const completedQuery = useQuery({
-    queryKey: ['completed-courses', session?.email],
+    queryKey: ['completedCourses', session?.studentId],
     queryFn: () => studentApi.getCompletedCourses(),
-    enabled: !!session,
+    enabled: !!session && session.role === 'student',
   });
 
   const completedCourses = completedQuery.data?.completedCourses ?? [];
