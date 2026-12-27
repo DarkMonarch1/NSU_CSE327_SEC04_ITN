@@ -5,8 +5,8 @@ import { AuthSession } from '../../ports';
 import {
   AssistantService,
   ASSISTANT_SCOPE_REFUSAL,
-  GROQ_CHAT_ENDPOINT,
-  GROQ_MODEL,
+  GEMINI_GENERATE_CONTENT_ENDPOINT,
+  GEMINI_MODEL,
   isOnTopicQuestion
 } from './assistant.service';
 
@@ -33,36 +33,57 @@ function createService(overrides: {
   });
 }
 
+const baseSession = {
+  issuedAt: new Date().toISOString(),
+  expiresAt: new Date(Date.now() + 60_000).toISOString()
+};
+
 const studentSession: AuthSession = {
+  ...baseSession,
   token: 'student-ratul-session',
   studentId: '2412159042',
   email: 'jihanur.ratul.241@northsouth.edu',
-  role: 'student',
-  issuedAt: new Date().toISOString(),
-  expiresAt: new Date(Date.now() + 60_000).toISOString()
+  role: 'student'
 };
 
 const facultySession: AuthSession = {
+  ...baseSession,
   token: 'itn-faculty-session',
   studentId: '',
   email: 'intisar.naheen@northsouth.edu',
-  role: 'faculty',
-  issuedAt: new Date().toISOString(),
-  expiresAt: new Date(Date.now() + 60_000).toISOString()
+  role: 'faculty'
 };
 
-function groqResponse(content: string): Response {
+const chairEceSession: AuthSession = {
+  ...baseSession,
+  token: 'chair-ece-session',
+  studentId: '',
+  email: 'chair.ece@northsouth.edu',
+  role: 'chair_ece'
+};
+
+const adminSession: AuthSession = {
+  ...baseSession,
+  token: 'admin-registrar-session',
+  studentId: '',
+  email: 'admin.registrar@northsouth.edu',
+  role: 'admin'
+};
+
+function geminiResponse(text: string): Response {
   return new Response(
-    JSON.stringify({ choices: [{ message: { content } }] }),
+    JSON.stringify({
+      candidates: [{ content: { parts: [{ text }] } }]
+    }),
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   );
 }
 
 describe('SmartAdvisor assistant guardrail', () => {
-  it('refuses off-topic queries before calling Groq', async () => {
-    const fetchMock = vi.fn(async () => groqResponse('should not be used'));
+  it('refuses clearly off-topic queries before calling Gemini', async () => {
+    const fetchMock = vi.fn(async () => geminiResponse('should not be used'));
     const service = createService({
-      getApiKey: () => 'test-groq-key',
+      getApiKey: () => 'test-gemini-key',
       fetchImpl: fetchMock as unknown as typeof fetch
     });
 
@@ -82,13 +103,14 @@ describe('SmartAdvisor assistant guardrail', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('classifies SmartAdvisor/NSU advising questions as on-topic', () => {
+  it('does not falsely reject ambiguous SmartAdvisor/NSU questions', () => {
+    expect(isOnTopicQuestion('okay how do I change my name and Id?')).toBe(true);
+    expect(isOnTopicQuestion('can I not edit the database tables from phone?')).toBe(true);
     expect(isOnTopicQuestion('How does Auto-Advisor work?')).toBe(true);
     expect(isOnTopicQuestion('What are the prerequisites for CSE 327?')).toBe(true);
     expect(isOnTopicQuestion('How do I request a full seat?')).toBe(true);
     expect(isOnTopicQuestion('What are NSU lab & 499 credits?')).toBe(true);
     expect(isOnTopicQuestion('How do I upload my RDS3 PDF?')).toBe(true);
-    expect(isOnTopicQuestion('can I not edit the database tables from phone?')).toBe(true);
     expect(isOnTopicQuestion('What is the tuition fee for batch 241?')).toBe(true);
     expect(isOnTopicQuestion('What is the batch timeline for 241?')).toBe(true);
     expect(isOnTopicQuestion('How do student timers work for admin?')).toBe(true);
@@ -97,11 +119,11 @@ describe('SmartAdvisor assistant guardrail', () => {
   });
 });
 
-describe('SmartAdvisor assistant Groq grounding', () => {
-  it('calls Groq with the grounded system prompt and live Term 271 matches', async () => {
-    const fetchMock = vi.fn(async () => groqResponse('CSE 327 needs CSE 215.'))
+describe('SmartAdvisor assistant Gemini grounding', () => {
+  it('calls Gemini gemini-2.5-flash with grounded role-locked system prompt', async () => {
+    const fetchMock = vi.fn(async () => geminiResponse('CSE 327 needs CSE 215.'));
     const service = createService({
-      getApiKey: () => 'test-groq-key',
+      getApiKey: () => 'test-gemini-key',
       fetchImpl: fetchMock as unknown as typeof fetch
     });
 
@@ -110,27 +132,33 @@ describe('SmartAdvisor assistant Groq grounding', () => {
       message: 'What are the prerequisites for CSE 327 in Term 271?'
     });
 
-    expect(result).toEqual({ answer: 'CSE 327 needs CSE 215.', source: 'groq' });
+    expect(result).toEqual({ answer: 'CSE 327 needs CSE 215.', source: 'gemini' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(GROQ_CHAT_ENDPOINT);
-    expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer test-groq-key');
+    expect(url.startsWith(GEMINI_GENERATE_CONTENT_ENDPOINT)).toBe(true);
+    expect(url).toContain('https://generativelanguage.googleapis.com');
+    expect(url).toContain('gemini-2.5-flash');
+    expect(url).toContain('key=test-gemini-key');
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('test-gemini-key');
 
     const body = JSON.parse(String(init.body)) as {
-      model: string;
-      temperature: number;
-      max_tokens: number;
-      messages: Array<{ role: string; content: string }>;
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+      generationConfig: { temperature: number; maxOutputTokens: number };
     };
-    expect(body.model).toBe(GROQ_MODEL);
-    expect(body.model).toBe('llama-3.1-8b-instant');
-    expect(body.temperature).toBe(0.2);
-    expect(body.max_tokens).toBe(450);
+    expect(GEMINI_MODEL).toBe('gemini-2.5-flash');
+    expect(body.generationConfig.temperature).toBe(0.1);
+    expect(body.contents[0]).toEqual({
+      role: 'user',
+      parts: [{ text: 'What are the prerequisites for CSE 327 in Term 271?' }]
+    });
 
-    const systemPrompt = body.messages[0].content;
-    expect(body.messages[0].role).toBe('system');
+    const systemPrompt = body.systemInstruction.parts[0].text;
+    expect(systemPrompt).toContain('STUDENT');
+    expect(systemPrompt).toContain('role-locked');
+    expect(systemPrompt).toContain('Edit ID badge');
+    expect(systemPrompt).toContain('10-digit NSU ID');
     expect(systemPrompt).toContain('CSE 327');
     expect(systemPrompt).toContain('CSE 215');
     expect(systemPrompt).toContain('CSE327-01');
@@ -141,13 +169,42 @@ describe('SmartAdvisor assistant Groq grounding', () => {
     expect(systemPrompt).toContain('RDS3');
     expect(systemPrompt).toContain('Milestone First');
     expect(systemPrompt).toContain('room-aware seat expansion');
+    expect(systemPrompt).toContain('18 NSU programs');
+    expect(systemPrompt).toContain('6,500 BDT/credit');
+    expect(systemPrompt).toContain('8,000 BDT/credit');
+    expect(systemPrompt).toContain('9,500 BDT');
     expect(systemPrompt).toContain(ASSISTANT_SCOPE_REFUSAL);
   });
 
-  it('falls back deterministically when Groq fails or returns an error', async () => {
+  it('locks the Gemini system prompt to the authenticated role', async () => {
+    const fetchMock = vi.fn(async () => geminiResponse('ok'));
+    const service = createService({
+      getApiKey: () => 'test-gemini-key',
+      fetchImpl: fetchMock as unknown as typeof fetch
+    });
+
+    await service.ask({ session: facultySession, message: 'How does Auto-Advisor work?' });
+    await service.ask({ session: adminSession, message: 'How do DB quick edits work?' });
+
+    const prompts = fetchMock.mock.calls.map((call) => {
+      const body = JSON.parse(String((call as unknown as [string, RequestInit])[1].body)) as {
+        systemInstruction: { parts: Array<{ text: string }> };
+      };
+      return body.systemInstruction.parts[0].text;
+    });
+    expect(prompts[0]).toContain('FACULTY / CHAIRMAN');
+    expect(prompts[0]).toContain('CSE & EEE for chair_ece');
+    expect(prompts[0]).toContain('room-aware');
+    expect(prompts[0]).toContain('Seat-request approvals');
+    expect(prompts[1]).toContain('ADMIN');
+    expect(prompts[1]).toContain('15 NSU Department Chairman roles');
+    expect(prompts[1]).toContain('Mobile DB Quick-Edit');
+  });
+
+  it('falls back deterministically when Gemini fails or throws', async () => {
     const failingFetch = vi.fn(async () => new Response('rate limited', { status: 429 }));
     const failed = await createService({
-      getApiKey: () => 'test-groq-key',
+      getApiKey: () => 'test-gemini-key',
       fetchImpl: failingFetch as unknown as typeof fetch
     }).ask({
       session: studentSession,
@@ -161,7 +218,7 @@ describe('SmartAdvisor assistant Groq grounding', () => {
       throw new Error('network down');
     });
     const thrown = await createService({
-      getApiKey: () => 'test-groq-key',
+      getApiKey: () => 'test-gemini-key',
       fetchImpl: throwingFetch as unknown as typeof fetch
     }).ask({
       session: facultySession,
@@ -173,8 +230,100 @@ describe('SmartAdvisor assistant Groq grounding', () => {
   });
 });
 
-describe('SmartAdvisor assistant deterministic fallback', () => {
+describe('SmartAdvisor assistant role-locked deterministic fallback', () => {
   const service = createService({ getApiKey: () => undefined });
+
+  it('helps a student edit Name & 10-digit NSU ID via the Edit ID badge', async () => {
+    const result = await service.ask({
+      session: studentSession,
+      message: 'okay how do I change my name and Id?'
+    });
+    expect(result.source).toBe('fallback');
+    expect(result.answer).toContain('Edit ID badge');
+    expect(result.answer).toContain('Dashboard');
+    expect(result.answer).toContain('Profile');
+    expect(result.answer).toContain('Name');
+    expect(result.answer).toContain('10-digit NSU ID');
+  });
+
+  it('refuses student attempts to edit database tables and points to Admin-only Quick-Edit', async () => {
+    const result = await service.ask({
+      session: studentSession,
+      message: 'can I not edit the database tables from phone?'
+    });
+    expect(result.source).toBe('fallback');
+    expect(result.answer).toContain('No — students cannot edit database tables');
+    expect(result.answer).toContain('Admin accounts');
+    expect(result.answer).toContain('Web Admin Hub');
+    expect(result.answer).toContain('Mobile DB Quick-Edit tab');
+    expect(result.answer).toContain('users');
+    expect(result.answer).toContain('courses');
+    expect(result.answer).toContain('sections');
+    expect(result.answer).toContain('seat_requests');
+  });
+
+  it('refuses faculty/admin cross-role actions and allows admin DB Quick-Edit', async () => {
+    const facultyDb = await service.ask({
+      session: facultySession,
+      message: 'can I not edit the database tables from phone?'
+    });
+    expect(facultyDb.source).toBe('fallback');
+    expect(facultyDb.answer).toContain('No — faculty/chairman accounts cannot edit database tables');
+    expect(facultyDb.answer).toContain('Web Admin Hub');
+    expect(facultyDb.answer).toContain('Mobile DB Quick-Edit tab');
+
+    const adminDb = await service.ask({
+      session: adminSession,
+      message: 'can I not edit the database tables from phone?'
+    });
+    expect(adminDb.source).toBe('fallback');
+    expect(adminDb.answer).toContain('Yes — Admin accounts');
+    expect(adminDb.answer).toContain('Mobile DB Quick-Edit tab');
+    expect(adminDb.answer).toContain('seat_requests');
+
+    const studentTimer = await service.ask({
+      session: adminSession,
+      message: 'How do student timers work for admin?'
+    });
+    expect(studentTimer.answer).toContain('Student Timers tab');
+    expect(studentTimer.answer).toContain('credit limit');
+    expect(studentTimer.answer).toContain('/api/admin/students/advising-windows');
+
+    const studentTry = await service.ask({
+      session: studentSession,
+      message: 'How do I reset the advising timer and override credit limit?'
+    });
+    expect(studentTry.answer).toContain('Admin-only');
+    expect(studentTry.answer).toContain('cannot reset timers');
+  });
+
+  it('refuses student approval actions and explains faculty/chair scope', async () => {
+    const studentTry = await service.ask({
+      session: studentSession,
+      message: 'How do I approve a full seat request and expand capacity?'
+    });
+    expect(studentTry.source).toBe('fallback');
+    expect(studentTry.answer).toContain('As a student you cannot approve seat requests');
+    expect(studentTry.answer).toContain('intisar.naheen@northsouth.edu');
+
+    const tabs = await service.ask({
+      session: chairEceSession,
+      message: 'What tabs do faculty and chairman get on mobile?'
+    });
+    expect(tabs.source).toBe('fallback');
+    expect(tabs.answer).toContain('Dept Courses');
+    expect(tabs.answer).toContain('Seat Requests');
+    expect(tabs.answer).toContain('Exceptions');
+    expect(tabs.answer).toContain('chair_ece');
+    expect(tabs.answer).toContain('CSE and EEE');
+
+    const adminOnlyAssign = await service.ask({
+      session: facultySession,
+      message: 'How do I assign the 15 NSU Department Chairman roles?'
+    });
+    expect(adminOnlyAssign.answer).toContain('Admin-only');
+    expect(adminOnlyAssign.answer).toContain('chair_ece');
+  });
 
   it('answers Auto-Advisor questions using built-in knowledge', async () => {
     const result = await service.ask({
@@ -242,20 +391,6 @@ describe('SmartAdvisor assistant deterministic fallback', () => {
     expect(result.answer).toContain('Senior');
   });
 
-  it('answers database quick-edit-from-phone questions accurately', async () => {
-    const result = await service.ask({
-      session: facultySession,
-      message: 'can I not edit the database tables from phone?'
-    });
-    expect(result.source).toBe('fallback');
-    expect(result.answer).toContain('Web Admin Hub');
-    expect(result.answer).toContain('Mobile DB Quick-Edit tab');
-    expect(result.answer).toContain('users');
-    expect(result.answer).toContain('courses');
-    expect(result.answer).toContain('sections');
-    expect(result.answer).toContain('seat_requests');
-  });
-
   it('answers tuition, batch timeline and mobile role-tab questions', async () => {
     const tuition = await service.ask({
       session: studentSession,
@@ -273,15 +408,6 @@ describe('SmartAdvisor assistant deterministic fallback', () => {
     expect(batch.source).toBe('fallback');
     expect(batch.answer).toContain('Bi-Semester');
     expect(batch.answer).toContain('Tri-Semester');
-
-    const tabs = await service.ask({
-      session: facultySession,
-      message: 'What tabs do faculty and chairman get on mobile?'
-    });
-    expect(tabs.source).toBe('fallback');
-    expect(tabs.answer).toContain('My & Dept Courses');
-    expect(tabs.answer).toContain('Seat Requests');
-    expect(tabs.answer).toContain('Exceptions');
   });
 
   it('rejects a blank message with a ValidationError', async () => {
