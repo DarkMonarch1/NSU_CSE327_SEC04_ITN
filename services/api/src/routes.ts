@@ -38,7 +38,7 @@ import {
 } from './domain/nsu-programs';
 import { decodeNsuBatch, realisticSemestersNeeded, recommendedCreditsPerSemester } from './domain/nsu-batch';
 import { resolveTuitionRatePerCredit } from './domain/nsu-tuition';
-import { extractRds3CourseGrades } from './modules/student/rds3-parser';
+import { extractRds3CourseGrades, extractRds3Summary } from './modules/student/rds3-parser';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import {
   normalizeCourseCode,
@@ -622,27 +622,60 @@ export function buildRouter(services: AppServices): Router {
         titleMap.set(code, course.title);
       }
 
-      const merged = new Map<string, { code: string; grade: string; credits: number }>();
+      type MergedCourse = {
+        code: string;
+        grade: string;
+        credits: number;
+        title?: string;
+        isWaiver?: boolean;
+      };
+      const mergeKey = (code: string, isWaiver: boolean) => {
+        const normalized = code.trim().toUpperCase();
+        return isWaiver ? `waiver::${normalized}` : normalized;
+      };
+      const merged = new Map<string, MergedCourse>();
       for (const course of existingRecord.completedCourses) {
         const code = String(course.code).trim().toUpperCase();
         if (!code) continue;
-        merged.set(code, {
+        const rawGrade = String(course.grade ?? 'A').trim().toUpperCase() || 'A';
+        const isWaiver = course.isWaiver === true || rawGrade === 'WAIVER' || rawGrade === 'WAIVER ';
+        const storedCredits = Number(course.credits);
+        const credits = Number.isFinite(storedCredits) && storedCredits > 0
+          ? storedCredits
+          : creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3);
+        const entry: MergedCourse = {
           code,
-          grade: String(course.grade ?? 'A').trim().toUpperCase() || 'A',
-          credits: creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3)
-        });
+          grade: isWaiver ? 'Waiver' : rawGrade,
+          credits,
+          ...(course.title ? { title: course.title } : {}),
+          ...(isWaiver ? { isWaiver: true } : {})
+        };
+        merged.set(mergeKey(code, isWaiver), entry);
       }
 
-      const addedCourses: Array<{ code: string; grade: string; credits: number }> = [];
+      const addedCourses: MergedCourse[] = [];
       for (const pair of pairs) {
         const code = pair.code.trim().toUpperCase();
-        const entry = {
+        const isWaiver = pair.isWaiver === true || pair.grade.trim().toUpperCase() === 'WAIVER';
+        const parsedCredits = Number(pair.credits);
+        const credits = Number.isFinite(parsedCredits) && parsedCredits > 0
+          ? parsedCredits
+          : creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3);
+        const title = resolveCourseTitle(
           code,
-          grade: pair.grade,
-          credits: creditMap.get(normalizeCourseCode(code)) ?? resolveNsuCredits(code, 3)
+          pair.title,
+          titleMap.get(normalizeCourseCode(code))
+        );
+        const entry: MergedCourse = {
+          code,
+          grade: isWaiver ? 'Waiver' : pair.grade.trim().toUpperCase(),
+          credits,
+          ...(title ? { title } : {}),
+          ...(isWaiver ? { isWaiver: true } : {})
         };
-        if (!merged.has(code)) addedCourses.push(entry);
-        merged.set(code, entry);
+        const key = mergeKey(code, isWaiver);
+        if (!merged.has(key)) addedCourses.push(entry);
+        merged.set(key, entry);
       }
 
       const completed = Array.from(merged.values());
@@ -650,14 +683,23 @@ export function buildRouter(services: AppServices): Router {
         ...course,
         title: resolveCourseTitle(
           course.code,
-          undefined,
+          course.title,
           titleMap.get(normalizeCourseCode(course.code))
         )
       }));
-      const { creditsCompleted, cgpa } = summarizeTranscript(completed);
+      const rowSummary = summarizeTranscript(completed);
+      const headerSummary = extractRds3Summary(extractedText);
+      const useHeaderSummary =
+        existingRecord.completedCourses.length === 0 &&
+        headerSummary?.creditsCompleted !== undefined &&
+        headerSummary?.cgpa !== undefined;
+      const creditsCompleted = useHeaderSummary
+        ? headerSummary!.creditsCompleted!
+        : rowSummary.creditsCompleted;
+      const cgpa = useHeaderSummary ? headerSummary!.cgpa! : rowSummary.cgpa;
       const record: AcademicRecord = {
         studentId: session.studentId,
-        completedCourses: completed.map(({ code, grade }) => ({ code, grade })),
+        completedCourses: completed,
         creditsCompleted,
         cgpa
       };
