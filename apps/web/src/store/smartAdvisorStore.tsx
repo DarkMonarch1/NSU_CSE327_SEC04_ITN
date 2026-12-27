@@ -42,10 +42,11 @@ const NSU_GRADE_POINTS: Record<string, number> = {
   F: 0.0
 };
 
-export function standingForCredits(credits: number): string {
-  if (credits >= 90) return 'Senior';
-  if (credits >= 60) return 'Junior';
-  if (credits >= 30) return 'Sophomore';
+export function standingForCredits(credits: number, totalCredits = 130): string {
+  const ratio = totalCredits > 0 ? credits / totalCredits : 0;
+  if (ratio >= 0.75) return 'Senior';
+  if (ratio >= 0.5) return 'Junior';
+  if (ratio >= 0.25) return 'Sophomore';
   return 'Freshman';
 }
 

@@ -86,6 +86,7 @@ export function SmartAdvisorAssistant() {
     setMessages((previous) => [...previous, { id: userId, role: 'user', content: question }]);
     setSending(true);
 
+
     try {
       const result = await api.askAssistant(token, question, history);
       setMessages((previous) => [
