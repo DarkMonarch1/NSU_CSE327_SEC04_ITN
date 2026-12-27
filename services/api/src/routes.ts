@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import express, { Router, Request, Response, NextFunction } from 'express';
 import { AppServices, CURRENT_TERM_CODE } from './container';
 import {
@@ -185,6 +186,42 @@ function bearerToken(req: Request): string | null {
   return match ? match[1].trim() : null;
 }
 
+/** Load-test virtual accounts (loadtest.01..99@northsouth.edu). */
+const LOAD_TEST_EMAIL = /^loadtest\.(?:0[1-9]|[1-9]\d)@northsouth\.edu$/;
+const LOAD_TEST_FORBIDDEN_MESSAGE =
+  'Load-test OTP bypass requires a valid x-load-test-secret header (or loopback local development without a proxy).';
+
+/**
+ * Guards the no-email OTP path used by scripts/ai-load-test.mjs.
+ *
+ * Hosted demos must configure LOAD_TEST_SECRET on the API and send the same
+ * value in `x-load-test-secret`; local loopback dev works without a secret.
+ * This keeps Brevo email quota untouched during load tests.
+ */
+function loadTestAccess(req: Request): { allowed: boolean; mode?: 'secret' | 'loopback' } {
+  const configured = process.env.LOAD_TEST_SECRET?.trim();
+  if (configured) {
+    const provided = (req.header('x-loadtest-secret') ?? '').trim();
+    if (!provided) return { allowed: false };
+    const providedBuffer = Buffer.from(provided);
+    const configuredBuffer = Buffer.from(configured);
+    const matches =
+      providedBuffer.length === configuredBuffer.length &&
+      timingSafeEqual(providedBuffer, configuredBuffer);
+    return matches ? { allowed: true, mode: 'secret' } : { allowed: false };
+  }
+
+  if (process.env.NODE_ENV === 'production') return { allowed: false };
+  if (req.header('x-forwarded-for')) return { allowed: false };
+  const address = req.socket.remoteAddress ?? '';
+  const loopback =
+    address === '127.0.0.1' ||
+    address === '::1' ||
+    address === '::ffff:127.0.0.1' ||
+    address === '0:0:0:0:0:0:0:1';
+  return loopback ? { allowed: true, mode: 'loopback' } : { allowed: false };
+}
+
 /** RBAC middleware: enforces role-based access control. */
 function requireRole(services: AppServices, role: 'student' | 'faculty' | 'admin') {
   return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
@@ -240,10 +277,38 @@ export function buildRouter(services: AppServices): Router {
   const router = Router();
 
   // ---- Auth (OTP over HTTPS; shared by web, Android and iOS) ----
+  router.get('/api/auth/loadtest/status', (req, res) => {
+    const access = loadTestAccess(req);
+    if (!access.allowed) {
+      res.status(403).json({ error: 'forbidden', message: LOAD_TEST_FORBIDDEN_MESSAGE });
+      return;
+    }
+    res.json({
+      enabled: true,
+      mode: access.mode,
+      maxUsers: 99,
+      emailPattern: 'loadtest.NN@northsouth.edu'
+    });
+  });
+
   router.post(
     '/api/auth/otp/request',
     asyncHandler(async (req, res) => {
       const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      if (LOAD_TEST_EMAIL.test(email.trim().toLowerCase())) {
+        const access = loadTestAccess(req);
+        if (!access.allowed) {
+          res.status(403).json({ error: 'forbidden', message: LOAD_TEST_FORBIDDEN_MESSAGE });
+          return;
+        }
+        // Guarded load-test bypass: never calls Brevo, returns the demo code in-band.
+        const result = await services.auth.requestOtp(email, {
+          skipDelivery: true,
+          exposeDemoCode: true
+        });
+        res.json(result);
+        return;
+      }
       const result = await services.auth.requestOtp(email);
       res.json(result);
     })

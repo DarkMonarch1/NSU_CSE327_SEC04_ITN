@@ -247,6 +247,58 @@ describe('OTP authentication API', () => {
   });
 });
 
+describe('load-test auth guard', () => {
+  it('requires the configured secret and issues a no-email load-test OTP', async () => {
+    const previous = process.env.LOAD_TEST_SECRET;
+    process.env.LOAD_TEST_SECRET = 'loadtest-secret';
+    try {
+      const app = freshApp();
+      const deniedStatus = await request(app).get('/api/auth/loadtest/status');
+      expect(deniedStatus.status).toBe(403);
+
+      const allowedStatus = await request(app)
+        .get('/api/auth/loadtest/status')
+        .set('x-loadtest-secret', 'loadtest-secret');
+      expect(allowedStatus.status).toBe(200);
+      expect(allowedStatus.body).toMatchObject({ enabled: true, mode: 'secret' });
+
+      const deniedOtp = await request(app)
+        .post('/api/auth/otp/request')
+        .send({ email: 'loadtest.01@northsouth.edu' });
+      expect(deniedOtp.status).toBe(403);
+
+      const otp = await request(app)
+        .post('/api/auth/otp/request')
+        .set('x-loadtest-secret', 'loadtest-secret')
+        .send({ email: 'loadtest.01@northsouth.edu' });
+      expect(otp.status).toBe(200);
+      expect(otp.body.email).toBe('loadtest.01@northsouth.edu');
+      expect(otp.body.demoCode).toMatch(/^\d{6}$/);
+
+      const verify = await request(app).post('/api/auth/otp/verify').send({
+        email: 'loadtest.01@northsouth.edu',
+        requestId: otp.body.requestId,
+        code: otp.body.demoCode
+      });
+      expect(verify.status).toBe(200);
+      expect(verify.body.session.role).toBe('student');
+
+      const updated = await request(app)
+        .put('/api/auth/profile')
+        .set('Authorization', `Bearer ${verify.body.session.token}`)
+        .send({ studentId: '2710000142', name: 'Load Test 01' });
+      expect(updated.status).toBe(200);
+      expect(updated.body.session.programCode).toBe('CSE');
+      expect(updated.body.session.programName).toBe(
+        'B.Sc. in Computer Science & Engineering (CSE)'
+      );
+    } finally {
+      if (previous === undefined) delete process.env.LOAD_TEST_SECRET;
+      else process.env.LOAD_TEST_SECRET = previous;
+    }
+  });
+});
+
 describe('PUT /api/auth/profile', () => {
   const signIn = async (app: ReturnType<typeof freshApp>, email: string) => {
     const otp = await request(app).post('/api/auth/otp/request').send({ email });

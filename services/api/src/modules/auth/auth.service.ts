@@ -43,6 +43,13 @@ export interface OtpRequestResult {
   demoCode?: string;
 }
 
+export interface OtpRequestOptions {
+  /** Skip the outbound sender (used only by the guarded load-test auth path). */
+  skipDelivery?: boolean;
+  /** Return the generated code to the caller for this guarded request. */
+  exposeDemoCode?: boolean;
+}
+
 export interface VerifyResult {
   session: AuthSession;
 }
@@ -154,7 +161,10 @@ export class AuthService {
     private readonly exposeDemoCode = false
   ) {}
 
-  async requestOtp(rawEmail: string): Promise<OtpRequestResult> {
+  async requestOtp(
+    rawEmail: string,
+    options: OtpRequestOptions = {}
+  ): Promise<OtpRequestResult> {
     const email = assertNsuEmail(rawEmail);
     const code = generateOtp();
     const now = this.clock();
@@ -172,20 +182,21 @@ export class AuthService {
 
     await this.challenges.save(challenge);
 
-    const delivery: OtpDelivery = {
-      to: email,
-      code,
-      expiresAt: challenge.expiresAt,
-      requestId
-    };
-
-    await this.sender.sendOtp(delivery);
+    if (!options.skipDelivery) {
+      const delivery: OtpDelivery = {
+        to: email,
+        code,
+        expiresAt: challenge.expiresAt,
+        requestId
+      };
+      await this.sender.sendOtp(delivery);
+    }
 
     return {
       requestId,
       email,
       expiresAt: challenge.expiresAt,
-      ...(this.exposeDemoCode ? { demoCode: code } : {})
+      ...(this.exposeDemoCode || options.exposeDemoCode ? { demoCode: code } : {})
     };
   }
 
