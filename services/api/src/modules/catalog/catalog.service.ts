@@ -272,11 +272,12 @@ export class AdvisingService {
    * Falls back to resolving the ID directly for rows written before program
    * persistence existed, so the UI always has a program to display.
    */
-  async getStudentProgram(studentId: string): Promise<StudentProgram> {
+  async getStudentProgram(studentId: string): Promise<StudentProgram | null> {
     const profile = await this.students.findStudentProfile(studentId);
     if (profile?.program) return profile.program;
 
     const program = resolveProgram(studentId);
+    if (!program) return null;
     return {
       programCode: program.code,
       programName: program.name,
@@ -288,7 +289,7 @@ export class AdvisingService {
   /** Core course-code prefixes for the student's detected program. */
   async getProgramCorePrefixes(studentId: string): Promise<readonly string[]> {
     const program = await this.getStudentProgram(studentId);
-    return programByCode(program.programCode)?.corePrefixes ?? [];
+    return programByCode(program?.programCode)?.corePrefixes ?? [];
   }
 
   async saveStudentRecord(record: AcademicRecord): Promise<void> {

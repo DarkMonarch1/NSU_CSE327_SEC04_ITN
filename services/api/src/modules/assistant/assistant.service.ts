@@ -1,6 +1,9 @@
 import { AcademicRecord, Course, Section, availableSeats } from '../../domain/types';
 import {
   applyPrerequisiteChains,
+  isCoreCourseForProgram,
+  isCourseInProgramCurriculum,
+  programByCode,
   resolveNsuCredits,
   resolveProgram,
   withResolvedNsuCredits
@@ -43,14 +46,35 @@ export const GEMINI_CHAT_ENDPOINT = GEMINI_GENERATE_CONTENT_ENDPOINT;
 export type AssistantSource = 'gemini' | 'fallback' | 'guardrail';
 export type AssistantRoleKind = 'student' | 'faculty' | 'admin';
 
+export type AssistantActionType =
+  | 'stage_section'
+  | 'open_fee_slip'
+  | 'open_transcript'
+  | 'open_auto_advisor';
+
+export interface AssistantAction {
+  label: string;
+  type: AssistantActionType;
+  payload?: string;
+}
+
+export interface AssistantHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AssistantAnswer {
   answer: string;
   source: AssistantSource;
+  /** Structured quick-action chips rendered under the reply bubble. */
+  actions?: AssistantAction[];
 }
 
 export interface AssistantAskInput {
   session: AuthSession;
   message: string;
+  /** Prior conversation turns; only the last 6 valid messages are forwarded. */
+  history?: AssistantHistoryMessage[];
 }
 
 export interface AssistantServiceOptions {
@@ -75,12 +99,28 @@ interface CourseMatch {
   sectionLines: string[];
 }
 
+interface RecommendedSection {
+  id: string;
+  sectionNo: string;
+  line: string;
+}
+
+interface RecommendedCourse {
+  code: string;
+  title: string;
+  credits: number;
+  isCore: boolean;
+  prerequisiteCodes: string[];
+  sections: RecommendedSection[];
+}
+
 interface GroundingSnapshot {
   profileLine: string;
   profileSummary: string;
   completedCodes: string[];
   enrolledCodes: string[];
   courseMatches: CourseMatch[];
+  recommendations: RecommendedCourse[];
 }
 
 const PASSING_GRADES = new Set([
@@ -117,7 +157,7 @@ const FEATURE_KNOWLEDGE = [
   'RDS4 Term 271 Course Radar lists the live offered sections, seats, prerequisites, department tabs, and supports full-section seat requests.',
   'Completed Courses supports transcript logging plus NSU RDS3 Grade History PDF upload (official multi-column RDS3, synthetic demo fixture, Waiver Courses table, Cr.Count/Cr.Passed retake dedupe), which parses course rows with credits/grades/waivers and merges them into the saved transcript.',
   'Students edit their Name and 10-digit NSU ID from the Edit ID badge on the Dashboard/Profile (mobile and web profile edit), and students see the Edit ID badge on their Dashboard.',
-  'NSU program auto-detection resolves 18 NSU programs from the last two digits of the 10-digit student ID and attaches programCode/programName to the session (for example IDs ending in 42 map to BS in Computer Science & Engineering (CSE)).',
+  'NSU program validation resolves 14 official NSU programs from a strict 10-digit student ID: batch prefix 151–271 plus the official two-digit program suffix (for example ending in 42 maps to B.Sc. in Computer Science & Engineering (CSE), ending in 10 maps to Bachelor of Business Administration (BBA), ending in 46 maps to Bachelor of Pharmacy (B.Pharm)). Invalid or unrecognized IDs are rejected with "Invalid NSU Student ID: unrecognized batch or NSU program code." and there is no generic fallback program.',
   'NSU credit rules: CSE 225L, CSE 231L, CSE 311L, CSE 331L and EEE 211L/241L/311L/342L/362L are official 0.0 Cr co-requisite labs; CSE 115L, CSE 215L, PHY 107L, PHY 108L, CHE 101L, BIO 103L, EEE 141L, CSE 498R and CSE 299 are 1.0 Cr; 499A/499B are 1.5 Cr each; other courses default to 3.0 Cr.',
   'Lab pairing rules: first-time attempts must pair theory + lab (CSE 115+115L, 215+215L, 225+225L, 231+231L, 311+311L, 331+331L, PHY 107+107L, 108+108L, CHE 101+101L, BIO 103+103L, EEE 141+141L) in the exact same section. On retake (< B+), 0.0 Cr labs (CSE 225L/231L/311L/331L) must STILL be taken with their parent theory in the same section; 1.0 Cr labs may be retaken standalone or in a different section. I, W and Waiver attempts are handled separately; only grades below B+ are retake-eligible.',
   'NSU semester credit caps: 14 credits normally, 16 credits with CGPA >= 3.50, 18 credits with 100+ earned credits, unless an Admin overrides the student credit limit.',
@@ -175,6 +215,90 @@ function roleLabel(role: AssistantRoleKind): string {
 
 function isClearlyOffTopic(message: string): boolean {
   return CLEARLY_OFF_TOPIC_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+/** Sanitizes and truncates prior chat turns; forwards at most the last 6. */
+export function sanitizeAssistantHistory(raw: unknown): AssistantHistoryMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: AssistantHistoryMessage[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const role = (entry as { role?: unknown }).role;
+    const content = (entry as { content?: unknown }).content;
+    if (role !== 'user' && role !== 'assistant') continue;
+    if (typeof content !== 'string') continue;
+    const trimmed = content.trim().slice(0, 1200);
+    if (!trimmed) continue;
+    cleaned.push({ role, content: trimmed });
+  }
+  return cleaned.slice(-6);
+}
+
+/** True for "what courses should I take next?" / remaining-requirements intent. */
+export function isNextCourseQuestion(message: string): boolean {
+  const lower = String(message ?? '').toLowerCase();
+  return (
+    /\b(what|which)\s+(courses?|classes?|subjects?)\s+(should|can|do)\s+i\s+(take|register|pick|do|study)\b/.test(lower) ||
+    /\bnext\s+(courses?|classes?|semester)\b/.test(lower) ||
+    /\b(take|study|register)\s+next\b/.test(lower) ||
+    /\bwhat\s+should\s+i\s+(take|study|register)\b/.test(lower) ||
+    /\bremaining\s+(degree\s+)?(requirements?|courses?)\b/.test(lower) ||
+    /\b(unfinished|remaining)\s+(degree\s+)?(courses?|requirements?)\b/.test(lower) ||
+    /\bwhat\s+do\s+i\s+need\s+to\s+(take|complete|graduate)\b/.test(lower)
+  );
+}
+
+/** Maps weekday names to NSU ST/MW/RA teaching patterns. */
+function compactDayCode(days: string[]): string {
+  const normalized = days
+    .map((day) => String(day ?? '').trim().slice(0, 3).toLowerCase())
+    .filter((day) => day.length > 0);
+  const set = new Set(normalized);
+  if (set.size === 0) return 'TBA';
+  const onlyDays = (allowed: string[]) =>
+    [...set].every((day) => allowed.includes(day));
+  if (onlyDays(['sun', 'tue'])) return 'ST';
+  if (onlyDays(['mon', 'wed'])) return 'MW';
+  if (onlyDays(['thu', 'sat'])) return 'RA';
+  return normalized.map((day) => day.slice(0, 2).toUpperCase()).join('/');
+}
+
+/** Extracts a compact faculty code (ITN, NM, SA, ...) from an instructor name. */
+function facultyCodeFor(instructor: string): string {
+  const bracket = String(instructor ?? '').match(/\[([A-Za-z]{2,6})\]/);
+  if (bracket) return bracket[1].toUpperCase();
+  const tokens = String(instructor ?? '')
+    .replace(/[.,]/g, ' ')
+    .split(/\s+/)
+    .filter(
+      (token) =>
+        token.length > 0 &&
+        !/^(dr|prof|mr|mrs|ms|md|engr|eng|arch)$/i.test(token)
+    );
+  const initials = tokens
+    .map((token) => token[0]?.toUpperCase() ?? '')
+    .join('')
+    .slice(0, 4);
+  return initials || 'TBA';
+}
+
+function formatRecommendedSection(section: Section): RecommendedSection {
+  const meetingText =
+    section.meetings.length > 0
+      ? section.meetings
+          .map(
+            (meeting) =>
+              `${compactDayCode(meeting.days)} ${formatClockTime(meeting.startMinutes)}-${formatClockTime(meeting.endMinutes)} ${meeting.room}`
+          )
+          .join('; ')
+      : 'TBA';
+  const seats = availableSeats(section);
+  const code = facultyCodeFor(section.instructor);
+  return {
+    id: section.id,
+    sectionNo: section.sectionNo,
+    line: `${section.id} (Sec ${section.sectionNo}, ${meetingText}, room ${section.meetings[0]?.room ?? 'TBA'}, faculty ${code} — ${section.instructor}, ${seats} seats open)`
+  };
 }
 
 /**
@@ -250,20 +374,70 @@ export class AssistantService {
       return { answer: ASSISTANT_SCOPE_REFUSAL, source: 'guardrail' };
     }
 
+    const history = sanitizeAssistantHistory(input.history);
     const snapshot = await this.buildGroundingSnapshot(input.session, message);
+    const role = roleKindOf(input.session);
+    const actions = this.buildActions(message, snapshot, role);
 
     const apiKey = this.getApiKey()?.trim();
     if (apiKey) {
-      const grounded = await this.callGemini(apiKey, message, input.session, snapshot);
+      const grounded = await this.callGemini(apiKey, message, input.session, snapshot, history);
       if (grounded) {
-        return { answer: grounded, source: 'gemini' };
+        return {
+          answer: grounded,
+          source: 'gemini',
+          ...(actions.length > 0 ? { actions } : {})
+        };
       }
     }
 
     return {
-      answer: this.buildFallbackAnswer(message, snapshot, roleKindOf(input.session)),
-      source: 'fallback'
+      answer: this.buildFallbackAnswer(message, snapshot, role),
+      source: 'fallback',
+      ...(actions.length > 0 ? { actions } : {})
     };
+  }
+
+  private buildActions(
+    message: string,
+    snapshot: GroundingSnapshot,
+    role: AssistantRoleKind
+  ): AssistantAction[] {
+    if (role !== 'student') return [];
+    const lower = message.toLowerCase();
+    const actions: AssistantAction[] = [];
+    const seen = new Set<string>();
+    const push = (action: AssistantAction) => {
+      const key = `${action.type}:${action.payload ?? action.label}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      actions.push(action);
+    };
+
+    if (isNextCourseQuestion(message)) {
+      for (const course of snapshot.recommendations.slice(0, 3)) {
+        const section = course.sections[0];
+        if (!section) continue;
+        push({
+          label: `+ Stage ${course.code}.${section.sectionNo}`,
+          type: 'stage_section',
+          payload: section.id
+        });
+      }
+      push({ label: 'Open Auto-Advisor', type: 'open_auto_advisor' });
+      return actions;
+    }
+
+    if (/\b(tuition|fee|fees|bdt|taka|advised slip|fee slip|fee summary)\b/.test(lower)) {
+      push({ label: 'Open Fee Summary PDF', type: 'open_fee_slip' });
+    }
+    if (/\b(rds3|transcript|upload|grade history|completed courses?)\b/.test(lower)) {
+      push({ label: 'Upload RDS3 PDF', type: 'open_transcript' });
+    }
+    if (/\b(auto-?advisor|auto advisor|generate schedule|milestone first|minimize gaps)\b/.test(lower)) {
+      push({ label: 'Open Auto-Advisor', type: 'open_auto_advisor' });
+    }
+    return actions;
   }
 
   // -------------------------------------------------------------------------
@@ -276,6 +450,12 @@ export class AssistantService {
       snapshot.courseMatches.length > 0
         ? snapshot.courseMatches.map((match) => this.formatCourseMatchLine(match)).join('\n')
         : 'No Term 271 course codes were mentioned in this question.';
+    const recommendationContext =
+      snapshot.recommendations.length > 0
+        ? snapshot.recommendations
+            .map((course) => this.formatRecommendationLine(course))
+            .join('\n')
+        : 'No unlocked next-course recommendations are available for this profile.';
 
     return [
       'You are the SmartAdvisor NSU AI Assistant powered by Gemini, a strictly role-locked academic advising assistant for North South University (NSU) Term 271 (Spring 2027).',
@@ -297,7 +477,10 @@ export class AssistantService {
       snapshot.profileSummary,
       '',
       'LIVE TERM 271 COURSE / PREREQUISITE MATCHES:',
-      courseContext
+      courseContext,
+      '',
+      'NEXT UNLOCKED COURSES (prerequisite DAG + completed/enrolled-course filter against live Term 271 sections):',
+      recommendationContext
     ].join('\n');
   }
 
@@ -305,7 +488,8 @@ export class AssistantService {
     apiKey: string,
     message: string,
     session: AuthSession,
-    snapshot: GroundingSnapshot
+    snapshot: GroundingSnapshot,
+    history: AssistantHistoryMessage[] = []
   ): Promise<string | null> {
     const fetchFn = this.fetchImpl ?? globalThis.fetch;
     if (typeof fetchFn !== 'function') return null;
@@ -323,6 +507,10 @@ export class AssistantService {
             parts: [{ text: this.buildSystemPrompt(session, snapshot) }]
           },
           contents: [
+            ...history.map((entry) => ({
+              role: entry.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text: entry.content }]
+            })),
             {
               role: 'user',
               parts: [{ text: message }]
@@ -408,20 +596,133 @@ export class AssistantService {
       enrolledCodes
     );
 
+    const termSections = allSections.filter((section) => section.termCode === this.termCode);
     const courseMatches = this.buildCourseMatches(
       message,
       courseByCode,
-      allSections.filter((section) => section.termCode === this.termCode),
+      termSections,
       completedSet
     );
+
+    const recommendations =
+      session.role === 'student'
+        ? this.buildNextCourseRecommendations(
+            courses,
+            termSections,
+            completedSet,
+            enrolledCodes,
+            record,
+            profile,
+            session
+          )
+        : [];
 
     return {
       profileLine,
       profileSummary,
       completedCodes,
       enrolledCodes,
-      courseMatches
+      courseMatches,
+      recommendations
     };
+  }
+
+  /**
+   * Next unlocked core/elective courses: applies the prerequisite DAG and
+   * completed/enrolled-course filters against live Term 271 open sections.
+   */
+  private buildNextCourseRecommendations(
+    courses: Course[],
+    termSections: readonly Section[],
+    passedCourseCodes: Set<string>,
+    enrolledCodes: string[],
+    record: AcademicRecord | null,
+    profile: { program?: { programCode: string } } | null,
+    session: AuthSession
+  ): RecommendedCourse[] {
+    const resolvedProgram = profile?.program
+      ? programByCode(profile.program.programCode) ?? resolveProgram(session.studentId)
+      : resolveProgram(session.studentId);
+    if (!resolvedProgram) return [];
+
+    const earnedCredits = record?.creditsCompleted ?? 0;
+    const enrolledSet = new Set(enrolledCodes.map((code) => code.trim().toUpperCase()));
+
+    const sectionsByCourse = new Map<string, Section[]>();
+    for (const section of termSections) {
+      if (section.isArchived) continue;
+      if (availableSeats(section) <= 0) continue;
+      const code = section.courseCode.trim().toUpperCase();
+      const list = sectionsByCourse.get(code) ?? [];
+      list.push(section);
+      sectionsByCourse.set(code, list);
+    }
+
+    const candidates = courses.filter((course) => {
+      const code = course.code.trim().toUpperCase();
+      if (!isCourseInProgramCurriculum(course.code, resolvedProgram)) return false;
+      if (passedCourseCodes.has(code)) return false;
+      if (enrolledSet.has(code)) return false;
+      const offered = sectionsByCourse.get(code);
+      if (!offered || offered.length === 0) return false;
+      const prerequisites = course.prerequisiteCodes.map((p) => p.trim().toUpperCase());
+      if (!prerequisites.every((p) => passedCourseCodes.has(p))) return false;
+      if (
+        course.minCreditsRequired !== undefined &&
+        earnedCredits < course.minCreditsRequired
+      ) {
+        return false;
+      }
+      const levelMatch = code.match(/\s(\d{3})/);
+      const level = levelMatch ? Number(levelMatch[1]) : null;
+      if (
+        level !== null &&
+        level >= 400 &&
+        level < 500 &&
+        earnedCredits < 90
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const sorted = candidates.sort((a, b) => {
+      const aCore = isCoreCourseForProgram(a.code, resolvedProgram) ? 0 : 1;
+      const bCore = isCoreCourseForProgram(b.code, resolvedProgram) ? 0 : 1;
+      if (aCore !== bCore) return aCore - bCore;
+      const aLab = /L$/.test(a.code.trim().toUpperCase()) ? 1 : 0;
+      const bLab = /L$/.test(b.code.trim().toUpperCase()) ? 1 : 0;
+      if (aLab !== bLab) return aLab - bLab;
+      return a.code.localeCompare(b.code);
+    });
+
+    return sorted.slice(0, 5).map((course) => {
+      const code = course.code.trim().toUpperCase();
+      const sections = (sectionsByCourse.get(code) ?? [])
+        .slice()
+        .sort((a, b) => a.sectionNo.localeCompare(b.sectionNo))
+        .map(formatRecommendedSection);
+      return {
+        code,
+        title: course.title,
+        credits: resolveNsuCredits(course.code, course.credits),
+        isCore: isCoreCourseForProgram(course.code, resolvedProgram),
+        prerequisiteCodes: course.prerequisiteCodes.map((p) => p.trim().toUpperCase()),
+        sections
+      };
+    });
+  }
+
+  private formatRecommendationLine(course: RecommendedCourse): string {
+    const prerequisites =
+      course.prerequisiteCodes.length > 0
+        ? `${course.prerequisiteCodes.join(', ')} (all met)`
+        : 'none';
+    const sections =
+      course.sections.length > 0
+        ? course.sections.map((section) => section.line).join(' | ')
+        : 'No open Term 271 sections';
+    return `- ${course.code} — ${course.title} (${course.credits} Cr, ${course.isCore ? 'core' : 'elective'}) | Prerequisites: ${prerequisites} | Open sections: ${sections}`;
   }
 
   private async resolveEnrolledCodes(
@@ -455,15 +756,22 @@ export class AssistantService {
       return `Role: ${session.role} | Email: ${session.email}`;
     }
     const resolved = resolveProgram(session.studentId);
-    const program = profile?.program ?? {
-      programCode: resolved.code,
-      programName: resolved.name,
-      requiredCredits: resolved.requiredCredits
-    };
+    const program =
+      profile?.program ??
+      (resolved
+        ? {
+            programCode: resolved.code,
+            programName: resolved.name,
+            requiredCredits: resolved.requiredCredits
+          }
+        : null);
     const earned = record?.creditsCompleted ?? 0;
     const cgpa = record?.cgpa ?? 0;
     const name = profile?.name?.trim() || String(session.email ?? '').split('@')[0] || 'Student';
-    return `Role: student | Name: ${name} | Student ID: ${session.studentId} | Program: ${program.programCode} — ${program.programName} (${program.requiredCredits} Cr required) | Earned credits: ${earned} | CGPA: ${cgpa.toFixed(2)} | Standing: ${standingFor(earned)}`;
+    const programText = program
+      ? `${program.programCode} — ${program.programName} (${program.requiredCredits} Cr required)`
+      : 'Unset (invalid NSU Student ID)';
+    return `Role: student | Name: ${name} | Student ID: ${session.studentId} | Program: ${programText} | Earned credits: ${earned} | CGPA: ${cgpa.toFixed(2)} | Standing: ${standingFor(earned)}`;
   }
 
   private buildProfileSummary(
@@ -573,7 +881,17 @@ export class AssistantService {
 
     let body: string;
 
-    if (
+    if (isNextCourseQuestion(message)) {
+      if (role !== 'student') {
+        body = `Next-course degree planning is personalized for student accounts. As a ${roleLabel(role)} account you do not have a student transcript; students can ask the assistant what to take next after their courses are recorded.`;
+      } else if (snapshot.recommendations.length === 0) {
+        body = `I could not find any unlocked Term ${this.termCode} courses with open seats from your completed courses and prerequisites. Make sure your NSU Student ID and completed transcript are up to date, or open Auto-Advisor to review prerequisite gaps.`;
+      } else {
+        body = `Based on your completed courses, prerequisite DAG, and live Term ${this.termCode} open sections, here are your next unlocked courses:\n${snapshot.recommendations
+          .map((course) => this.formatRecommendationLine(course))
+          .join('\n')}\n\nUse the quick actions below to stage a section or open Auto-Advisor.`;
+      }
+    } else if (
       includesAny(
         'change my name',
         'edit my name',
@@ -594,7 +912,7 @@ export class AssistantService {
     ) {
       if (role === 'student') {
         body =
-          'Students can update their Name and 10-digit NSU ID from the Edit ID badge on the Student Dashboard and Profile. Tap or click the Edit ID badge, enter your full Name and your 10-digit NSU ID (the last two digits auto-detect your NSU program, e.g. ending in 42 maps to BS in Computer Science & Engineering (CSE)), then save. The profile and transcript refresh immediately across Web and Mobile.';
+          'Students can update their Name and 10-digit NSU ID from the Edit ID badge on the Student Dashboard and Profile. Tap or click the Edit ID badge, enter your full Name and your valid 10-digit NSU ID (batch prefix 151–271 plus the official two-digit program suffix, e.g. ending in 42 maps to B.Sc. in Computer Science & Engineering (CSE) and ending in 10 maps to Bachelor of Business Administration (BBA)), then save. Unrecognized IDs are rejected with "Invalid NSU Student ID: unrecognized batch or NSU program code.", and the profile and transcript refresh immediately across Web and Mobile once saved.';
       } else {
         body = `As a ${roleLabel(role)} account, you do not have a student profile to edit. Students update their Name and 10-digit NSU ID themselves via the Edit ID badge on the Student Dashboard/Profile. Administrators with database Quick-Edit access can edit user records from the Web Admin Hub or Mobile DB Quick-Edit tab.`;
       }
@@ -796,10 +1114,10 @@ export class AssistantService {
     } else if (snapshot.courseMatches.length > 0) {
       body = `Here is what the live Term ${this.termCode} catalog says about the course code(s) in your question:`;
     } else if (
-      includesAny('feature', 'what can you do', 'help', 'program', 'major', 'degree', 'term', 'rds4', 'course radar', 'mobile', 'apk', 'ipa', '18')
+      includesAny('feature', 'what can you do', 'help', 'program', 'major', 'degree', 'term', 'rds4', 'course radar', 'mobile', 'apk', 'ipa', '14')
     ) {
       body =
-        'SmartAdvisor NSU covers: RDS4 Term 271 Course Radar, Completed Courses with NSU RDS3 Grade History PDF upload, 18-program auto-detection from the NSU student ID, the Dual-Algorithm Auto-Advisor (Milestone First vs Minimize Gaps) with ST/MW/RA schedules and 0.0/1.0 Cr lab & 499 credit rules, full-seat requests routed to intisar.naheen@northsouth.edu [ITN] with 1-click email/in-app approval and room-aware seat expansion, 6,500/8,000 BDT per-credit tuition + 9,500 BDT fixed fees, Admin Web Hub + Mobile DB Quick-Edit, plus Android .apk / iOS .ipa mobile apps.';
+        'SmartAdvisor NSU covers: RDS4 Term 271 Course Radar, Completed Courses with NSU RDS3 Grade History PDF upload, strict 14-program validation from a 10-digit NSU student ID (batch 151–271 + official program suffix, no generic fallback), the Dual-Algorithm Auto-Advisor (Milestone First vs Minimize Gaps) with ST/MW/RA schedules and 0.0/1.0 Cr lab & 499 credit rules, full-seat requests routed to intisar.naheen@northsouth.edu [ITN] with 1-click email/in-app approval and room-aware seat expansion, 6,500/8,000 BDT per-credit tuition + 9,500 BDT fixed fees, Admin Web Hub + Mobile DB Quick-Edit, plus Android .apk / iOS .ipa mobile apps.';
     } else {
       body = `I can help with SmartAdvisor NSU features and NSU Term ${this.termCode} advising within your ${roleLabel(
         role

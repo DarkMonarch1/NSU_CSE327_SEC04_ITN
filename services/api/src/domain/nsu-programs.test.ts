@@ -1,17 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import {
-  GENERAL_UNDERGRADUATE_PROGRAM,
   NSU_PROGRAMS,
   applyPrerequisiteChains,
   programByCode,
   isCoreCourseForProgram,
   isCourseInProgramCurriculum,
   isUndergraduateCourseCode,
+  isValidNsuStudentId,
   prerequisiteChainFor,
   programBadge,
   resolveNsuCredits,
   resolveProgram,
   studentIdSuffix,
+  validateNsuStudentId,
   withResolvedNsuCredits
 } from './nsu-programs';
 import { Course } from './types';
@@ -42,59 +43,93 @@ describe('studentIdSuffix', () => {
 describe('resolveProgram', () => {
   it('resolves the demo CSE student (2412159042)', () => {
     const program = resolveProgram('2412159042');
-    expect(program.code).toBe('CSE');
-    expect(program.name).toBe('BS in Computer Science & Engineering (CSE)');
-    expect(program.department).toBe('CSE');
-    expect(program.requiredCredits).toBe(130);
+    expect(program?.code).toBe('CSE');
+    expect(program?.name).toBe('B.Sc. in Computer Science & Engineering (CSE)');
+    expect(program?.department).toBe('CSE');
+    expect(program?.requiredCredits).toBe(130);
   });
 
-  it('maps every documented ID suffix to its program and credit total', () => {
+  it('maps every documented official ID suffix to its program and credit total', () => {
     const expected: Record<string, { code: string; credits: number; department: string }> = {
+      '10': { code: 'BBA', credits: 120, department: 'BBA' },
+      '30': { code: 'BBAF', credits: 120, department: 'BBA' },
+      '35': { code: 'ECO', credits: 120, department: 'BBA' },
       '42': { code: 'CSE', credits: 130, department: 'CSE' },
       '43': { code: 'EEE', credits: 130, department: 'EEE/ECE' },
-      '25': { code: 'CEE', credits: 149, department: 'EEE/ECE' },
       '44': { code: 'ARCH', credits: 175, department: 'EEE/ECE' },
-      '30': { code: 'BBA', credits: 120, department: 'BBA' },
-      '20': { code: 'ECO', credits: 120, department: 'BBA' },
-      '46': { code: 'PHR', credits: 160, department: 'MAT/PHY/CHE' },
+      '45': { code: 'CEE', credits: 149, department: 'EEE/ECE' },
+      '46': { code: 'PHARM', credits: 160, department: 'MAT/PHY/CHE' },
       '47': { code: 'BBT', credits: 120, department: 'MAT/PHY/CHE' },
       '48': { code: 'MIC', credits: 120, department: 'MAT/PHY/CHE' },
-      '26': { code: 'ENV', credits: 130, department: 'MAT/PHY/CHE' },
-      '27': { code: 'ETM', credits: 130, department: 'EEE/ECE' },
-      '18': { code: 'PBH', credits: 130, department: 'MAT/PHY/CHE' },
-      '15': { code: 'ENG', credits: 123, department: 'ENG/GED' },
-      '11': { code: 'LAW', credits: 130, department: 'ENG/GED' },
-      '12': { code: 'MCJ', credits: 129, department: 'ENG/GED' },
-      '13': { code: 'ANT', credits: 128, department: 'ENG/GED' },
-      '14': { code: 'SOC', credits: 122, department: 'ENG/GED' },
-      '16': { code: 'HGS', credits: 120, department: 'ENG/GED' }
+      '49': { code: 'ESM', credits: 120, department: 'MAT/PHY/CHE' },
+      '50': { code: 'ENG', credits: 120, department: 'ENG/GED' },
+      '55': { code: 'LAW', credits: 130, department: 'ENG/GED' },
+      '60': { code: 'MCJ', credits: 120, department: 'ENG/GED' }
     };
 
     for (const [suffix, mapping] of Object.entries(expected)) {
       const program = resolveProgram(`24121590${suffix}`);
-      expect(program.code, suffix).toBe(mapping.code);
-      expect(program.requiredCredits, suffix).toBe(mapping.credits);
-      expect(program.department, suffix).toBe(mapping.department);
+      expect(program?.code, suffix).toBe(mapping.code);
+      expect(program?.requiredCredits, suffix).toBe(mapping.credits);
+      expect(program?.department, suffix).toBe(mapping.department);
     }
+    expect(NSU_PROGRAMS).toHaveLength(14);
   });
 
-  it('falls back to General Undergraduate for unknown suffixes and placeholders', () => {
-    expect(resolveProgram('2412159099')).toEqual(GENERAL_UNDERGRADUATE_PROGRAM);
-    expect(resolveProgram('new.student@northsouth.edu')).toEqual(GENERAL_UNDERGRADUATE_PROGRAM);
-    expect(GENERAL_UNDERGRADUATE_PROGRAM.requiredCredits).toBe(130);
+  it('rejects unrecognized suffixes, out-of-range batches and placeholders (no GEN fallback)', () => {
+    expect(resolveProgram('2412800999')).toBeNull();
+    expect(resolveProgram('2412159099')).toBeNull();
+    expect(resolveProgram('new.student@northsouth.edu')).toBeNull();
+    expect(validateNsuStudentId('2412800999')).toMatchObject({
+      valid: false,
+      program: null,
+      reason: 'program'
+    });
+    expect(validateNsuStudentId('2912159042')).toMatchObject({
+      valid: false,
+      reason: 'batch'
+    });
+    expect(validateNsuStudentId('1412159042')).toMatchObject({
+      valid: false,
+      reason: 'batch'
+    });
+    expect(isValidNsuStudentId('1512159042')).toBe(true);
+    expect(isValidNsuStudentId('2712159042')).toBe(true);
+    expect(programByCode('GEN')).toBeNull();
+  });
+
+  it('resolves required strict-validation examples consistently', () => {
+    expect(resolveProgram('2412800642')).toMatchObject({
+      code: 'CSE',
+      name: 'B.Sc. in Computer Science & Engineering (CSE)',
+      requiredCredits: 130
+    });
+    expect(resolveProgram('2412800610')).toMatchObject({
+      code: 'BBA',
+      name: 'Bachelor of Business Administration (BBA)',
+      requiredCredits: 120
+    });
+    expect(resolveProgram('2412800646')).toMatchObject({
+      code: 'PHARM',
+      name: 'Bachelor of Pharmacy (B.Pharm)',
+      requiredCredits: 160,
+      programYears: 5
+    });
   });
 
   it('keeps the Course Radar tabs within the UI tab set', () => {
     const tabs = new Set(['All', 'CSE', 'EEE/ECE', 'BBA', 'MAT/PHY/CHE', 'ENG/GED', 'Archived ITN']);
     for (const program of NSU_PROGRAMS) {
       expect(tabs.has(program.department), `${program.code} -> ${program.department}`).toBe(true);
-      expect(program.programYears).toBe(program.code === 'ARCH' || program.code === 'PHR' ? 5 : 4);
+      expect(program.programYears).toBe(
+        program.code === 'ARCH' || program.code === 'PHARM' ? 5 : 4
+      );
     }
   });
 
   it('formats the `CSE • 130 Cr` badge', () => {
-    expect(programBadge(resolveProgram('2412159042'))).toBe('CSE • 130 Cr');
-    expect(programBadge(resolveProgram('2412159044'))).toBe('ARCH • 175 Cr');
+    expect(programBadge(resolveProgram('2412159042')!)).toBe('CSE • 130 Cr');
+    expect(programBadge(resolveProgram('2412159044')!)).toBe('ARCH • 175 Cr');
     expect(programByCode('PHARM')?.programYears).toBe(5);
   });
 });
@@ -151,7 +186,7 @@ describe('isCoreCourseForProgram', () => {
     expect(isCoreCourseForProgram('MAT 251', cse)).toBe(true);
     expect(isCoreCourseForProgram('ACT 201', cse)).toBe(false);
 
-    const bba = resolveProgram('2412159030');
+    const bba = resolveProgram('2412159010')!;
     expect(isCoreCourseForProgram('ACT 201', bba)).toBe(true);
     expect(isCoreCourseForProgram('cse 327', bba)).toBe(false);
   });
@@ -159,7 +194,7 @@ describe('isCoreCourseForProgram', () => {
 
 describe('NSU program curriculum pools', () => {
   it('includes CSE core, required EEE/math/science and university GEDs', () => {
-    const cse = resolveProgram('2412159042');
+    const cse = resolveProgram('2412159042')!;
     const allowed = [
       'CSE 327',
       'CSE 215L',
@@ -205,7 +240,7 @@ describe('NSU program curriculum pools', () => {
   });
 
   it('excludes unrelated departments, unrequired EEE and 500-level graduate courses for CSE', () => {
-    const cse = resolveProgram('2412159042');
+    const cse = resolveProgram('2412159042')!;
     for (const code of [
       'ACT 201',
       'ACT 310',
@@ -221,13 +256,13 @@ describe('NSU program curriculum pools', () => {
   });
 
   it('allows each program its own pool plus GEDs, never graduate courses', () => {
-    const bba = resolveProgram('2412159030');
+    const bba = resolveProgram('2412159010')!;
     expect(isCourseInProgramCurriculum('ACT 201', bba)).toBe(true);
     expect(isCourseInProgramCurriculum('FIN 254', bba)).toBe(true);
     expect(isCourseInProgramCurriculum('HIS 101', bba)).toBe(true);
     expect(isCourseInProgramCurriculum('CSE 327', bba)).toBe(false);
 
-    const eee = resolveProgram('2412159043');
+    const eee = resolveProgram('2412159043')!;
     expect(isCourseInProgramCurriculum('EEE 211', eee)).toBe(true);
     expect(isCourseInProgramCurriculum('CSE 115L', eee)).toBe(true);
     expect(isCourseInProgramCurriculum('ACT 201', eee)).toBe(false);

@@ -87,6 +87,46 @@ describe('POST /api/assistant/ask', () => {
     expect(calledUrl).toContain('generateContent');
   });
 
+  it('forwards history to Gemini and returns quick actions for fee questions', async () => {
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Tuition answer.' }] } }]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await request(freshApp())
+      .post('/api/assistant/ask')
+      .set('Authorization', 'Bearer student-ratul-session')
+      .send({
+        message: 'And how much is the tuition fee?',
+        history: [
+          { role: 'user', content: 'What are the prerequisites for CSE 327?' },
+          { role: 'assistant', content: 'CSE 327 needs CSE 215.' }
+        ]
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.answer).toBe('Tuition answer.');
+    expect(res.body.source).toBe('gemini');
+    expect(res.body.actions).toEqual([
+      { label: 'Open Fee Summary PDF', type: 'open_fee_slip' }
+    ]);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+    };
+    expect(body.contents).toEqual([
+      { role: 'user', parts: [{ text: 'What are the prerequisites for CSE 327?' }] },
+      { role: 'model', parts: [{ text: 'CSE 327 needs CSE 215.' }] },
+      { role: 'user', parts: [{ text: 'And how much is the tuition fee?' }] }
+    ]);
+  });
+
   it('rejects an empty message with 422', async () => {
     delete process.env.GEMINI_API_KEY;
 

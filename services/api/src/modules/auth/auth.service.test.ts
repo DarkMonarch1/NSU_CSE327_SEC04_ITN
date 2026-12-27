@@ -17,7 +17,7 @@ const NOW = new Date('2026-12-14T12:00:00.000Z');
 
 const CSE_PROGRAM = {
   programCode: 'CSE',
-  programName: 'BS in Computer Science & Engineering (CSE)',
+  programName: 'B.Sc. in Computer Science & Engineering (CSE)',
   department: 'CSE',
   requiredCredits: 130
 };
@@ -271,6 +271,48 @@ describe('AuthService', () => {
     ).rejects.toThrow('10 digits');
   });
 
+  it('rejects a 10-digit ID with an unrecognized batch or program code', async () => {
+    const { service } = buildService();
+    const request = await service.requestOtp('new.student@northsouth.edu');
+    const { session } = await service.verifyOtp(
+      'new.student@northsouth.edu',
+      request.requestId,
+      request.demoCode!
+    );
+
+    await expect(
+      service.updateStudentProfile(session.token, '2412800999', 'New Student')
+    ).rejects.toThrow('Invalid NSU Student ID: unrecognized batch or NSU program code.');
+    await expect(
+      service.updateStudentProfile(session.token, '2912800642', 'New Student')
+    ).rejects.toThrow('Invalid NSU Student ID: unrecognized batch or NSU program code.');
+  });
+
+  it('resolves CSE, BBA and PHARM identities identically through the strict registry', async () => {
+    const cases: Array<[string, string, string, number]> = [
+      ['2412800642', 'CSE', 'B.Sc. in Computer Science & Engineering (CSE)', 130],
+      ['2412800610', 'BBA', 'Bachelor of Business Administration (BBA)', 120],
+      ['2412800646', 'PHARM', 'Bachelor of Pharmacy (B.Pharm)', 160]
+    ];
+    for (const [studentId, code, name, credits] of cases) {
+      const { service } = buildService();
+      const request = await service.requestOtp('new.student@northsouth.edu');
+      const { session } = await service.verifyOtp(
+        'new.student@northsouth.edu',
+        request.requestId,
+        request.demoCode!
+      );
+      const updated = await service.updateStudentProfile(session.token, studentId, 'New Student');
+      expect(updated.profile.program).toEqual({
+        programCode: code,
+        programName: name,
+        department: code === 'CSE' ? 'CSE' : code === 'BBA' ? 'BBA' : 'MAT/PHY/CHE',
+        requiredCredits: credits
+      });
+      expect(updated.session.studentId).toBe(studentId);
+    }
+  });
+
   it('persists the real student ID and name, and remembers them on the next login', async () => {
     const { service, students } = buildService();
     const request = await service.requestOtp('new.student@northsouth.edu');
@@ -284,13 +326,7 @@ describe('AuthService', () => {
     expect(session.studentId).toBe('new.student@northsouth.edu');
     expect(await students.findStudentProfile('new.student@northsouth.edu')).toEqual({
       studentId: 'new.student@northsouth.edu',
-      name: null,
-      program: {
-        programCode: 'GEN',
-        programName: 'General Undergraduate',
-        department: 'All',
-        requiredCredits: 130
-      }
+      name: null
     });
 
     const updated = await service.updateStudentProfile(

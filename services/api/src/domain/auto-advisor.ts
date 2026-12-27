@@ -667,6 +667,7 @@ export function generateSchedules(
   program?: NsuProgram | null
 ): GeneratedPlan[] {
   const resolvedProgram = program ?? resolveProgram(record.studentId);
+  if (!resolvedProgram) return [];
   const maxCredits = prefs.maxCredits ?? resolveMaxCredits(record.creditsCompleted, record.cgpa);
   const semestersLeft = prefs.targetSemestersLeft ?? prefs.targetSemestersRemaining;
   const recommendedCredits =

@@ -169,11 +169,55 @@ describe('SmartAdvisor assistant Gemini grounding', () => {
     expect(systemPrompt).toContain('RDS3');
     expect(systemPrompt).toContain('Milestone First');
     expect(systemPrompt).toContain('room-aware seat expansion');
-    expect(systemPrompt).toContain('18 NSU programs');
+    expect(systemPrompt).toContain('14 official NSU programs');
     expect(systemPrompt).toContain('6,500 BDT/credit');
     expect(systemPrompt).toContain('8,000 BDT/credit');
     expect(systemPrompt).toContain('9,500 BDT');
     expect(systemPrompt).toContain(ASSISTANT_SCOPE_REFUSAL);
+  });
+
+  it('forwards the last 6 sanitized history turns to Gemini as multi-turn contents', async () => {
+    const fetchMock = vi.fn(async () => geminiResponse('Follow-up answer.'));
+    const service = createService({
+      getApiKey: () => 'test-gemini-key',
+      fetchImpl: fetchMock as unknown as typeof fetch
+    });
+
+    const history = [
+      { role: 'user', content: 'turn 1' },
+      { role: 'assistant', content: 'reply 1' },
+      { role: 'user', content: 'turn 2' },
+      { role: 'assistant', content: 'reply 2' },
+      { role: 'user', content: 'turn 3' },
+      { role: 'assistant', content: 'reply 3' },
+      { role: 'user', content: 'turn 4' },
+      { role: 'assistant', content: 'reply 4' }
+    ] as const;
+
+    const result = await service.ask({
+      session: studentSession,
+      message: 'And what about its lab?',
+      history: history as unknown as Array<{ role: 'user' | 'assistant'; content: string }>
+    });
+
+    expect(result).toEqual({ answer: 'Follow-up answer.', source: 'gemini' });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+    };
+    expect(body.contents).toHaveLength(7);
+    expect(body.contents.slice(0, 6)).toEqual([
+      { role: 'user', parts: [{ text: 'turn 2' }] },
+      { role: 'model', parts: [{ text: 'reply 2' }] },
+      { role: 'user', parts: [{ text: 'turn 3' }] },
+      { role: 'model', parts: [{ text: 'reply 3' }] },
+      { role: 'user', parts: [{ text: 'turn 4' }] },
+      { role: 'model', parts: [{ text: 'reply 4' }] }
+    ]);
+    expect(body.contents[6]).toEqual({
+      role: 'user',
+      parts: [{ text: 'And what about its lab?' }]
+    });
   });
 
   it('locks the Gemini system prompt to the authenticated role', async () => {
@@ -408,6 +452,57 @@ describe('SmartAdvisor assistant role-locked deterministic fallback', () => {
     expect(batch.source).toBe('fallback');
     expect(batch.answer).toContain('Bi-Semester');
     expect(batch.answer).toContain('Tri-Semester');
+  });
+
+  it('recommends next unlocked courses from the prerequisite DAG and live sections with stage actions', async () => {
+    const result = await service.ask({
+      session: studentSession,
+      message: 'What courses should I take next?'
+    });
+    expect(result.source).toBe('fallback');
+    expect(result.answer).toContain('CSE 327');
+    expect(result.answer).toContain('CSE327-01');
+    expect(result.answer).toContain('ST');
+    expect(result.answer).toContain('MW');
+    expect(result.answer).toContain('RA');
+    expect(result.answer).toContain('SAC 502');
+    expect(result.answer).toContain('NM');
+    expect(result.answer).toContain('CSE 331');
+    expect(result.answer).not.toContain('CSE311-03');
+    expect(result.actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: '+ Stage CSE 327.01',
+          type: 'stage_section',
+          payload: 'CSE327-01'
+        }),
+        expect.objectContaining({ type: 'open_auto_advisor' })
+      ])
+    );
+  });
+
+  it('attaches fee-slip and transcript quick actions for related student questions', async () => {
+    const fee = await service.ask({
+      session: studentSession,
+      message: 'How much is the tuition fee per credit?'
+    });
+    expect(fee.actions).toEqual([
+      { label: 'Open Fee Summary PDF', type: 'open_fee_slip' }
+    ]);
+
+    const rds3 = await service.ask({
+      session: studentSession,
+      message: 'How do I upload my RDS3 PDF?'
+    });
+    expect(rds3.actions).toEqual([
+      { label: 'Upload RDS3 PDF', type: 'open_transcript' }
+    ]);
+
+    const faculty = await service.ask({
+      session: facultySession,
+      message: 'How does Auto-Advisor work?'
+    });
+    expect(faculty.actions).toBeUndefined();
   });
 
   it('rejects a blank message with a ValidationError', async () => {

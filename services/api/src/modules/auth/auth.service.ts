@@ -12,7 +12,7 @@ import {
   ValidationError
 } from '../../ports';
 import { AcademicRecord } from '../../domain/types';
-import { resolveProgram } from '../../domain/nsu-programs';
+import { resolveProgram, validateNsuStudentId } from '../../domain/nsu-programs';
 import { isAuthRole, isChairRole } from '../../domain/nsu-departments';
 
 /** NSU institutional email rule. Only exact @northsouth.edu addresses pass. */
@@ -102,9 +102,10 @@ function inferRole(email: string): AuthSession['role'] {
 
 export { inferRole };
 
-/** Snapshot of the program resolved from a 10-digit NSU ID, ready to persist. */
-function programSnapshot(studentId: string): StudentProgram {
+/** Snapshot of the program resolved from a valid NSU ID, or undefined when unrecognized. */
+function programSnapshot(studentId: string): StudentProgram | undefined {
   const program = resolveProgram(studentId);
+  if (!program) return undefined;
   return {
     programCode: program.code,
     programName: program.name,
@@ -112,6 +113,10 @@ function programSnapshot(studentId: string): StudentProgram {
     requiredCredits: program.requiredCredits
   };
 }
+
+/** Exact validation message for 10-digit IDs with an unknown batch/program code. */
+export const INVALID_NSU_STUDENT_ID_MESSAGE =
+  'Invalid NSU Student ID: unrecognized batch or NSU program code.';
 
 function hashOtp(code: string): string {
   return createHash('sha256').update(code).digest('hex');
@@ -252,10 +257,11 @@ export class AuthService {
         });
       }
 
+      const resolvedProgram = programSnapshot(resolvedStudentId);
       await this.students.upsertStudentProfile({
         studentId: resolvedStudentId,
         name: null,
-        program: programSnapshot(resolvedStudentId)
+        ...(resolvedProgram ? { program: resolvedProgram } : {})
       });
     }
 
@@ -287,6 +293,9 @@ export class AuthService {
     const studentId = String(rawStudentId ?? '').trim();
     if (!NSU_STUDENT_ID.test(studentId)) {
       throw new ValidationError('Student ID must be exactly 10 digits (e.g. 2412159042).');
+    }
+    if (!validateNsuStudentId(studentId).valid) {
+      throw new ValidationError(INVALID_NSU_STUDENT_ID_MESSAGE);
     }
 
     const name = String(rawName ?? '').trim().replace(/\s+/g, ' ');
@@ -338,10 +347,14 @@ export class AuthService {
       existingProfile?.targetSemestersRemaining ??
       previousProfile?.targetSemestersLeft ??
       previousProfile?.targetSemestersRemaining;
+    const program = programSnapshot(studentId);
+    if (!program) {
+      throw new ValidationError(INVALID_NSU_STUDENT_ID_MESSAGE);
+    }
     const profile = {
       studentId,
       name,
-      program: programSnapshot(studentId),
+      program,
       ...(targetSemestersLeft !== undefined
         ? {
             targetSemestersLeft,

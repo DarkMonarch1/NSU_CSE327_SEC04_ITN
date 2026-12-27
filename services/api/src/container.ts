@@ -93,6 +93,7 @@ function wireServices(
 
   for (const { studentId, name } of seededStudentProfiles) {
     const demoProgram = resolveProgram(studentId);
+    if (!demoProgram) continue;
     void store.students
       .upsertStudentProfile({
         studentId,

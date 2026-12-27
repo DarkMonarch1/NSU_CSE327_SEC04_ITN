@@ -30,7 +30,6 @@ import {
   renderSeatRequestErrorPage
 } from './modules/registration/seat-request-notifier';
 import {
-  GENERAL_UNDERGRADUATE_PROGRAM,
   NSU_PROGRAMS,
   programByCode,
   resolveNsuCredits,
@@ -57,7 +56,9 @@ async function programInfoFor(
     services.advising.getStudentProfile(studentId),
     services.store.students.findAcademicRecord(studentId)
   ]);
-  const batch = decodeNsuBatch(studentId, program, record?.creditsCompleted ?? 0);
+  const batch = program
+    ? decodeNsuBatch(studentId, program, record?.creditsCompleted ?? 0)
+    : null;
   const maxCredits = resolveMaxCredits(
     record?.creditsCompleted ?? 0,
     record?.cgpa ?? 0,
@@ -68,10 +69,10 @@ async function programInfoFor(
     profile?.targetSemestersRemaining ??
     batch?.defaultSemestersLeft;
   return {
-    programCode: program.code,
-    programName: program.name,
-    department: program.department,
-    requiredCredits: program.requiredCredits,
+    programCode: program?.code ?? null,
+    programName: program?.name ?? null,
+    department: program?.department ?? null,
+    requiredCredits: program?.requiredCredits ?? null,
     customMaxCredits: customMaxCredits ?? null,
     maxCredits,
     tuitionRatePerCredit: resolveTuitionRatePerCredit(studentId),
@@ -335,7 +336,7 @@ export function buildRouter(services: AppServices): Router {
   router.get(
     '/api/nsu-programs',
     (_req, res) => {
-      res.json({ programs: NSU_PROGRAMS, fallback: GENERAL_UNDERGRADUATE_PROGRAM });
+      res.json({ programs: NSU_PROGRAMS });
     }
   );
 
@@ -346,7 +347,8 @@ export function buildRouter(services: AppServices): Router {
     asyncHandler(async (req, res) => {
       const session = (req as Request & { session: AuthSession }).session;
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
-      const result = await services.assistant.ask({ session, message });
+      const history = Array.isArray(req.body?.history) ? req.body.history : undefined;
+      const result = await services.assistant.ask({ session, message, history });
       res.json(result);
     })
   );
@@ -477,7 +479,7 @@ export function buildRouter(services: AppServices): Router {
           ...record,
           studentId: record.studentId,
           name: profile?.name ?? null,
-          ...program,
+          ...(program ?? {}),
           ...((profile?.targetSemestersLeft ?? profile?.targetSemestersRemaining) !== undefined
             ? {
                 targetSemestersLeft:
@@ -560,7 +562,7 @@ export function buildRouter(services: AppServices): Router {
           ...record,
           studentId: session.studentId,
           name: profile?.name ?? null,
-          ...program,
+          ...(program ?? {}),
           completedCourses: normalized
         }
       });
@@ -715,7 +717,7 @@ export function buildRouter(services: AppServices): Router {
           ...record,
           studentId: session.studentId,
           name: profile?.name ?? null,
-          ...program,
+          ...(program ?? {}),
           completedCourses: enrichedCompleted
         },
         importedCount: pairs.length,
@@ -778,7 +780,12 @@ export function buildRouter(services: AppServices): Router {
       const allCourses = await services.catalog.listAllCourses();
       const studentProgram = await services.advising.getStudentProgram(session.studentId);
       const program =
-        programByCode(studentProgram.programCode) ?? resolveProgram(session.studentId);
+        programByCode(studentProgram?.programCode) ?? resolveProgram(session.studentId);
+      if (!program) {
+        throw new ValidationError(
+          'Invalid NSU Student ID: set your valid 10-digit NSU ID from the Edit ID badge before using Auto-Advisor.'
+        );
+      }
       const batch = decodeNsuBatch(session.studentId, program, record.creditsCompleted);
       const maxCredits = resolveMaxCredits(
         record.creditsCompleted,
