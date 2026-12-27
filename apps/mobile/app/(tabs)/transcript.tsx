@@ -181,9 +181,13 @@ export default function TranscriptScreen() {
   }, [completedCourses]);
 
   const requiredCredits = academicRecord?.requiredCredits ?? session?.requiredCredits ?? 130;
-  const programCode = academicRecord?.programCode ?? session?.programCode;
+  const programCode = (session?.programCode ?? academicRecord?.programCode ?? '')
+    .trim()
+    .toUpperCase();
   const programName =
-    academicRecord?.programName ?? (programCode ? getProgramName(programCode) : null);
+    session?.programName ??
+    academicRecord?.programName ??
+    (programCode ? getProgramName(programCode) : null);
   const remainingCredits = Math.max(0, requiredCredits - stats.earnedCredits);
   const maxCredits = session?.maxCredits ?? 14;
   const cappedPacingCredits = remainingCredits > 0
@@ -219,12 +223,12 @@ export default function TranscriptScreen() {
   };
 
   const resolvedProgram = useMemo<CourseCategoryProgram>(() => {
-    const code = (programCode ?? 'GEN').trim().toUpperCase();
+    const code = (programCode ?? '').trim().toUpperCase();
     const matched = nsuPrograms?.find((p) => p.code.toUpperCase() === code);
     if (matched) return matched;
 
     return {
-      code: code || 'GEN',
+      code: code || 'NSU',
       name: programName ?? 'Undergraduate Program',
       department: academicRecord?.department ?? (code === 'CSE' ? 'CSE' : ''),
       requiredCredits,
@@ -502,7 +506,7 @@ export default function TranscriptScreen() {
               <View style={styles.programCardContent}>
                 <View style={styles.programBadge}>
                   <GraduationCap size={20} color={c.indigo} />
-                  <Text style={styles.programBadgeText}>{programCode ?? 'GEN'}</Text>
+                  <Text style={styles.programBadgeText}>{programCode || 'NSU'}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.programName}>{programName ?? 'Undergraduate Program'}</Text>
@@ -950,28 +954,24 @@ function GradePickerModal({
   );
 }
 
-// Helper fallback if server programName is absent
+// Official NSU program names keyed by registry code (never a generic GEN fallback).
 function getProgramName(code: string): string {
   const programs: Record<string, string> = {
-    'CSE': 'BS in Computer Science & Engineering',
-    'EEE': 'BS in Electrical & Electronic Engineering',
-    'ECE': 'BS in Electronics & Communication Engineering',
-    'BBA': 'Bachelor of Business Administration',
-    'ECO': 'BS in Economics',
-    'PHR': 'Bachelor of Pharmacy',
-    'BBT': 'BS in Biotechnology',
-    'MIC': 'BS in Microbiology',
-    'ENV': 'BS in Environmental Science',
-    'ETM': 'BS in Environmental Management',
-    'PBH': 'BS in Public Health',
-    'ENG': 'BA in English',
-    'LAW': 'LLB in Law',
-    'MCJ': 'BA in Media & Communication',
-    'ANT': 'BA in Anthropology',
-    'SOC': 'BA in Sociology',
-    'HGS': 'BA in History & Global Studies',
-    'ARCH': 'Bachelor of Architecture',
-    'GEN': 'General Undergraduate',
+    'BBA': 'Bachelor of Business Administration (BBA)',
+    'BBAF': 'Bachelor of Business Administration in Finance & Accounting (BBAF)',
+    'ECO': 'BS in Economics (ECO)',
+    'CSE': 'B.Sc. in Computer Science & Engineering (CSE)',
+    'EEE': 'BS in Electrical & Electronic Engineering (EEE)',
+    'ARCH': 'Bachelor of Architecture (ARCH)',
+    'CEE': 'B.Sc. in Civil & Environmental Engineering (CEE)',
+    'PHARM': 'Bachelor of Pharmacy (PHARM)',
+    'PHR': 'Bachelor of Pharmacy (PHARM)',
+    'BBT': 'BS in Biotechnology (BBT)',
+    'MIC': 'BS in Microbiology (MIC)',
+    'ESM': 'BS in Environmental Science & Management (ESM)',
+    'ENG': 'BA in English (ENG)',
+    'LAW': 'LL.B (Hons) (LAW)',
+    'MCJ': 'BA in Media & Communication (MCJ)',
   };
   return programs[code] ?? code;
 }

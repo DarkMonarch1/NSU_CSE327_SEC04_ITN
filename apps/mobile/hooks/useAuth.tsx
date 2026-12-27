@@ -43,11 +43,6 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-/** Program fallback for NSU student IDs ending in 42 (CSE intake). */
-function isCseStudentId(studentId: string | null | undefined): boolean {
-  return Boolean(studentId && /^\d{10}$/.test(studentId) && studentId.endsWith('42'));
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -108,14 +103,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (enrollmentsResult.status === 'fulfilled') {
         queryClient.setQueryData(['enrollments', studentId], enrollmentsResult.value);
-      }
-
-      if (isCseStudentId(merged.studentId)) {
-        merged = {
-          ...merged,
-          programCode: 'CSE',
-          programName: 'BS in Computer Science & Engineering (CSE)',
-        };
       }
 
       if (merged !== baseSession) {

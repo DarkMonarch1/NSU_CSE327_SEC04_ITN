@@ -22,6 +22,7 @@ import { LoadingSpinner, Spacing, BorderRadius } from '@/components/UI';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { AssistantModal } from '@/components/AssistantModal';
 import { CURRENT_TERM } from '@/constants/api';
+import { isValidNsuStudentId } from '@/lib/nsu-student-id';
 import { studentApi } from '@/lib/api';
 import {
   addMobileNotification,
@@ -267,6 +268,10 @@ export default function TabsLayout() {
   }
 
   if (!session) {
+    return <Redirect href="/login" />;
+  }
+
+  if (session.role === 'student' && !isValidNsuStudentId(session.studentId)) {
     return <Redirect href="/login" />;
   }
 

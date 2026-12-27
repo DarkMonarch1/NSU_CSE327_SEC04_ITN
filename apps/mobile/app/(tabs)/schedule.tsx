@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { useAuth } from '@/hooks/useAuth';
+import { useLocalSearchParams } from 'expo-router';
 import { ScheduleBuilder } from '@/components/ScheduleBuilder';
 import {
   studentApi,
@@ -102,6 +103,7 @@ export default function ScheduleScreen() {
   const { colors: c } = useTheme();
   const styles = React.useMemo(() => createStyles(c), [c]);
   const { session, updateProfile } = useAuth();
+  const routeParams = useLocalSearchParams<{ slip?: string }>();
   const queryClient = useQueryClient();
   const [targetSemestersLeft, setTargetSemestersLeft] = useState(
     session?.targetSemestersLeft ?? session?.defaultSemestersLeft ?? 4
@@ -140,6 +142,10 @@ export default function ScheduleScreen() {
   const [executeError, setExecuteError] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<RegistrationReceipt | null>(null);
   const [showSlip, setShowSlip] = useState(false);
+
+  useEffect(() => {
+    if (routeParams.slip === '1') setShowSlip(true);
+  }, [routeParams.slip]);
 
   const isStudent = session?.role === 'student';
 
@@ -439,7 +445,7 @@ export default function ScheduleScreen() {
   const slipBatchLabel = session?.batchLabel
     ? `${session.batchLabel}${session.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}`
     : `Batch ${session?.batchCode ?? (session?.studentId ?? '').slice(0, 3)}${session?.academicSystemLabel ? ` • ${session.academicSystemLabel}` : ''}`;
-  const slipProgramLabel = session?.programName ?? session?.programCode ?? 'Undergraduate Program';
+  const slipProgramLabel = session?.programName ?? session?.programCode ?? 'Unset (invalid NSU Student ID)';
   const slipText = [
     'SMARTADVISOR NSU — ADVISED SLIP & FEE SUMMARY',
     `Student Name: ${session?.name ?? 'NSU Student'}`,
@@ -645,7 +651,7 @@ export default function ScheduleScreen() {
               <Text style={{ ...Typography.bodyBold, color: c.textPrimary }}>
                 Batch {session.batchCode} ({session.batchTerm} {Number(session.batchCode.slice(0, 2)) + 2000}) •{' '}
                 {session.academicSystemLabel ?? session.academicSystem} • {session.programYears ?? 4}-Year{' '}
-                {session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
+                {session.programCode === 'PHARM' || session.programCode === 'PHR' ? 'B.Pharm' : session.programCode === 'ARCH' ? 'B.Arch' : session.programCode}{' '}
                 ({session.standardTotalSemesters} Semesters)
               </Text>
               <Text style={{ ...Typography.caption, color: c.textSecondary, marginTop: Spacing.xs }}>

@@ -40,6 +40,7 @@ import { useTheme, type ThemeColors } from '@/hooks/useTheme';
 import {
   catalogApi,
   formatTimeRange,
+  isZeroCreditLab,
   resolveNsuCredits,
   studentApi,
 } from '@/lib/api';
@@ -111,6 +112,24 @@ type PickerState =
 interface SectionClash {
   key: string;
   message: string;
+}
+
+const THEORY_LAB_PAIRS: Readonly<Record<string, string>> = {
+  'CSE 115': 'CSE 115L', 'CSE 215': 'CSE 215L', 'CSE 225': 'CSE 225L',
+  'CSE 231': 'CSE 231L', 'CSE 311': 'CSE 311L', 'CSE 331': 'CSE 331L',
+  'PHY 107': 'PHY 107L', 'PHY 108': 'PHY 108L', 'CHE 101': 'CHE 101L',
+  'BIO 103': 'BIO 103L', 'EEE 141': 'EEE 141L', 'EEE 211': 'EEE 211L',
+  'EEE 241': 'EEE 241L', 'EEE 311': 'EEE 311L', 'EEE 342': 'EEE 342L',
+  'EEE 362': 'EEE 362L',
+};
+
+function getTheoryLabPartner(courseCode: string): string | null {
+  const normalized = courseCode.trim().toUpperCase();
+  if (THEORY_LAB_PAIRS[normalized]) return THEORY_LAB_PAIRS[normalized];
+  const theory = Object.keys(THEORY_LAB_PAIRS).find(
+    (key) => THEORY_LAB_PAIRS[key] === normalized
+  );
+  return theory ?? null;
 }
 
 function slotGroupLabel(meetingDays: string | readonly string[]): string {
@@ -369,47 +388,117 @@ export function ScheduleBuilder() {
   const handleStage = useCallback(
     (section: EnrichedSection) => {
       if (stagedIds.has(section.id) || enrolledIds.has(section.id)) return;
+
+      const targetCode = section.courseCode.trim().toUpperCase();
+      const partnerCode = getTheoryLabPartner(targetCode);
+      const replaceCodes = new Set<string>([
+        targetCode,
+        ...(partnerCode ? [partnerCode] : []),
+      ]);
+
       if (
-        combinedSections.some(
-          (existing) =>
-            existing.courseCode.trim().toUpperCase() ===
-            section.courseCode.trim().toUpperCase()
+        enrolledSections.some((existing) =>
+          replaceCodes.has(existing.courseCode.trim().toUpperCase())
         )
       ) {
         Alert.alert(
-          'Course Already Selected',
-          `${section.courseCode} is already in your schedule. Remove the existing section first.`
+          'Course Already Enrolled',
+          `${section.courseCode} is already enrolled. Drop your current section before switching.`
         );
         return;
       }
-      const nextSections = [...combinedSections, section];
+
+      // Switching to another section of an already-staged course swaps the
+      // old section (and its paired lab, if any) instead of requiring manual removal.
+      const removedStagedIds = new Set(
+        stagedSections
+          .filter((existing) =>
+            replaceCodes.has(existing.courseCode.trim().toUpperCase())
+          )
+          .map((existing) => existing.id)
+      );
+      const wasPaired = Boolean(
+        partnerCode &&
+          stagedSections.some(
+            (existing) => existing.courseCode.trim().toUpperCase() === partnerCode
+          )
+      );
+      let partnerSection: EnrichedSection | undefined;
+      if (partnerCode) {
+        const zeroCredit = isZeroCreditLab(partnerCode) || isZeroCreditLab(targetCode);
+        const mustPair = zeroCredit || wasPaired;
+        if (mustPair) {
+          partnerSection = (sectionsQuery.data ?? []).find(
+            (candidate) =>
+              candidate.courseCode.trim().toUpperCase() === partnerCode &&
+              candidate.sectionNo.trim() === section.sectionNo.trim()
+          );
+          if (!partnerSection) {
+            Alert.alert(
+              'Matching Section Unavailable',
+              `Section ${section.sectionNo} for ${partnerCode} is required to pair with ${section.courseCode}.`
+            );
+            return;
+          }
+        }
+      }
+
+      const baseSections = combinedSections.filter(
+        (existing) => !removedStagedIds.has(existing.id)
+      );
+      const nextSections = [
+        ...baseSections,
+        section,
+        ...(partnerSection ? [partnerSection] : []),
+      ];
       const newClash = detectClashes(nextSections).find(
-        (clash) => clash.key.includes(section.id)
+        (clash) =>
+          clash.key.includes(section.id) ||
+          (partnerSection ? clash.key.includes(partnerSection.id) : false)
       );
       if (newClash) {
         Alert.alert('Schedule Clash', newClash.message);
         return;
       }
-      const addedCredits = resolveNsuCredits(section.courseCode, section.credits);
-      if (stagedCredits + addedCredits > maxCredits) {
+      const removedCredits = stagedSections
+        .filter((existing) => removedStagedIds.has(existing.id))
+        .reduce(
+          (sum, existing) =>
+            sum + resolveNsuCredits(existing.courseCode, existing.credits),
+          0
+        );
+      const addedCredits =
+        resolveNsuCredits(section.courseCode, section.credits) +
+        (partnerSection
+          ? resolveNsuCredits(partnerSection.courseCode, partnerSection.credits)
+          : 0);
+      if (stagedCredits - removedCredits + addedCredits > maxCredits) {
         Alert.alert(
           'Credit Limit Exceeded',
           `Adding ${section.courseCode} would exceed your ${maxCredits}-credit semester cap.`
         );
         return;
       }
-      saveDraftMutation.mutate([...draftSectionIds, section.id]);
+      const nextIds = [
+        ...draftSectionIds.filter((id) => !removedStagedIds.has(id)),
+        section.id,
+        ...(partnerSection ? [partnerSection.id] : []),
+      ];
+      saveDraftMutation.mutate(nextIds);
       if (picker?.mode === 'slot') setPicker(null);
     },
     [
       combinedSections,
       draftSectionIds,
       enrolledIds,
+      enrolledSections,
       maxCredits,
       picker,
       saveDraftMutation,
+      sectionsQuery.data,
       stagedCredits,
       stagedIds,
+      stagedSections,
     ]
   );
 
@@ -840,6 +929,16 @@ export function ScheduleBuilder() {
               {pickerMatches.map((section) => {
                 const isSelected =
                   stagedIds.has(section.id) || enrolledIds.has(section.id);
+                const targetCode = section.courseCode.trim().toUpperCase();
+                const partnerCode = getTheoryLabPartner(targetCode);
+                const switchTarget =
+                  !isSelected &&
+                  stagedSections.some(
+                    (existing) =>
+                      existing.courseCode.trim().toUpperCase() === targetCode ||
+                      (partnerCode !== null &&
+                        existing.courseCode.trim().toUpperCase() === partnerCode)
+                  );
                 const available =
                   section.availableSeats ?? section.capacity - section.enrolled;
                 const meeting = section.meetings?.[0];
@@ -873,10 +972,18 @@ export function ScheduleBuilder() {
                           backgroundColor: isSelected ? c.border : c.nsuNavy,
                         },
                       ]}
-                      accessibilityLabel={`Add ${section.courseCode} Sec ${section.sectionNo}`}
+                      accessibilityLabel={
+                        switchTarget
+                          ? `Switch to ${section.courseCode} Sec ${section.sectionNo}`
+                          : `Add ${section.courseCode} Sec ${section.sectionNo}`
+                      }
                     >
                       <Text style={styles.addButtonText}>
-                        {isSelected ? 'Added' : 'Add'}
+                        {isSelected
+                          ? 'Added'
+                          : switchTarget
+                            ? `Switch to Sec ${section.sectionNo}`
+                            : 'Add'}
                       </Text>
                     </TouchableOpacity>
                   </View>
