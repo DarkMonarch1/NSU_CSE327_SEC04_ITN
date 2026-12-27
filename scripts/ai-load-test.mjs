@@ -31,7 +31,10 @@ const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(SCRIPT_PATH), '..');
 const TERM_CODE = '271';
 const GEMINI_MODEL = 'gemini-2.5-flash';
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const GEMINI_INTERACTIONS_MODEL = 'gemini-4-hydrogen';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_INTERACTIONS_ENDPOINT = `${GEMINI_API_BASE}/interactions`;
+const GEMINI_ENDPOINT = `${GEMINI_API_BASE}/models/${GEMINI_MODEL}:generateContent`;
 
 // Load local API .env only when variables are not already set by the shell.
 function loadDotEnvIfPresent() {
@@ -1350,6 +1353,28 @@ function buildFallbackReport(metrics, reason) {
   ].join('\n');
 }
 
+function extractGeminiInteractionsText(data) {
+  if (!data || typeof data !== 'object') return '';
+  const collect = (value) => {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(collect).filter(Boolean).join('\n');
+    if (value && typeof value === 'object') {
+      if (typeof value.text === 'string') return value.text;
+      if (value.content !== undefined) return collect(value.content);
+      if (value.parts !== undefined) return collect(value.parts);
+    }
+    return '';
+  };
+  for (const field of [data.outputs, data.output, data.text]) {
+    const text = collect(field).trim();
+    if (text) return text;
+  }
+  const parts = data?.candidates?.[0]?.content?.parts;
+  return Array.isArray(parts)
+    ? parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim()
+    : '';
+}
+
 async function generateAiVerdict(metrics, options) {
   const key = (options.geminiKey || process.env.GEMINI_API_KEY || '').trim();
   if (!key) {
@@ -1370,7 +1395,25 @@ async function generateAiVerdict(metrics, options) {
   ].join('\n');
 
   try {
-    const response = await apiRequestRaw('', 'POST', GEMINI_ENDPOINT, {
+    if (key.startsWith('AQ.')) {
+      const response = await apiRequestRaw('', 'POST', GEMINI_INTERACTIONS_ENDPOINT, {
+        headers: { 'x-goog-api-key': key },
+        body: {
+          model: GEMINI_INTERACTIONS_MODEL,
+          input: prompt
+        },
+        timeoutMs: 45000
+      });
+      if (response.ok) {
+        const text = extractGeminiInteractionsText(response.body);
+        if (text) return { source: `Gemini Interactions (${GEMINI_INTERACTIONS_MODEL})`, text };
+      }
+    }
+
+    const url = key.startsWith('AIza')
+      ? `${GEMINI_ENDPOINT}?key=${encodeURIComponent(key)}`
+      : GEMINI_ENDPOINT;
+    const response = await apiRequestRaw('', 'POST', url, {
       headers: { 'x-goog-api-key': key },
       body: {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -1381,10 +1424,7 @@ async function generateAiVerdict(metrics, options) {
     if (!response.ok) {
       throw new Error(`Gemini HTTP ${response.status || response.error}: ${extractErrorMessage(response)}`.trim());
     }
-    const parts = response.body?.candidates?.[0]?.content?.parts;
-    const text = Array.isArray(parts)
-      ? parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim()
-      : '';
+    const text = extractGeminiInteractionsText(response.body);
     if (!text) throw new Error('Gemini returned an empty response');
     return { source: `Gemini (${GEMINI_MODEL})`, text };
   } catch (error) {

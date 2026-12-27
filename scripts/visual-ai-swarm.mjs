@@ -35,7 +35,10 @@ const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(SCRIPT_PATH), '..');
 const TERM_CODE = '271';
 const GEMINI_MODEL = 'gemini-2.5-flash';
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const GEMINI_INTERACTIONS_MODEL = 'gemini-4-hydrogen';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_INTERACTIONS_ENDPOINT = `${GEMINI_API_BASE}/interactions`;
+const GEMINI_ENDPOINT = `${GEMINI_API_BASE}/models/${GEMINI_MODEL}:generateContent`;
 
 const AI_QUESTIONS = [
   'What CSE courses should I take next semester?',
@@ -79,8 +82,8 @@ SmartAdvisor NSU — Visual Multi-Browser Playwright + Headless AI Swarm Runner
 Options:
   --visible <n>           Number of visible Chromium windows, 0..12 (default: 6)
   --headless <n>          Number of headless API stress workers, 0..99 (default: 40)
-  --web <url>             Web app URL (default: https://smartadvisornsu-itn.vercel.app)
-  --api <url>             API base URL (default: https://nsu-smartadvisor-api.onrender.com)
+  --web <url>             Web app URL (default: http://localhost:3000)
+  --api <url>             API base URL (default: http://localhost:4000)
   --duration <seconds>    Headless load duration in seconds (default: 45)
   --secret <secret>       LOAD_TEST_SECRET header value (default: LOAD_TEST_SECRET env)
   --gemini-key <key>      Gemini API key for post-test verdict (default: GEMINI_API_KEY env)
@@ -105,8 +108,8 @@ function parseArgs(argv) {
   const options = {
     visible: 6,
     headless: 40,
-    web: 'https://smartadvisornsu-itn.vercel.app',
-    api: 'https://nsu-smartadvisor-api.onrender.com',
+    web: 'http://localhost:3000',
+    api: 'http://localhost:4000',
     duration: 45,
     secret: (process.env.LOAD_TEST_SECRET || '').trim(),
     geminiKey: (process.env.GEMINI_API_KEY || '').trim(),
@@ -797,6 +800,7 @@ async function runHeadlessWorker(user, raceSection, endAt, options, metrics, rac
 async function cleanupSwarmUsers(users, options) {
   let dropped = 0;
   let draftsReset = 0;
+  let transcriptsReset = 0;
   let failures = 0;
 
   for (const user of users) {
@@ -826,12 +830,20 @@ async function cleanupSwarmUsers(users, options) {
         timeoutMs: 10000
       });
       if (draft.ok) draftsReset += 1;
+
+      const transcript = await apiRequestRaw(options.api, 'PUT', '/api/student/completed-courses', {
+        token: user.token,
+        body: { completedCourses: [] },
+        timeoutMs: 15000
+      });
+      if (transcript.ok) transcriptsReset += 1;
+      else failures += 1;
     } catch {
       failures += 1;
     }
   }
 
-  return { usersChecked: users.length, dropped, draftsReset, failures };
+  return { usersChecked: users.length, dropped, draftsReset, transcriptsReset, failures };
 }
 
 function printLiveTelemetry(activeUsers, metrics, options, elapsedSec) {
@@ -871,6 +883,28 @@ function deterministicVerdict(summary) {
   ].join('\n');
 }
 
+function extractGeminiInteractionsText(data) {
+  if (!data || typeof data !== 'object') return '';
+  const collect = (value) => {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(collect).filter(Boolean).join('\n');
+    if (value && typeof value === 'object') {
+      if (typeof value.text === 'string') return value.text;
+      if (value.content !== undefined) return collect(value.content);
+      if (value.parts !== undefined) return collect(value.parts);
+    }
+    return '';
+  };
+  for (const field of [data.outputs, data.output, data.text]) {
+    const text = collect(field).trim();
+    if (text) return text;
+  }
+  const parts = data?.candidates?.[0]?.content?.parts;
+  return Array.isArray(parts)
+    ? parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim()
+    : '';
+}
+
 async function generateGeminiVerdict(summary, options) {
   if (!options.geminiKey) return deterministicVerdict(summary);
 
@@ -881,9 +915,36 @@ async function generateGeminiVerdict(summary, options) {
   ].join('\n');
 
   try {
-    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(options.geminiKey)}`, {
+    if (options.geminiKey.startsWith('AQ.')) {
+      const res = await fetch(GEMINI_INTERACTIONS_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': options.geminiKey
+        },
+        body: JSON.stringify({
+          model: GEMINI_INTERACTIONS_MODEL,
+          input: prompt
+        })
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const text = extractGeminiInteractionsText(json);
+        if (text) {
+          return `=== Gemini AI Resilience & Bottleneck Verdict (${GEMINI_INTERACTIONS_MODEL}) ===\n${text}`;
+        }
+      }
+    }
+
+    const url = options.geminiKey.startsWith('AIza')
+      ? `${GEMINI_ENDPOINT}?key=${encodeURIComponent(options.geminiKey)}`
+      : GEMINI_ENDPOINT;
+    const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': options.geminiKey
+      },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.2, maxOutputTokens: 350 }
@@ -891,7 +952,7 @@ async function generateGeminiVerdict(summary, options) {
     });
     if (!res.ok) return deterministicVerdict(summary);
     const json = await res.json();
-    const text = json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('').trim();
+    const text = extractGeminiInteractionsText(json);
     if (!text) return deterministicVerdict(summary);
     return `=== Gemini AI Resilience & Bottleneck Verdict (${GEMINI_MODEL}) ===\n${text}`;
   } catch {
@@ -995,7 +1056,8 @@ async function main() {
     cleanupSummary = await cleanupSwarmUsers(users, options);
     console.log(
       `Cleanup complete: checked=${cleanupSummary.usersChecked}, dropped=${cleanupSummary.dropped}, ` +
-        `draftsReset=${cleanupSummary.draftsReset}, failures=${cleanupSummary.failures}`
+        `draftsReset=${cleanupSummary.draftsReset}, transcriptsReset=${cleanupSummary.transcriptsReset}, ` +
+        `failures=${cleanupSummary.failures}`
     );
   }
 

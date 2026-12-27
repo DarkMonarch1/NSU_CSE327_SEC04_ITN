@@ -38,7 +38,9 @@ export const ASSISTANT_SCOPE_REFUSAL =
   'I am the SmartAdvisor NSU Assistant. I can only answer SmartAdvisor and NSU Term 271 advising questions within your account role. Students can ask about editing Name & 10-digit NSU ID via the Edit ID badge, Course Radar, Auto-Advisor, prerequisites, credit limits, labs/retakes/waivers, RDS3 upload, seat requests to ITN, and tuition fees. Faculty/Chairmen can ask about assigned/department sections, room-aware capacity expansion, seat-request approvals, and exceptions. Admins can ask about System Health, advising timers, credit limit overrides, chairman assignments, and database Quick-Edit.';
 
 export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const GEMINI_INTERACTIONS_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const GEMINI_INTERACTIONS_ENDPOINT = `${GEMINI_API_BASE}/interactions`;
 export const GEMINI_GENERATE_CONTENT_ENDPOINT = `${GEMINI_API_BASE}/models/${GEMINI_MODEL}:generateContent`;
 // Backwards-friendly alias for callers/tests that refer to the chat endpoint.
 export const GEMINI_CHAT_ENDPOINT = GEMINI_GENERATE_CONTENT_ENDPOINT;
@@ -484,6 +486,70 @@ export class AssistantService {
     ].join('\n');
   }
 
+  private extractInteractionsText(data: unknown): string | null {
+    if (!data || typeof data !== 'object') return null;
+    const record = data as Record<string, unknown>;
+
+    const collectText = (value: unknown): string => {
+      if (typeof value === 'string') return value;
+      if (Array.isArray(value)) {
+        return value
+          .map((item) => collectText(item))
+          .filter((part) => part.length > 0)
+          .join('\n');
+      }
+      if (value && typeof value === 'object') {
+        const obj = value as Record<string, unknown>;
+        if (typeof obj.text === 'string') return obj.text;
+        if (obj.content !== undefined) return collectText(obj.content);
+        if (obj.parts !== undefined) return collectText(obj.parts);
+      }
+      return '';
+    };
+
+    for (const candidate of [record.outputs, record.output, record.text]) {
+      const text = collectText(candidate).trim();
+      if (text.length > 0) return text;
+    }
+
+    const candidates = record.candidates as Array<{ content?: { parts?: Array<{ text?: unknown }> } }> | undefined;
+    const parts = candidates?.[0]?.content?.parts;
+    if (Array.isArray(parts)) {
+      const text = parts
+        .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+        .join('')
+        .trim();
+      if (text.length > 0) return text;
+    }
+
+    return null;
+  }
+
+  private async callGeminiInteractions(
+    fetchFn: typeof fetch,
+    apiKey: string,
+    combinedPrompt: string
+  ): Promise<string | null> {
+    try {
+      const response = await fetchFn(GEMINI_INTERACTIONS_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          model: GEMINI_INTERACTIONS_MODEL,
+          input: combinedPrompt
+        })
+      });
+      if (!response || !response.ok) return null;
+      const data = await response.json();
+      return this.extractInteractionsText(data);
+    } catch {
+      return null;
+    }
+  }
+
   private async callGemini(
     apiKey: string,
     message: string,
@@ -493,6 +559,19 @@ export class AssistantService {
   ): Promise<string | null> {
     const fetchFn = this.fetchImpl ?? globalThis.fetch;
     if (typeof fetchFn !== 'function') return null;
+
+    const systemPrompt = this.buildSystemPrompt(session, snapshot);
+
+    if (apiKey.startsWith('AQ.')) {
+      const transcript = history.length
+        ? `\n\nCONVERSATION HISTORY:\n${history
+            .map((entry) => `${entry.role === 'assistant' ? 'Assistant' : 'User'}: ${entry.content}`)
+            .join('\n')}`
+        : '';
+      const combinedPrompt = `${systemPrompt}${transcript}\n\nUSER QUESTION:\n${message}`;
+      const interactionsText = await this.callGeminiInteractions(fetchFn, apiKey, combinedPrompt);
+      if (interactionsText) return interactionsText;
+    }
 
     try {
       const url = `${GEMINI_GENERATE_CONTENT_ENDPOINT}?key=${encodeURIComponent(apiKey)}`;
@@ -504,7 +583,7 @@ export class AssistantService {
         },
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: this.buildSystemPrompt(session, snapshot) }]
+            parts: [{ text: systemPrompt }]
           },
           contents: [
             ...history.map((entry) => ({
